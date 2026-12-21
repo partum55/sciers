@@ -1,0 +1,18 @@
+[package]
+name = "sciers-py"
+description = "The Python module of sciers"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "_sciers"
+crate-type = ["cdylib"]
+
+[dependencies]
+numers = "1.1"
+pyo3 = { version = "0.30", features = ["abi3-py312", "multiple-pymethods"] }
+sciers = { path = "../sciers" }

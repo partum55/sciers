@@ -1,0 +1,19 @@
+[package]
+name = "sciers"
+description = "SciPy-style scientific computing in pure Rust, built on numers::Array"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["scipy", "scientific", "numers", "linear-algebra", "numerics"]
+categories = ["science", "mathematics"]
+
+[dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "linalg", "rayon"] }
+numers = "1.1"
+rayon = "1.12"
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
