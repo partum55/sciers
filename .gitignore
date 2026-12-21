@@ -1,6 +1,11 @@
 /target
 /.venv
+/dist
 __pycache__/
+*.py[cod]
 *.so
+*.pyd
+*.egg-info/
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
