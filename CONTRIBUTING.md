@@ -42,7 +42,7 @@ SciPy's own tests, with sciers in place of SciPy, take less than a minute on a `
 is not in `tests/scipy_suite_known.txt`:
 
 ```bash
-uv pip install pytest-timeout
+uv pip install pytest-timeout hypothesis
 python tests/scipy_suite.py                            # or some modules: linalg/test_basic optimize/test_zeros
 python tests/scipy_suite.py --progress                 # writes PROGRESS.md
 ```

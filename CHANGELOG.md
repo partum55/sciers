@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `ndimage`: all of `scipy.ndimage`.
 - `spatial`: all of `scipy.spatial.distance`, `KDTree`, `cKDTree`, `Rectangle`, `procrustes` and `geometric_slerp`.
 - `fft`: all of `scipy.fft`, with `dct`, `dst`, `fht` and the fast lengths, in Rust and Python.
 
