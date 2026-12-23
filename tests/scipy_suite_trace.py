@@ -56,7 +56,7 @@ def on_call(code, _offset, function, _first):
     if not (path.startswith(scipy.__path__[0]) and "/tests/" in path) and not any(w in path for w in WATCHED[1:]):
         return sys.monitoring.DISABLE
     owner = type(getattr(function, "__self__", None))
-    if id(function) in OURS or id(owner) in OURS:
+    if id(function) in OURS or id(owner) in OURS or "from_sciers" in getattr(function, "__dict__", ()):
         used[0] = True
         return None
     if {id(function), id(owner), id(type(function))} & NEUTRAL.keys():

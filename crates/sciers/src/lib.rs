@@ -16,6 +16,7 @@
 
 mod field;
 pub mod integrate;
+pub mod interpolate;
 pub mod linalg;
 pub mod optimize;
 mod par;
