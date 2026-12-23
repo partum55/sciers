@@ -4,11 +4,16 @@
 #[allow(unsafe_code)]
 mod bridge;
 mod caller;
+mod cluster;
 mod error;
+mod fft;
 mod integrate;
 mod interpolate;
 mod linalg;
+mod ndimage;
 mod optimize;
+mod signal;
+mod spatial;
 mod special;
 
 use pyo3::prelude::*;
@@ -21,10 +26,15 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_cluster", cluster::module(m.py())?)?;
+    m.add("_fft", fft::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
+    m.add("_ndimage", ndimage::module(m.py())?)?;
     m.add("_optimize", optimize::module(m.py())?)?;
+    m.add("_signal", signal::module(m.py())?)?;
+    m.add("_spatial", spatial::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
     Ok(())
 }

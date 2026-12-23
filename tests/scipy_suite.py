@@ -46,6 +46,19 @@ HERE = pathlib.Path(__file__).parent
 KNOWN = HERE / "scipy_suite_known.txt"
 
 
+def new_modules():
+    """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
+    root, found = pathlib.Path(scipy.__file__).parent, []
+    for package, parts in {"fft": [], "ndimage": [], "signal": ["windows"], "spatial": ["distance", "transform"],
+                           "cluster": ["hierarchy", "vq"]}.items():
+        names = [package, *(f"{package}.{p}" for p in parts)]
+        ours = [importlib.import_module(f"sciers.{n}") for n in names]
+        if any(callable(getattr(m, key)) for m in ours for key in m.__all__):
+            found += sorted(f"{f.parent.parent.relative_to(root).as_posix()}/{f.stem}"
+                            for f in (root / package).rglob("tests/test_*.py"))
+    return found
+
+
 def run(module, swap, folder):
     """The outcome of every test of a module: ``ok``, ``skip``, the message of its failure, or ``borrowed ...`` if it
     passes but calls functions that sciers does not have, or none of sciers at all.
@@ -144,7 +157,7 @@ def main():
     if "--progress" in args:
         return progress()
     write = "--write-known" in args
-    modules = [a for a in args if not a.startswith("--")] or MODULES
+    modules = [a for a in args if not a.startswith("--")] or [*MODULES, *new_modules()]
     known = {line for line in KNOWN.read_text().splitlines() if line and not line.startswith("#")}
     table, broken, lacking = [], {}, collections.Counter()
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:

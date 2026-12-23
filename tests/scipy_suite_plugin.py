@@ -6,6 +6,7 @@ functions that the tests pass in. What is under test is what sciers computes, ac
 
 import abc
 import functools
+import importlib
 import inspect
 import sys
 
@@ -138,8 +139,11 @@ def solver(ours):
     return type(ours.__name__, (Wrapped,), {"__init__": init, "error_estimator_order": order})
 
 
-for ours, theirs in ((sciers.integrate, scipy.integrate), (sciers.linalg, scipy.linalg),
-                     (sciers.optimize, scipy.optimize), (sciers.special, scipy.special)):
+# Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
+SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
+           "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq")
+for module in SWAPPED:
+    ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
         if inspect.isfunction(getattr(ours, name)):
             old = getattr(theirs, name)

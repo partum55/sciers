@@ -185,6 +185,26 @@ Complex arguments, but for `lambertw`; polynomials of fractional degree; exact f
 other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, Struve, Mathieu and spheroidal ones,
 `factorial2`, `factorialk`, `stirling2` and the noncentral distributions.
 
+## `fft`
+
+Nothing yet.
+
+## `ndimage`
+
+Nothing yet.
+
+## `signal`
+
+Nothing yet.
+
+## `spatial`
+
+Nothing yet.
+
+## `cluster`
+
+Nothing yet.
+
 ## Not planned
 
 SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
@@ -192,7 +212,5 @@ SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `appr
 
 ## Not yet implemented
 
-- `signal`
 - `stats`
-- `spatial`
 - `sparse`
