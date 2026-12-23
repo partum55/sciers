@@ -301,3 +301,19 @@ for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog")
 
 # SciPy's conftest makes multiprocessing use a fork server, whose processes must swap as well.
 multiprocessing.set_forkserver_preload([__name__])
+
+
+# -- scipy.signal: spectra, peaks and waveforms --------------------------------------------------------------------------
+
+sciers.signal._spectral.PeakPropertyWarning = scipy.signal._peak_finding_utils.PeakPropertyWarning
+for name in ("CZT", "ZoomFFT"):
+    setattr(scipy.signal, name, proxied(getattr(sciers.signal, name), getattr(scipy.signal, name)))
+
+
+def sweep_poly(t, poly, phi=0, _ours=scipy.signal.sweep_poly):
+    """``into`` takes a ``poly1d``, which can be called, for a function."""
+    return _ours(t, poly.coeffs if isinstance(poly, np.poly1d) else poly, phi)
+
+
+sweep_poly.from_sciers = True
+scipy.signal.sweep_poly = scipy.signal._waveforms.sweep_poly = sweep_poly

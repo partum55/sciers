@@ -196,3 +196,10 @@ AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CO
 LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
 HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
 OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## signal: spectra, peaks and waveforms
+
+In `signal::spectral`, `peaks`, `waveforms` and `lombscargle` follow `scipy/signal` (`_peak_finding.py`,
+`_peak_finding_utils.pyx`, `_wavelets.py`, `_waveforms.py`, `_max_len_seq.py` by Eric Larson, `_spectral_py.py`), under
+SciPy's license above. `czt` follows `scipy/signal/_czt.py` by Paul Kienzle and Nadav Horesh, which is in the public
+domain.
