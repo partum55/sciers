@@ -8,6 +8,7 @@ import abc
 import functools
 import importlib
 import inspect
+import multiprocessing
 import sys
 
 import numers
@@ -238,3 +239,14 @@ for theirs in (scipy.interpolate, _fitpack_py, _fitpack2, _rbfinterp):
             setattr(theirs, name, swapped(getattr(ours, name), getattr(theirs, name)))
         elif theirs is scipy.interpolate or (theirs in (_fitpack2, _rbfinterp) and hasattr(theirs, name)):
             setattr(theirs, name, proxied(getattr(ours, name), getattr(theirs, name)))
+
+
+# fft: the tests of _duccfft and of fftlog take some functions from the modules behind scipy.fft.
+for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog"):
+    theirs = importlib.import_module(f"scipy.fft.{name}")
+    for key in sciers.fft.__all__:
+        if inspect.isfunction(getattr(sciers.fft, key)) and hasattr(theirs, key):
+            setattr(theirs, key, swapped(getattr(sciers.fft, key), getattr(theirs, key)))
+
+# SciPy's conftest makes multiprocessing use a fork server, whose processes must swap as well.
+multiprocessing.set_forkserver_preload([__name__])

@@ -187,7 +187,36 @@ other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, St
 
 ## `fft`
 
-Nothing yet.
+All 41 public names, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::fft`) | Python (`sciers.fft`) |
+| --- | --- | --- |
+| `fft`, `ifft`, `rfft`, `irfft`, `hfft`, `ihfft` and their 2- and n-dimensional forms | the same, those of `numers::fft` but for `hfft2`, `hfftn`, `ihfft2`, `ihfftn` | yes |
+| `dct`, `dst`, types 1 to 4, their inverses and n-dimensional forms | `dct`, `idct`, `dst`, `idst`, `dctn`, `idctn`, `dstn`, `idstn` | yes |
+| `fht`, `ifht`, `fhtoffset` | the same, and `fht_is_singular` | yes |
+| `fftfreq`, `rfftfreq`, `fftshift`, `ifftshift` | those of `numers::fft` | yes |
+| `next_fast_len`, `prev_fast_len` | the same | yes |
+| `get_workers`, `set_workers`, `set_backend` and the other backend functions | | yes |
+
+### Differences
+
+- **Results are `numers.Array`**, computed in `float32` for `float16`, `float32` and `complex64`, else in `float64`.
+  `longdouble` and arrays of swapped byte order are a `TypeError`: numers lacks them.
+- **`workers` is checked and changes nothing**, and neither does `overwrite_x`: inputs are never written to. numers picks
+  the threads of the Fourier transforms itself.
+- **The cosine and sine transforms go by Fourier transforms of numers**, so their last digits differ from SciPy's, and
+  those of types 4 take several times as long.
+- **`orthogonalize` also counts for complex input**; SciPy 1.18 leaves it out there.
+- **`irfft`, `hfft` and their n-dimensional forms of no numbers** are a `ValueError` even with a length given; SciPy gives zeros.
+- **There is one backend**, the functions of sciers, and `"scipy"` names it. `set_backend`, `set_global_backend` and
+  `register_backend` accept that name and change nothing.
+- **`next_fast_len` and `prev_fast_len`** are not cached.
+- **Errors for wrong axes, `d=0` and the like** can be of another type than SciPy's.
+
+### Not yet implemented
+
+`plan=`, which SciPy does not support either; backends of your own, and so `skip_backend`; other array libraries than
+numers, except that `xp=` of `fftfreq` and `rfftfreq` converts the result.
 
 ## `ndimage`
 
