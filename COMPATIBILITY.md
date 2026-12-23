@@ -260,7 +260,29 @@ lines of Python on top of these.
 
 ## `signal`
 
-Nothing yet.
+### Spectra, peaks and waveforms
+
+| SciPy (`scipy.signal`) | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| `find_peaks`, `peak_prominences`, `peak_widths`, `find_peaks_cwt` | yes | yes |
+| `argrelmin`, `argrelmax`, `argrelextrema` | yes | yes |
+| `chirp`, `sawtooth`, `square`, `gausspulse`, `sweep_poly`, `unit_impulse` | yes | yes |
+| `max_len_seq`, `vectorstrength` | yes | yes |
+| `czt`, `zoom_fft`, `czt_points`, `CZT`, `ZoomFFT` | yes (`Czt`) | yes |
+| `lombscargle` | yes | yes |
+
+#### Differences
+
+- **Equally high peaks** closer than `distance`: the last one stays. SciPy leaves it to `numpy.argsort`, which does the
+  same for few peaks and depends on the machine for many.
+- **`chirp` at `float32` times** is computed in double precision; SciPy computes its phase in single precision.
+- **`float16`** waveforms give `float32`.
+- **`find_peaks_cwt`** convolves by direct sums.
+- **`prominence_data`** of other dtypes than SciPy asks for is taken if its numbers fit.
+
+#### Not yet implemented
+
+`find_peaks_cwt` of complex data or with a complex wavelet.
 
 ## `spatial`
 
