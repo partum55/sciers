@@ -1,10 +1,4 @@
-<!-- TODO: add logo assets -->
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-dark.svg">
-    <img src="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-light.svg" alt="sciers" width="420">
-  </picture>
-</p>
+<h1 align="center">sciers</h1>
 
 <p align="center">
   <b>SciPy for Rust, in pure Rust.</b><br>
@@ -21,7 +15,7 @@
 </p>
 
 <p align="center">
-  <b>Docs</b>: <a href="https://docs.rs/sciers">API</a> · <a href="https://github.com/partum55/sciers/blob/main/docs/rust-guide.md">Rust guide</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
+  <b>Docs</b>: <a href="https://docs.rs/sciers">API</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
 </p>
 
 sciers is an independent project, not affiliated with or endorsed by SciPy or its developers.

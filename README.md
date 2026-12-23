@@ -1,10 +1,4 @@
-<!-- TODO: add logo assets -->
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-dark.svg">
-    <img src="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-light.svg" alt="sciers" width="420">
-  </picture>
-</p>
+<h1 align="center">sciers</h1>
 
 <p align="center">
   <b>SciPy for Python and Rust, written in Rust.</b><br>
@@ -23,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Docs</b>: <a href="https://docs.rs/sciers">Rust API</a> · <a href="https://github.com/partum55/sciers/blob/main/docs/rust-guide.md">Rust guide</a> · <a href="https://docs.scipy.org/doc/scipy/reference/">Python (SciPy's API)</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
+  <b>Docs</b>: <a href="https://docs.rs/sciers">Rust API</a> · <a href="https://docs.scipy.org/doc/scipy/reference/">Python (SciPy's API)</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
   &nbsp;|&nbsp; <a href="https://github.com/partum55/sciers/blob/main/CHANGELOG.md">Changelog</a>
   &nbsp;|&nbsp; <a href="https://github.com/partum55/sciers/releases/latest">Releases</a>
 </p>
@@ -78,8 +72,8 @@ r.x  # close to b
 
 ## Not supported yet
 
-Everything but large parts of `linalg`, `optimize`, `integrate`, `interpolate` and `special`. [PROGRESS.md](PROGRESS.md) shows how much of each
-module of SciPy is there, by its functions and its own tests, and [COMPATIBILITY.md](COMPATIBILITY.md) lists what is
+Everything but large parts of `linalg`, `optimize`, `integrate`, `interpolate` and `special`. [PROGRESS.md](https://github.com/partum55/sciers/blob/main/PROGRESS.md) shows how much of each
+module of SciPy is there, by its functions and its own tests, and [COMPATIBILITY.md](https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md) lists what is
 there, what is missing and what differs from SciPy.
 
 ## Usage
@@ -105,10 +99,6 @@ Factorizations of matrices of order 256 and up use a pool of threads: `SCIERS_NU
 `NUMERS_NUM_THREADS`, else one per logical processor. The variables are read once, at the first such call. `numers` has
 a pool of its own.
 
-## Benchmarks
-
-TODO: add benchmarks against SciPy.
-
 ## Roadmap
 
 - `linalg`: solvers and decompositions done, more matrix functions to come
@@ -123,8 +113,8 @@ TODO: add benchmarks against SciPy.
 
 ## Contributing
 
-Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md)
-for how to build and test. Report security issues as [SECURITY.md](SECURITY.md) says.
+Issues and pull requests are welcome: see [CONTRIBUTING.md](https://github.com/partum55/sciers/blob/main/CONTRIBUTING.md)
+for how to build and test. Report security issues as [SECURITY.md](https://github.com/partum55/sciers/blob/main/SECURITY.md) says.
 
 ## Acknowledgements
 
@@ -134,4 +124,4 @@ sciers is built on [numers](https://github.com/partum55/numers), [faer](https://
 
 ## License
 
-[MIT](LICENSE). Parts follow SciPy, MINPACK, QUADPACK, FITPACK and Boost: see [THIRD_PARTY.md](crates/sciers/THIRD_PARTY.md).
+[MIT](https://github.com/partum55/sciers/blob/main/LICENSE). Parts follow SciPy, MINPACK, QUADPACK, FITPACK and Boost: see [THIRD_PARTY.md](https://github.com/partum55/sciers/blob/main/crates/sciers/THIRD_PARTY.md).
