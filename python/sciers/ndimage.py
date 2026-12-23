@@ -51,6 +51,12 @@ def _iterable(x):
     return True
 
 
+def _python_function(f):
+    """Refuses a ``LowLevelCallable`` and the capsule in it."""
+    if type(f).__name__ in ("LowLevelCallable", "PyCapsule"):
+        raise NotImplementedError("LowLevelCallable is not supported; pass a Python function")
+
+
 def _is_array(x):
     """Whether ``x`` is an array to write into, not a dtype or its name."""
     return not isinstance(x, type) and hasattr(x, "__setitem__") and hasattr(x, "shape")
@@ -290,6 +296,7 @@ def maximum_filter1d(input, size, axis=-1, output=None, mode="reflect", cval=0.0
 
 def generic_filter1d(input, function, filter_size, axis=-1, output=None, mode="reflect", cval=0.0, origin=0,
                      extra_arguments=(), extra_keywords=None):
+    _python_function(function)
     input = _nm.asarray(input)
     if input.dtype.kind == "c":
         raise TypeError("Complex type not supported")
@@ -588,6 +595,7 @@ def percentile_filter(input, percentile, size=None, footprint=None, output=None,
 
 def generic_filter(input, function, size=None, footprint=None, output=None, mode="reflect", cval=0.0, origin=0,
                    extra_arguments=(), extra_keywords=None, *, axes=None):
+    _python_function(function)
     input = _nm.asarray(input)
     footprint, origins, _ = _footprint_of(input, size, footprint, output, origin, axes)
     dtype, target = _get_output(output, input)
@@ -1362,8 +1370,7 @@ def geometric_transform(input, mapping, output_shape=None, output=None, order=3,
     output_shape = input.shape if output_shape is None else tuple(output_shape)
     if input.ndim < 1 or len(output_shape) < 1:
         raise RuntimeError("input and output rank must be > 0")
-    if not callable(mapping):
-        raise NotImplementedError("LowLevelCallable is not supported; pass a Python function")
+    _python_function(mapping)
     keywords = {} if extra_keywords is None else extra_keywords
     complex_output = input.dtype.kind == "c"
     dtype, target = _get_output(output, input, output_shape, complex_output)
