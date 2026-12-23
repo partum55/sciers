@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta">
   <a href="https://pypi.org/project/sciers/"><img src="https://img.shields.io/pypi/v/sciers?label=pypi" alt="PyPI"></a>
   <a href="https://crates.io/crates/sciers"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcrates.io%2Fapi%2Fv1%2Fcrates%2Fsciers&amp;query=%24.crate.max_stable_version&amp;label=crates.io&amp;prefix=v" alt="crates.io"></a>
   <a href="https://pypi.org/project/sciers/"><img src="https://img.shields.io/badge/python-3.12%2B-3776ab" alt="Python 3.12+"></a>
@@ -31,6 +32,8 @@ sciers is a reimplementation of SciPy in Rust built directly on top of
 [`numers::Array`](https://github.com/partum55/numers) (instead of `ndarray`), powered by
 [`faer`](https://github.com/sarah-quinones/faer-rs) and [`rayon`](https://github.com/rayon-rs/rayon). Both Python and
 Rust call one core.
+
+sciers is an independent project, not affiliated with or endorsed by SciPy or its developers.
 
 ## Install
 

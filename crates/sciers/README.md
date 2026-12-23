@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta">
   <a href="https://github.com/partum55/sciers/actions/workflows/ci.yml"><img src="https://github.com/partum55/sciers/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://crates.io/crates/sciers"><img src="https://img.shields.io/crates/v/sciers" alt="crates.io"></a>
   <img src="https://img.shields.io/badge/rust-1.89%2B-b7410e" alt="Rust 1.89+">
@@ -22,6 +23,8 @@
 <p align="center">
   <b>Docs</b>: <a href="https://docs.rs/sciers">API</a> · <a href="https://github.com/partum55/sciers/blob/main/docs/rust-guide.md">Rust guide</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
 </p>
+
+sciers is an independent project, not affiliated with or endorsed by SciPy or its developers.
 
 ```rust
 use sciers::{Array, linalg};
