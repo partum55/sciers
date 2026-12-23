@@ -1,8 +1,8 @@
 # Third-party notices
 
-Parts of `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::spatial` and `sciers::special`, and of
-the Python package in
-`python/sciers`, are translations of, or closely follow, the software below.
+Parts of `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::spatial` and
+`sciers::special`, and of the Python package in `python/sciers`, are translations of, or closely follow, the software
+below.
 
 `integrate::quad` follows the algorithms of QUADPACK (R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K.
 Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Hairer, as SciPy has them.
@@ -10,7 +10,8 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 ## SciPy
 
 `diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
-In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `interpolate` follows `scipy/interpolate`; its
+In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
+`scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
 its cases apart as SciPy does. In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the
 notices below under "spatial". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's

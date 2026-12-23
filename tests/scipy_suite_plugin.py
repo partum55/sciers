@@ -8,6 +8,7 @@ import abc
 import functools
 import importlib
 import inspect
+import multiprocessing
 import sys
 
 import numers
@@ -288,3 +289,14 @@ scipy.spatial.cKDTree.register(scipy.spatial.KDTree)
 for name in ("node", "leafnode", "innernode"):
     setattr(scipy.spatial.KDTree, name, getattr(sciers.spatial.KDTree, name))
 scipy.spatial._ckdtree.cKDTreeNode = sciers.spatial._kdtree.cKDTreeNode
+
+
+# fft: the tests of _duccfft and of fftlog take some functions from the modules behind scipy.fft.
+for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog"):
+    theirs = importlib.import_module(f"scipy.fft.{name}")
+    for key in sciers.fft.__all__:
+        if inspect.isfunction(getattr(sciers.fft, key)) and hasattr(theirs, key):
+            setattr(theirs, key, swapped(getattr(sciers.fft, key), getattr(theirs, key)))
+
+# SciPy's conftest makes multiprocessing use a fork server, whose processes must swap as well.
+multiprocessing.set_forkserver_preload([__name__])
