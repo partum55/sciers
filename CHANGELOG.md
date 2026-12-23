@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `spatial`: all of `scipy.spatial.distance`, `KDTree`, `cKDTree`, `Rectangle`, `procrustes` and `geometric_slerp`.
+- `fft`: all of `scipy.fft`, with `dct`, `dst`, `fht` and the fast lengths, in Rust and Python.
+
 ## [0.1.0] - 2026-12-23
 
 The first release, a beta.

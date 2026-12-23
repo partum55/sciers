@@ -44,7 +44,8 @@ for name, old in before.items():
             OURS[id(value)] = full
         elif key in getattr(ours, "__all__", ()):
             NEUTRAL[id(value)] = full
-        elif getattr(value, "__module__", "scipy") and not inspect.ismodule(value):
+        # Not what SciPy only imports, such as ``functools.partial``.
+        elif str(getattr(value, "__module__", "scipy")).startswith("scipy") and not inspect.ismodule(value):
             THEIRS[id(value)] = full
 
 WATCHED = ("/tests/", "numpy/testing/", "unittest/case.py")

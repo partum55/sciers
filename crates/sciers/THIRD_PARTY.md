@@ -1,7 +1,8 @@
 # Third-party notices
 
-Parts of `sciers::optimize`, `sciers::integrate`, `sciers::interpolate` and `sciers::special`, and of the Python package in
-`python/sciers`, are translations of, or closely follow, the software below.
+Parts of `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::spatial` and
+`sciers::special`, and of the Python package in `python/sciers`, are translations of, or closely follow, the software
+below.
 
 `integrate::quad` follows the algorithms of QUADPACK (R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K.
 Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Hairer, as SciPy has them.
@@ -9,9 +10,11 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 ## SciPy
 
 `diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
-In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `interpolate` follows `scipy/interpolate`; its
+In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
+`scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
-its cases apart as SciPy does. The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
+its cases apart as SciPy does. In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the
+notices below under "spatial". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -34,6 +37,20 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## spatial
+
+These parts of `scipy/spatial` have authors of their own, and are under the same terms as SciPy above.
+
+- The distances follow `src/distance_impl.h` and `distance_pybind.cpp`, and `python/sciers/spatial` follows
+  `distance.py`: Copyright (c) 2007, 2008, Damian Eads. All rights reserved. (New BSD license; the three conditions and the
+  disclaimer are those above, with the author's name in the third.)
+- The kd-tree follows `ckdtree/`, `_ckdtree.pyx` and `_kdtree.py`: Copyright Anne M. Archibald 2008; additional
+  contributions by Patrick Varilly and Sturla Molden 2012; revision by Sturla Molden 2015; balanced construction written
+  by Jake Vanderplas for scikit-learn. Released under the SciPy license.
+- `directed_hausdorff` follows `_hausdorff.pyx`: Copyright (C) Tyler Reddy, Richard Gowers, and Max Linke, 2016.
+  Distributed under the same BSD license as SciPy.
+- `procrustes` follows `_procrustes.py`, written by Justin Kucynski and ported from scikit-bio by Yoshiki Vazquez-Baeza.
 
 ## MINPACK
 

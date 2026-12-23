@@ -187,7 +187,36 @@ other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, St
 
 ## `fft`
 
-Nothing yet.
+All 41 public names, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::fft`) | Python (`sciers.fft`) |
+| --- | --- | --- |
+| `fft`, `ifft`, `rfft`, `irfft`, `hfft`, `ihfft` and their 2- and n-dimensional forms | the same, those of `numers::fft` but for `hfft2`, `hfftn`, `ihfft2`, `ihfftn` | yes |
+| `dct`, `dst`, types 1 to 4, their inverses and n-dimensional forms | `dct`, `idct`, `dst`, `idst`, `dctn`, `idctn`, `dstn`, `idstn` | yes |
+| `fht`, `ifht`, `fhtoffset` | the same, and `fht_is_singular` | yes |
+| `fftfreq`, `rfftfreq`, `fftshift`, `ifftshift` | those of `numers::fft` | yes |
+| `next_fast_len`, `prev_fast_len` | the same | yes |
+| `get_workers`, `set_workers`, `set_backend` and the other backend functions | | yes |
+
+### Differences
+
+- **Results are `numers.Array`**, computed in `float32` for `float16`, `float32` and `complex64`, else in `float64`.
+  `longdouble` and arrays of swapped byte order are a `TypeError`: numers lacks them.
+- **`workers` is checked and changes nothing**, and neither does `overwrite_x`: inputs are never written to. numers picks
+  the threads of the Fourier transforms itself.
+- **The cosine and sine transforms go by Fourier transforms of numers**, so their last digits differ from SciPy's, and
+  those of types 4 take several times as long.
+- **`orthogonalize` also counts for complex input**; SciPy 1.18 leaves it out there.
+- **`irfft`, `hfft` and their n-dimensional forms of no numbers** are a `ValueError` even with a length given; SciPy gives zeros.
+- **There is one backend**, the functions of sciers, and `"scipy"` names it. `set_backend`, `set_global_backend` and
+  `register_backend` accept that name and change nothing.
+- **`next_fast_len` and `prev_fast_len`** are not cached.
+- **Errors for wrong axes, `d=0` and the like** can be of another type than SciPy's.
+
+### Not yet implemented
+
+`plan=`, which SciPy does not support either; backends of your own, and so `skip_backend`; other array libraries than
+numers, except that `xp=` of `fftfreq` and `rfftfreq` converts the result.
 
 ## `ndimage`
 
@@ -235,7 +264,35 @@ Nothing yet.
 
 ## `spatial`
 
-Nothing yet.
+| SciPy | Rust (`sciers::spatial`) | Python (`sciers.spatial`) |
+| --- | --- | --- |
+| `distance.pdist`, `distance.cdist` with every metric and functions of two vectors | yes (`distance`) | yes |
+| `distance.squareform`, `distance.directed_hausdorff` | yes | yes |
+| the distances of two vectors, `is_valid_dm`, `is_valid_y`, `num_obs_dm` | by `cdist` | yes |
+| `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
+| `Rectangle` | no | yes |
+| `procrustes`, `geometric_slerp` | yes | yes |
+
+Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
+pairs that SciPy's does.
+
+### Differences
+
+- **Kd-trees copy the data**, so `tree.data` changed afterwards does not change the tree.
+- **The order of the points in a leaf** is not SciPy's, which is that of its C++ library's `nth_element`: `indices`,
+  results that are not sorted, and which of equally near points is returned may differ.
+- **`query_ball_point`** of several points gives nested lists: numers has no arrays of objects.
+- **`workers`** is checked and changes nothing; `SCIERS_NUM_THREADS` sets the number of threads.
+- **Arrays of objects and `longdouble`** are not taken, also with a function as the metric: numers has no such dtypes.
+- **`minkowski` with `p <= 0`** raises a `ValueError` also by its name, where SciPy 1.18 computes.
+- **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
+  weights takes them as they are, as SciPy does).
+- **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+
+### Not yet implemented
+
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; `transform`; and
+the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`
 
