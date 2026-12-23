@@ -13,12 +13,14 @@ import sys
 
 import numers
 import numpy as np
+import sciers.cluster
 import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
 import sciers.optimize
 import sciers.spatial
 import sciers.special
+import scipy.cluster
 import scipy.integrate
 import scipy.interpolate
 import scipy.linalg
@@ -291,6 +293,15 @@ for name in ("node", "leafnode", "innernode"):
     setattr(scipy.spatial.KDTree, name, getattr(sciers.spatial.KDTree, name))
 scipy.spatial._ckdtree.cKDTreeNode = sciers.spatial._kdtree.cKDTreeNode
 
+
+# -- scipy.cluster -----------------------------------------------------------------------------------------------------
+
+# The same classes of warnings and errors; SciPy's classes of nodes and disjoint sets give way to those of sciers.
+sciers.cluster.hierarchy.ClusterWarning = scipy.cluster.hierarchy.ClusterWarning
+sciers.cluster.vq.ClusterError = scipy.cluster.vq.ClusterError
+for name in ("ClusterNode", "DisjointSet"):
+    for theirs in (scipy.cluster.hierarchy, sys.modules["scipy.cluster.hierarchy._hierarchy_impl"]):
+        setattr(theirs, name, getattr(sciers.cluster.hierarchy, name))
 
 # fft: the tests of _duccfft and of fftlog take some functions from the modules behind scipy.fft.
 for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog"):
