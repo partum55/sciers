@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::spatial` and
+Parts of `sciers::cluster`, `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::spatial` and
 `sciers::special`, and of the Python package in `python/sciers`, are translations of, or closely follow, the software
 below.
 
@@ -14,7 +14,8 @@ In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
 its cases apart as SciPy does. In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the
-notices below under "spatial". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
+notices below under "spatial". In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the
+notices below under "cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -51,6 +52,33 @@ These parts of `scipy/spatial` have authors of their own, and are under the same
 - `directed_hausdorff` follows `_hausdorff.pyx`: Copyright (C) Tyler Reddy, Richard Gowers, and Max Linke, 2016.
   Distributed under the same BSD license as SciPy.
 - `procrustes` follows `_procrustes.py`, written by Justin Kucynski and ported from scikit-bio by Yoshiki Vazquez-Baeza.
+
+## cluster
+
+These parts of `scipy/cluster` have authors of their own.
+
+- `hierarchy.py`, which `python/sciers/cluster/hierarchy.py` follows: Copyright (C) Damian Eads, 2007-2008. All rights
+  reserved. (New BSD license; the three conditions and the disclaimer are those above, with the author's name in the
+  third.)
+- `vq` follows `_vq.pyx`, originally written in C by Damian Eads and translated to Cython by David Warde-Farley. Released
+  under the SciPy license.
+- The optimal leaf ordering follows `_optimal_leaf_ordering.pyx`, adapted from github.com/adrianveres/Polo, under the MIT
+  license:
+
+  Copyright (c) 2016 Adrian Veres
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## MINPACK
 
