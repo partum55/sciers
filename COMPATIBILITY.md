@@ -260,6 +260,38 @@ lines of Python on top of these.
 
 ## `signal`
 
+### Windows, convolution and resampling
+
+All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| the windows and `get_window` | `windows::Window`, `get_window`, `windows::dpss` | yes |
+| `convolve`, `correlate`, `fftconvolve`, `oaconvolve`, `choose_conv_method` | the same | yes |
+| `convolve2d`, `correlate2d`, `deconvolve` | the same | yes |
+| `correlation_lags` | | yes |
+| `upfirdn`, `resample`, `resample_poly` | the same, and `upfirdn_len`, `low_pass` | yes |
+| `detrend`, `hilbert`, `hilbert2`, `envelope` | the same | yes |
+| `order_filter`, `medfilt`, `medfilt2d`, `wiener` | the same, `medfilt` for `medfilt2d` | yes |
+
+#### Differences
+
+- **Results are `numers.Array`.** `longdouble`, arrays of swapped byte order, and of objects such as `Fraction`, are not
+  supported.
+- **The windows are computed in Rust**; `xp=` converts the result. `dpss` finds the eigenvectors by bisection and inverse
+  iteration.
+- **Sums of integers and booleans** are taken in 64-bit integers and then cast to their dtype.
+- **Which of the sums and the transforms `method='auto'` picks** follows SciPy's estimate, which was fitted to SciPy's
+  speed, not to that of sciers.
+- **`detrend` fits each segment with the closed form of least squares**, and never writes to `data`.
+- **`wiener` computes in `float64`**, so squares of integers do not wrap as in SciPy, and does not take complex numbers.
+- **`medfilt` and `order_filter` sort `nan` above every number.**
+
+#### Not yet implemented
+
+`decimate`, which needs filter design; `wiener` of complex numbers; other array libraries than numers, except through
+`xp=` of the windows.
+
 ### Spectra, peaks and waveforms
 
 | SciPy (`scipy.signal`) | Rust (`sciers::signal`) | Python (`sciers.signal`) |
