@@ -65,14 +65,14 @@ lu = linalg.lu_factor(a)  # factor once, solve many times
 linalg.lu_solve(lu, b)
 ```
 
-- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers of `scipy.linalg`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-Everything but the solvers, LU, Cholesky and `expm` of `linalg`. [COMPATIBILITY.md](COMPATIBILITY.md) lists what is there,
+Everything but the solvers and decompositions of `linalg`. [COMPATIBILITY.md](COMPATIBILITY.md) lists what is there,
 what is missing and what differs from SciPy.
 
 ## Usage
@@ -104,7 +104,7 @@ TODO: add benchmarks against SciPy.
 
 ## Roadmap
 
-- `linalg`: solvers done, decompositions and matrix functions next
+- `linalg`: solvers and decompositions done, more matrix functions to come
 - `optimize`
 - `integrate`
 - `interpolate`

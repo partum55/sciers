@@ -8,7 +8,7 @@ use faer::linalg::triangular_solve as tri;
 use faer::{Conj, Mat, MatMut, MatRef, Par};
 
 use super::Structure;
-use crate::field::{Field, norm1};
+use crate::field::{Field, norm1, owned};
 
 /// Which system to solve with a factored `a`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,7 +49,7 @@ pub(crate) struct Lu<T> {
 impl<T: Field> Lu<T> {
     pub fn new(a: MatRef<'_, T>, par: Par) -> Self {
         let (m, n) = (a.nrows(), a.ncols());
-        let mut lu = a.to_owned();
+        let mut lu = owned(a);
         let mut rows = vec![0usize; m];
         let mut inverse = vec![0usize; m];
         let mut mem = MemBuffer::new(plu::lu_in_place_scratch::<usize, T>(
@@ -72,7 +72,8 @@ impl<T: Field> Lu<T> {
             odd: info.transposition_count % 2 == 1,
         };
         // faer divides by pivots of 0, which leaves NaNs where LAPACK goes on with the next column.
-        match out.zero_pivot().is_some() || (0..m.min(n)).any(|k| out.lu[(k, k)].abs().is_nan()) {
+        match out.zero_pivot().is_some() || (0..m.min(n)).any(|k| out.lu[(k, k)].modulus().is_nan())
+        {
             true => Self::plain(a),
             false => out,
         }
@@ -81,13 +82,13 @@ impl<T: Field> Lu<T> {
     /// The textbook loop, which steps over columns without a pivot.
     fn plain(a: MatRef<'_, T>) -> Self {
         let (m, n) = (a.nrows(), a.ncols());
-        let mut lu = a.to_owned();
+        let mut lu = owned(a);
         let mut rows: Vec<usize> = (0..m).collect();
         let mut odd = false;
         for k in 0..m.min(n) {
             let mut p = k;
             for i in k + 1..m {
-                if lu[(i, k)].abs() > lu[(p, k)].abs() {
+                if lu[(i, k)].modulus() > lu[(p, k)].modulus() {
                     p = i;
                 }
             }
@@ -193,7 +194,7 @@ impl<T: Field> BandLu<T> {
             let right = n.min(k + f.ku + 1);
             let mut p = k;
             for i in below.clone() {
-                if f.rows[f.at(i, k)].abs() > f.rows[f.at(p, k)].abs() {
+                if f.rows[f.at(i, k)].modulus() > f.rows[f.at(p, k)].modulus() {
                     p = i;
                 }
             }
@@ -315,7 +316,7 @@ pub(crate) fn cholesky<T: Field>(mut a: Mat<T>, par: Par) -> Result<Mat<T>, usiz
         Default::default(),
     );
     match done {
-        Ok(_) => match (0..a.nrows()).find(|&i| a[(i, i)].abs().is_nan()) {
+        Ok(_) => match (0..a.nrows()).find(|&i| a[(i, i)].modulus().is_nan()) {
             Some(i) => Err(i + 1),
             None => Ok(a),
         },
@@ -330,6 +331,19 @@ pub(crate) enum Factor<T> {
     Cholesky(Mat<T>),
     Banded(BandLu<T>),
     Lu(Lu<T>),
+}
+
+/// The symmetric matrix, Hermitian if `conj`, that has this triangle of `a`.
+pub(crate) fn mirrored<T: Field>(a: MatRef<'_, T>, lower: bool, conj: bool) -> Mat<T> {
+    Mat::from_fn(a.nrows(), a.nrows(), |i, j| {
+        let given = i == j || (i > j) == lower;
+        let v = if given { a[(i, j)] } else { a[(j, i)] };
+        match (conj, i == j) {
+            (true, true) => T::parts(v.re(), 0.0),
+            (true, false) if !given => v.conj(),
+            _ => v,
+        }
+    })
 }
 
 /// How many diagonals below and above the main one hold anything but 0.
@@ -390,25 +404,14 @@ impl<T: Field> Factor<T> {
             }
         };
         let zero_diagonal = || (0..n).any(|i| a[(i, i)] == T::zero());
-        // The triangle that is given, mirrored.
-        let mirrored = |conj: bool| {
-            keep(&|i, j| {
-                let given = i == j || (i > j) == lower;
-                let v = if given { a[(i, j)] } else { a[(j, i)] };
-                match (conj, i == j) {
-                    (true, true) => T::parts(v.re(), 0.0),
-                    (true, false) if !given => v.conj(),
-                    _ => v,
-                }
-            })
-        };
+        let mirrored = |conj| mirrored(a, lower, conj);
         Ok(match structure {
             Structure::Diagonal => {
                 if zero_diagonal() {
                     return Err(Failure::Singular);
                 }
                 let d: Vec<T> = (0..n).map(|i| a[(i, i)]).collect();
-                let norm = d.iter().map(|x| x.abs()).fold(0.0, f64::max);
+                let norm = d.iter().map(|x| x.modulus()).fold(0.0, f64::max);
                 (Factor::Diagonal(d), norm)
             }
             Structure::UpperTriangular | Structure::LowerTriangular => {
@@ -428,7 +431,7 @@ impl<T: Field> Factor<T> {
                 let mut sums = vec![0.0; n];
                 for i in 0..n {
                     for j in i.saturating_sub(kl)..n.min(i + ku + 1) {
-                        sums[j] += a[(i, j)].abs();
+                        sums[j] += a[(i, j)].modulus();
                     }
                 }
                 let f = BandLu::new(n, kl, ku, |i, j| a[(i, j)])?;
@@ -437,7 +440,7 @@ impl<T: Field> Factor<T> {
             Structure::PositiveDefinite => {
                 let full = match sure {
                     true => mirrored(true),
-                    false => a.to_owned(),
+                    false => owned(a),
                 };
                 let norm = norm1(&full);
                 match cholesky(full, par) {
@@ -460,7 +463,7 @@ impl<T: Field> Factor<T> {
         let lu = Lu::new(a, par);
         match lu.zero_pivot() {
             Some(_) => Err(Failure::Singular),
-            None => Ok((Factor::Lu(lu), norm1(&a.to_owned()))),
+            None => Ok((Factor::Lu(lu), norm1(&owned(a)))),
         }
     }
 
@@ -495,9 +498,9 @@ impl<T: Field> Factor<T> {
     /// matrix: Hager's method with Higham's changes, as in LAPACK's `lacn2` and `gecon`.
     pub fn rcond(&self, n: usize, norm: f64) -> f64 {
         if let Factor::Diagonal(d) = self {
-            return d.iter().map(|x| x.abs()).fold(f64::INFINITY, f64::min) / norm;
+            return d.iter().map(|x| x.modulus()).fold(f64::INFINITY, f64::min) / norm;
         }
-        let sum = |x: &Mat<T>| x.col_as_slice(0).iter().map(|v| v.abs()).sum::<f64>();
+        let sum = |x: &Mat<T>| x.col_as_slice(0).iter().map(|v| v.modulus()).sum::<f64>();
         let solve = |trans, mut x: Mat<T>| {
             self.solve(trans, x.as_mut(), Par::Seq);
             x
@@ -510,7 +513,7 @@ impl<T: Field> Factor<T> {
         let mut last = n;
         for _ in 0..5 {
             let signs = Mat::from_fn(n, 1, |i, _| {
-                let (x, r) = (v[(i, 0)], v[(i, 0)].abs());
+                let (x, r) = (v[(i, 0)], v[(i, 0)].modulus());
                 if r > 0.0 {
                     T::parts(x.re() / r, x.im() / r)
                 } else {
@@ -518,7 +521,7 @@ impl<T: Field> Factor<T> {
                 }
             });
             let z = solve(Trans::Adjoint, signs);
-            let at = |i: usize| z[(i, 0)].abs();
+            let at = |i: usize| z[(i, 0)].modulus();
             let j = (0..n).fold(0, |j, i| if at(i) > at(j) { i } else { j });
             if last < n && at(j) <= at(last) {
                 break;

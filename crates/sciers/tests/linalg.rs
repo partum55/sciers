@@ -96,6 +96,38 @@ proptest! {
     }
 
     #[test]
+    fn decompositions_give_the_matrix_back(a in square(30), cut in 0usize..29) {
+        let n = a.shape()[0];
+        let keep = n - cut.min(n - 1);
+        for a in [a.slice(0, 0, 1, keep).unwrap(), a.slice(1, 0, 1, keep).unwrap()] {
+            let (q, r) = linalg::qr(&a).unwrap();
+            prop_assert!(distance(&matmul(&q, &r).unwrap(), &a) < 1e-12);
+            prop_assert!(distance(&matmul(&q.t(), &q).unwrap(), &eye(a.shape()[0])) < 1e-12);
+            let (u, s, vh) = linalg::svd(&a, false).unwrap();
+            let k = s.len();
+            let d = numers::create::diag(&s, 0).unwrap();
+            prop_assert_eq!(d.shape(), &[k, k]);
+            prop_assert!(distance(&matmul(&matmul(&u, &d).unwrap(), &vh).unwrap(), &a) < 1e-12);
+            // The defining property of the pseudoinverse.
+            let (p, _) = linalg::pinv(&a, None, None).unwrap();
+            let again = matmul(&matmul(&a, &p).unwrap(), &a).unwrap();
+            prop_assert!(distance(&again, &a) < 1e-9 * norm(&p).max(1.0));
+        }
+    }
+
+    #[test]
+    fn eigenvectors_are_eigenvectors(a in square(30)) {
+        let s = numers::ufunc::call(
+            numers::ufunc::Ufunc::Add,
+            &[numers::ufunc::Arg::Array(&a), numers::ufunc::Arg::Array(&a.t())],
+            None,
+        ).unwrap().array;
+        let (w, v) = linalg::eigh(&s).unwrap();
+        let d = numers::create::diag(&w, 0).unwrap();
+        prop_assert!(distance(&matmul(&s, &v).unwrap(), &matmul(&v, &d).unwrap()) < 1e-12);
+    }
+
+    #[test]
     fn expm_of_the_opposite_is_the_inverse(a in square(12)) {
         let n = a.shape()[0];
         let minus = a.map_unary(|x: f64| -x).unwrap();

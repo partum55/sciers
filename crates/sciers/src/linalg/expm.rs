@@ -7,7 +7,7 @@ use numers::{Array, Result};
 
 use super::factor::{Lu, Trans, identity};
 use super::square;
-use crate::field::{Field, load, norm1, push, store, view, with_field, work_dtype};
+use crate::field::{Field, load, norm1, owned, push, store, view, with_field, work_dtype};
 use crate::par;
 
 /// Norms up to which the Padé approximant of each degree is accurate to double precision.
@@ -98,7 +98,7 @@ fn extra_halvings<T: Field>(a: &Mat<T>, s: i32, degree: usize) -> i32 {
         sums = (0..n)
             .map(|j| {
                 let col = a.col_as_slice(j).iter().zip(&sums);
-                col.map(|(x, s)| x.abs() * scale * s).sum()
+                col.map(|(x, s)| x.modulus() * scale * s).sum()
             })
             .collect();
     }
@@ -228,7 +228,7 @@ pub fn expm(a: &Array) -> Result<Array> {
         par::with(n, |par| {
             for a in av.chunks_exact((n * n).max(1)) {
                 let a: Vec<W> = a.iter().map(|x| x.widen()).collect();
-                push(&mut out, one(view(&a, n, n).to_owned(), par).as_ref());
+                push(&mut out, one(owned(view(&a, n, n)), par).as_ref());
             }
         });
         store::<T>(out.into_iter().map(|x| T::parts(x.re(), x.im())).collect(), a.shape())

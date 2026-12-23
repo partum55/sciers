@@ -20,14 +20,19 @@
 //! # Ok::<(), sciers::Error>(())
 //! ```
 
+mod decomp;
 mod expm;
 mod factor;
 
 use faer::{Mat, MatMut, MatRef};
 use numers::{Array, DType, Error, Result, broadcast_shapes};
 
-use crate::field::{Field, load, push, store, view, with_field, work_dtype};
+use crate::field::{Field, load, owned, push, store, view, with_field, work_dtype};
 use crate::par;
+pub use decomp::{
+    Eig, Eigh, EighOptions, Lstsq, Problem, Qr, QrOptions, Subset, eig, eigh, eigh_with, lstsq,
+    null_space, orth, pinv, pinvh, qr, qr_with, svd, svdvals,
+};
 pub use expm::expm;
 pub use factor::Trans;
 use factor::{BandLu, Factor, Failure, Lu as LuParts, identity};
@@ -208,7 +213,7 @@ impl Systems {
         let mut out = Vec::with_capacity(b.len());
         if size > 0 {
             for i in 0..self.count {
-                let mut x = view(&b[i * size..][..size], self.n, self.nrhs).to_owned();
+                let mut x = owned(view(&b[i * size..][..size], self.n, self.nrhs));
                 f(i, x.as_mut())?;
                 push(&mut out, x.as_ref());
             }
@@ -443,7 +448,7 @@ pub fn lu_solve(lu: &Array, piv: &Array, b: &Array, trans: Trans) -> Result<Arra
                         _ => return Err(Error::Value(format!("piv has {p}, which is no row"))),
                     }
                 }
-                let lu = view(&luv[i * n * n..][..n * n], n, n).to_owned();
+                let lu = owned(view(&luv[i * n * n..][..n * n], n, n));
                 LuParts { lu, rows, odd: false }.solve(trans, x, par);
                 Ok(())
             })

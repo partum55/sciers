@@ -1,17 +1,20 @@
-from typing import Any, Literal, SupportsIndex
+from collections.abc import Sequence
+from typing import Any, Literal, SupportsIndex, overload
 
 from numers import Array
 from numers.linalg import LinAlgError as LinAlgError
 
 type _ArrayLike = Any
+type _SvdDriver = Literal["gesdd", "gesvd"]
 type _Trans = Literal[0, 1, 2, "N", "T", "C"]
 type _Structure = Literal[
     "general", "gen", "diagonal", "tridiagonal", "banded", "upper triangular", "lower triangular",
     "symmetric", "sym", "hermitian", "her", "positive definite", "pos",
 ]
 
-__all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "expm", "inv", "lu",
-           "lu_factor", "lu_solve", "solve", "solve_banded", "solve_triangular"]
+__all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "eig", "eigh", "eigvals",
+           "eigvalsh", "expm", "inv", "lstsq", "lu", "lu_factor", "lu_solve", "norm", "null_space",
+           "orth", "pinv", "pinvh", "qr", "solve", "solve_banded", "solve_triangular", "svd", "svdvals"]
 
 class LinAlgWarning(RuntimeWarning): ...
 
@@ -35,3 +38,37 @@ def solve_triangular(a: _ArrayLike, b: _ArrayLike, trans: _Trans = 0, lower: boo
 def solve_banded(l_and_u: tuple[SupportsIndex, SupportsIndex], ab: _ArrayLike, b: _ArrayLike,
                  overwrite_ab: bool = False, overwrite_b: bool = False, check_finite: bool = True) -> Array: ...
 def expm(A: _ArrayLike) -> Array: ...
+def qr(a: _ArrayLike, overwrite_a: bool = False, lwork: int | None = None,
+       mode: Literal["full", "r", "economic"] = "full", pivoting: bool = False,
+       check_finite: bool = True) -> tuple[Array, ...]: ...
+@overload
+def svd(a: _ArrayLike, full_matrices: bool = True, compute_uv: Literal[True] = True, overwrite_a: bool = False,
+        check_finite: bool = True, lapack_driver: _SvdDriver = "gesdd") -> tuple[Array, Array, Array]: ...
+@overload
+def svd(a: _ArrayLike, full_matrices: bool = True, *, compute_uv: Literal[False], overwrite_a: bool = False,
+        check_finite: bool = True, lapack_driver: _SvdDriver = "gesdd") -> Array: ...
+def svdvals(a: _ArrayLike, overwrite_a: bool = False, check_finite: bool = True) -> Array: ...
+def orth(A: _ArrayLike, rcond: float | None = None) -> Array: ...
+def null_space(A: _ArrayLike, rcond: float | None = None, *, overwrite_a: bool = False, check_finite: bool = True,
+               lapack_driver: _SvdDriver = "gesdd") -> Array: ...
+def eigh(a: _ArrayLike, b: _ArrayLike | None = None, *, lower: bool = True, eigvals_only: bool = False,
+         overwrite_a: bool = False, overwrite_b: bool = False, type: Literal[1, 2, 3] = 1, check_finite: bool = True,
+         subset_by_index: Sequence[int] | None = None, subset_by_value: Sequence[float] | None = None,
+         driver: str | None = None) -> Any: ...
+def eigvalsh(a: _ArrayLike, b: _ArrayLike | None = None, *, lower: bool = True, overwrite_a: bool = False,
+             overwrite_b: bool = False, type: Literal[1, 2, 3] = 1, check_finite: bool = True,
+             subset_by_index: Sequence[int] | None = None, subset_by_value: Sequence[float] | None = None,
+             driver: str | None = None) -> Array: ...
+def eig(a: _ArrayLike, b: None = None, left: bool = False, right: bool = True, overwrite_a: bool = False,
+        overwrite_b: bool = False, check_finite: bool = True, homogeneous_eigvals: bool = False) -> Any: ...
+def eigvals(a: _ArrayLike, b: None = None, overwrite_a: bool = False, overwrite_b: bool = False,
+            check_finite: bool = True, homogeneous_eigvals: bool = False) -> Array: ...
+def lstsq(a: _ArrayLike, b: _ArrayLike, cond: float | None = None, overwrite_a: bool = False,
+          overwrite_b: bool = False, check_finite: bool = True,
+          lapack_driver: Literal["gelsd", "gelss", "gelsy"] | None = None) -> tuple[Array, Any, Any, Array | None]: ...
+def pinv(a: _ArrayLike, *, atol: float | None = None, rtol: float | None = None, return_rank: bool = False,
+         check_finite: bool = True) -> Any: ...
+def pinvh(a: _ArrayLike, atol: float | None = None, rtol: float | None = None, lower: bool = True,
+          return_rank: bool = False, check_finite: bool = True) -> Any: ...
+def norm(a: _ArrayLike, ord: float | str | None = None, axis: int | tuple[int, int] | None = None,
+         keepdims: bool = False, check_finite: bool = True) -> Any: ...

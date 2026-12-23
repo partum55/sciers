@@ -8,4 +8,6 @@ All notable changes to this project will be documented in this file.
 - `linalg`: `solve` (finds the structure of the matrix, or takes `assume_a`), `inv`, `det`, `lu`, `lu_factor`,
   `lu_solve`, `cholesky`, `cho_factor`, `cho_solve`, `solve_triangular`, `solve_banded` and `expm`, for single matrices
   and stacks, in Rust on `numers::Array` and in Python on `numers.Array`.
+- `linalg`: `qr`, `svd`, `svdvals`, `eigh`, `eigvalsh`, `eig`, `eigvals`, `lstsq`, `pinv`, `pinvh`, `orth`, `null_space` and
+  `norm`.
 - Arrays pass between `numers` and `sciers` in Python without a copy.

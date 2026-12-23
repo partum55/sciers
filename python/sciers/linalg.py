@@ -11,8 +11,9 @@ from numers.linalg import LinAlgError
 
 from ._sciers import _linalg
 
-__all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "expm", "inv", "lu",
-           "lu_factor", "lu_solve", "solve", "solve_banded", "solve_triangular"]
+__all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "eig", "eigh", "eigvals",
+           "eigvalsh", "expm", "inv", "lstsq", "lu", "lu_factor", "lu_solve", "norm", "null_space",
+           "orth", "pinv", "pinvh", "qr", "solve", "solve_banded", "solve_triangular", "svd", "svdvals"]
 
 
 class LinAlgWarning(RuntimeWarning):
@@ -136,3 +137,143 @@ def expm(A):
     """The exponential of a square matrix, or of each in a stack."""
     a = _nm.asarray(A)
     return _linalg.expm(a.reshape(1, 1) if a.size == 1 and a.ndim < 2 else a)
+
+
+def qr(a, overwrite_a=False, lwork=None, mode="full", pivoting=False, check_finite=True):
+    """``(q, r)`` with ``a = q @ r``, for a unitary ``q`` and an upper triangular ``r``.
+
+    ``mode`` ``'economic'`` gives ``min(m, n)`` columns of ``q`` and rows of ``r``, ``'r'`` gives ``(r,)``. If
+    ``pivoting``, ``p`` comes last, with ``a[:, p] = q @ r`` and a diagonal of ``r`` that does not increase.
+    """
+    if mode == "raw":
+        raise NotImplementedError("qr(mode='raw') is not implemented: the reflectors are not LAPACK's")
+    if mode not in ("full", "qr", "r", "economic"):
+        raise ValueError("Mode argument should be one of ['full', 'qr', 'r', 'raw', 'economic']")
+    q, r, p = _linalg.qr(a, mode == "r", mode == "economic", pivoting, check_finite)
+    return (() if mode == "r" else (q,)) + (r,) + ((p,) if pivoting else ())
+
+
+def _svd_driver(name):
+    if not isinstance(name, str):
+        raise TypeError("lapack_driver must be a string")
+    if name not in ("gesdd", "gesvd"):
+        raise ValueError(f'lapack_driver must be "gesdd" or "gesvd", not "{name}"')
+
+
+def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False, check_finite=True, lapack_driver="gesdd"):
+    """``(u, s, vh)`` with ``a = u @ diag(s) @ vh`` and ``s`` in descending order; only ``s`` unless ``compute_uv``.
+
+    ``u`` and ``vh`` are square if ``full_matrices``, else they have ``min(m, n)`` columns and rows. ``lapack_driver``
+    is checked and changes nothing.
+    """
+    _svd_driver(lapack_driver)
+    if not compute_uv:
+        return _linalg.svdvals(a, check_finite)
+    return tuple(_linalg.svd(a, full_matrices, check_finite))
+
+
+def svdvals(a, overwrite_a=False, check_finite=True):
+    """The singular values in descending order."""
+    return _linalg.svdvals(a, check_finite)
+
+
+def orth(A, rcond=None):
+    """An orthonormal basis of the range of ``A``, in columns. Singular values up to ``rcond * max(s)`` count as 0."""
+    return _linalg.basis(A, rcond, False, True)
+
+
+def null_space(A, rcond=None, *, overwrite_a=False, check_finite=True, lapack_driver="gesdd"):
+    """An orthonormal basis of the null space of ``A``, in columns, with ``rcond`` as for ``orth``."""
+    _svd_driver(lapack_driver)
+    return _linalg.basis(A, rcond, True, check_finite)
+
+
+def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False, overwrite_b=False, type=1,
+         check_finite=True, subset_by_index=None, subset_by_value=None, driver=None):
+    """``(w, v)``: the ascending eigenvalues and, in columns, the eigenvectors of a symmetric or Hermitian ``a``.
+
+    With a positive definite ``b``, ``type`` 1 solves ``a @ v = w * b @ v``, 2 ``a @ b @ v = w * v`` and 3
+    ``b @ a @ v = w * v``. Only the ``lower`` (or upper) triangles are read. ``subset_by_index=(first, last)`` and
+    ``subset_by_value=(above, up_to)`` pick eigenvalues. ``driver`` is checked and changes nothing.
+    """
+    if driver is not None:
+        if driver not in ("ev", "evd", "evr", "evx", "gv", "gvd", "gvx"):
+            raise ValueError(f'"{driver}" is unknown.')
+        if (b is None) == driver.startswith("g"):
+            raise ValueError(f'"{driver}" does not fit {"a standard" if b is None else "a generalized"} problem.')
+        if driver in ("ev", "evd", "gv", "gvd") and not (subset_by_index is None and subset_by_value is None):
+            raise ValueError(f'"{driver}" cannot compute subsets of eigenvalues')
+    by_index = None if subset_by_index is None else tuple(int(i) for i in subset_by_index)
+    by_value = None if subset_by_value is None else tuple(float(x) for x in subset_by_value)
+    w, v = _linalg.eigh(a, b, lower, eigvals_only, type, check_finite, by_index, by_value)
+    return w if eigvals_only else (w, v)
+
+
+def eigvalsh(a, b=None, *, lower=True, overwrite_a=False, overwrite_b=False, type=1, check_finite=True,
+             subset_by_index=None, subset_by_value=None, driver=None):
+    """The ascending eigenvalues of a symmetric or Hermitian matrix. The arguments are as for ``eigh``."""
+    return eigh(a, b, lower=lower, eigvals_only=True, type=type, check_finite=check_finite,
+                subset_by_index=subset_by_index, subset_by_value=subset_by_value, driver=driver)
+
+
+def eig(a, b=None, left=False, right=True, overwrite_a=False, overwrite_b=False, check_finite=True,
+        homogeneous_eigvals=False):
+    """``(w, vl, vr)``, without the vectors not asked for: the eigenvalues of a square matrix and its eigenvectors.
+
+    They are in columns, with norm 1: ``a @ vr = vr * w`` and ``vl.conj().T @ a = w[:, None] * vl.conj().T``. The
+    eigenvalues are complex; the vectors of a real matrix with real eigenvalues are real.
+    """
+    if b is not None:
+        raise NotImplementedError("eig of a generalized problem is not implemented")
+    a = _nm.asarray(a)
+    w, vl, vr = _linalg.eig(a, left, right, check_finite)
+    if a.dtype.kind != "c" and not w.imag.any():
+        vl, vr = (None if v is None else v.real.copy() for v in (vl, vr))
+    if homogeneous_eigvals:
+        w = _nm.stack([w, _nm.ones_like(w)], axis=-2)
+    out = (w,) + ((vl,) if left else ()) + ((vr,) if right else ())
+    return out if len(out) > 1 else w
+
+
+def eigvals(a, b=None, overwrite_a=False, overwrite_b=False, check_finite=True, homogeneous_eigvals=False):
+    """The eigenvalues of a square matrix."""
+    return eig(a, b, left=False, right=False, check_finite=check_finite, homogeneous_eigvals=homogeneous_eigvals)
+
+
+def lstsq(a, b, cond=None, overwrite_a=False, overwrite_b=False, check_finite=True, lapack_driver=None):
+    """``(x, residuals, rank, s)``: the ``x`` that minimizes the norm of ``b - a @ x``, the smallest if there are many.
+
+    ``residuals`` holds the squared norms of the columns of ``b - a @ x``; it is empty if ``m <= n``, and NaN where the
+    rank is below ``n``. Singular values ``s`` up to ``cond * max(s)`` count as 0. All drivers compute the same;
+    ``'gelsy'`` gives no ``residuals`` and ``None`` for ``s``.
+    """
+    if lapack_driver not in (None, "gelsd", "gelss", "gelsy"):
+        raise ValueError(f'LAPACK driver "{lapack_driver}" is not found')
+    x, residuals, rank, s = _linalg.lstsq(a, b, cond, check_finite)
+    if lapack_driver == "gelsy":
+        residuals, s = _nm.zeros((*rank.shape, 0), dtype=x.dtype), None
+    return x, residuals[()], rank[()], s
+
+
+def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
+    """The Moore-Penrose inverse, and the rank if ``return_rank``.
+
+    Singular values up to ``atol + rtol * max(s)`` count as 0. By default ``atol`` is 0 and ``rtol`` is
+    ``max(m, n) * eps``.
+    """
+    x, rank = _linalg.pinv(a, atol, rtol, None, check_finite)
+    return (x, rank[()]) if return_rank else x
+
+
+def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False, check_finite=True):
+    """``pinv`` of a symmetric or Hermitian matrix, of which the ``lower`` (or upper) triangle is read."""
+    x, rank = _linalg.pinv(a, atol, rtol, lower, check_finite)
+    return (x, rank[()]) if return_rank else x
+
+
+def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
+    """``numers.linalg.norm``, which refuses infinities and NaNs if ``check_finite``."""
+    a = _nm.asarray(a)
+    if check_finite:
+        _linalg.check_finite(a)
+    return _nm.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
