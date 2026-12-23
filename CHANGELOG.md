@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `signal`: peak finding, waveforms, `max_len_seq`, the chirp z-transform and `lombscargle`.
 - `signal`: windows and `get_window`, convolution and correlation, resampling, `detrend`, `hilbert`, median and Wiener
   filters.
 - `ndimage`: all of `scipy.ndimage`.

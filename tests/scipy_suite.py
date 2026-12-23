@@ -60,19 +60,37 @@ def new_modules():
     return found
 
 
+def split(first, second):
+    """Three ``-k`` expressions that between them select every test exactly once."""
+    return first, f"({second}) and not ({first})", f"not (({first}) or ({second}))"
+
+
+# Files that hold the whole suite up, run as parts that go at the same time.
+PARTS = {"interpolate/test_fitpack2": split("s_tols1", "s_tols2"), "signal/test_signaltools": split("Convolve", "Correlate")}
+
+
 def run(module, swap, folder):
+    """:func:`run_part` of a whole module."""
+    if module not in PARTS:
+        return run_part(module, swap, folder)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        parts = [pool.submit(run_part, module, swap, folder, i, k) for i, k in enumerate(PARTS[module])]
+        return {name: outcome for part in parts for name, outcome in part.result().items()}
+
+
+def run_part(module, swap, folder, part=0, select=None):
     """The outcome of every test of a module: ``ok``, ``skip``, the message of its failure, or ``borrowed ...`` if it
     passes but calls functions that sciers does not have, or none of sciers at all.
     """
     package, _, name = module.rpartition("/")
     path = pathlib.Path(scipy.__file__).parent / package / "tests" / f"{name}.py"
     package = package.replace("/", ".")
-    report = pathlib.Path(folder, f"{package}-{name}-{swap}.xml")
+    report = pathlib.Path(folder, f"{package}-{name}-{swap}-{part}.xml")
     plugin = ["-p", "scipy_suite_trace"] if swap else []
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")]),
                OPENBLAS_NUM_THREADS="1", SCIERS_NUM_THREADS="1", NUMERS_NUM_THREADS="1")
     done = subprocess.run([sys.executable, "-m", "pytest", *plugin, "-q", "--timeout=60", "--tb=line", "-p",
-                           "no:cacheprovider", f"--junitxml={report}", "-o", "junit_family=xunit1", str(path)],
+                           "no:cacheprovider", f"--junitxml={report}", "-o", "junit_family=xunit1", str(path), *(["-k", select] if select else [])],
                           check=False, cwd=folder, capture_output=True, text=True, env=env)
     if not report.exists():
         return {f"{module}::<collection>": f"pytest left no report: {done.stdout[-500:]}{done.stderr[-500:]}"}
