@@ -1,4 +1,9 @@
-<h1 align="center">sciers</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-light.svg" alt="sciers" width="420">
+  </picture>
+</p>
 
 <p align="center">
   <b>SciPy for Python and Rust, written in Rust.</b><br>
