@@ -44,4 +44,5 @@ is not in `tests/scipy_suite_known.txt`:
 ```bash
 uv pip install pytest-timeout
 python tests/scipy_suite.py                            # or some modules: linalg/test_basic optimize/test_zeros
+python tests/scipy_suite.py --progress                 # writes PROGRESS.md
 ```

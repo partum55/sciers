@@ -14,5 +14,7 @@ All notable changes to this project will be documented in this file.
   `ridder`, `bisect`, `newton`, `root`, `fsolve`, `least_squares`, `leastsq`, `curve_fit` and helpers.
 - `optimize`: `minimize` with `SLSQP` and constraints (`LinearConstraint`, `NonlinearConstraint` or dicts), `Powell` and
   `Newton-CG`; `nnls` and `lsq_linear`.
-- `tests/scipy_suite.py` runs SciPy's own tests on sciers.
+- `integrate`: rules for samples, `fixed_quad`, `newton_cotes`, `quad` with `dblquad`, `tplquad` and `nquad`, and
+  `solve_ivp` with `RK23`, `RK45`, `DOP853`, `Radau` and `BDF`.
+- `tests/scipy_suite.py` runs SciPy's own tests on sciers, and `PROGRESS.md` shows how much of SciPy is there.
 - Arrays pass between `numers` and `sciers` in Python without a copy.

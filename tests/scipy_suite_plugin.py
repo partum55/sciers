@@ -1,4 +1,4 @@
-"""The pytest plugin of ``scipy_suite.py``: puts the functions of sciers into ``scipy.linalg`` and ``scipy.optimize``.
+"""The pytest plugin of ``scipy_suite.py``: puts the functions of sciers into the modules of SciPy.
 
 SciPy's tests check NumPy types and SciPy's classes, so results are converted to them, and so are the arguments of
 functions that the tests pass in. What is under test is what sciers computes, accepts and refuses.
@@ -6,11 +6,14 @@ functions that the tests pass in. What is under test is what sciers computes, ac
 
 import functools
 import inspect
+import sys
 
 import numers
 import numpy as np
+import sciers.integrate
 import sciers.linalg
 import sciers.optimize
+import scipy.integrate
 import scipy.linalg
 import scipy.optimize
 import scipy.signal
@@ -18,10 +21,25 @@ import scipy.stats
 from scipy._lib._array_api import xp_capabilities_table
 
 # The same classes, so that tests for warnings and errors see their own.
+sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
 sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
 sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
 sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
 numers.linalg.LinAlgError = sciers.linalg.LinAlgError = np.linalg.LinAlgError
+
+
+class Wrapped:
+    """An object of sciers whose attributes, methods and calls give what SciPy would."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def __getattr__(self, name):
+        x = getattr(self._inner, name)
+        return swapped(x) if inspect.ismethod(x) else out(x)
+
+    def __call__(self, *args):
+        return out(self._inner(*args))
 
 
 def out(x):
@@ -38,6 +56,8 @@ def out(x):
         return kind({k: out(v) for k, v in x.items()})
     if isinstance(x, sciers.optimize.LbfgsInvHessProduct):
         return scipy.optimize.LbfgsInvHessProduct(np.asarray(x.sk), np.asarray(x.yk))
+    if isinstance(x, (sciers.integrate.DenseOutput, sciers.integrate.OdeSolution)):
+        return Wrapped(x)
     if type(x) in (tuple, list):
         items = [out(v) for v in x]
         return x if all(a is b for a, b in zip(items, x, strict=True)) else type(x)(items)
@@ -59,14 +79,18 @@ def into(x):
                                                    x.finite_diff_rel_step, x.finite_diff_jac_sparsity)
     if type(x) is dict:
         return {k: into(v) for k, v in x.items()}
-    if type(x) in (tuple, list) and any(isinstance(v, CONSTRAINTS) for v in x):
+    if type(x) in (tuple, list) and any(callable(v) or isinstance(v, CONSTRAINTS) for v in x):
         return type(x)(map(into, x))
     if inspect.isclass(x) or not callable(x):
+        return SOLVERS.get(x, x) if inspect.isclass(x) else x
+    if hasattr(x, "argtypes"):  # a function of ctypes
         return x
 
     def f(*args, **kwargs):
         return x(*map(out, args), **{k: out(v) for k, v in kwargs.items()})
 
+    # The attributes of events.
+    f.__dict__.update(getattr(x, "__dict__", {}))
     try:
         f.__signature__ = inspect.signature(x)
     except (TypeError, ValueError):
@@ -74,8 +98,8 @@ def into(x):
     return f
 
 
-def swapped(ours, theirs):
-    @functools.wraps(theirs)
+def swapped(ours, theirs=None):
+    @functools.wraps(ours if theirs is None else theirs)
     def f(*args, **kwargs):
         return out(ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
 
@@ -85,7 +109,31 @@ def swapped(ours, theirs):
     return f
 
 
-for ours, theirs in ((sciers.linalg, scipy.linalg), (sciers.optimize, scipy.optimize)):
+def solver(ours):
+    """A class of solvers in place of one of SciPy's."""
+    def init(self, *args, **kwargs):
+        Wrapped.__init__(self, ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+
+    order = getattr(ours, "error_estimator_order", None)
+    return type(ours.__name__, (Wrapped,), {"__init__": init, "error_estimator_order": order})
+
+
+for ours, theirs in ((sciers.integrate, scipy.integrate), (sciers.linalg, scipy.linalg),
+                     (sciers.optimize, scipy.optimize)):
     for name in ours.__all__:
         if inspect.isfunction(getattr(ours, name)):
-            setattr(theirs, name, swapped(getattr(ours, name), getattr(theirs, name)))
+            old = getattr(theirs, name)
+            new = swapped(getattr(ours, name), old)
+            setattr(theirs, name, new)
+            # Some tests take it from the private module that defines it.
+            private = sys.modules.get(old.__module__)
+            if getattr(private, name, None) is old:
+                setattr(private, name, new)
+
+SOLVERS = {}
+for name in ("RK23", "RK45", "DOP853", "Radau", "BDF"):
+    ours = getattr(sciers.integrate, name)
+    wrapped = solver(ours)
+    SOLVERS[wrapped] = ours
+    setattr(scipy.integrate, name, wrapped)
+scipy.integrate.OdeSolution = swapped(sciers.integrate.OdeSolution, scipy.integrate.OdeSolution)

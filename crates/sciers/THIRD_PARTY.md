@@ -1,10 +1,14 @@
 # Third-party notices
 
-Parts of `sciers::optimize` are translations of, or closely follow, the software below.
+Parts of `sciers::optimize` and `sciers::integrate` are translations of, or closely follow, the software below.
+
+`integrate::quad` follows the algorithms of QUADPACK (R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K.
+Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Hairer, as SciPy has them.
 
 ## SciPy
 
 `diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
+In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
 All rights reserved.

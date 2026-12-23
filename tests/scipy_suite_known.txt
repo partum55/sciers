@@ -1,4 +1,6 @@
 # Tests of SciPy that fail with sciers, by known differences (see COMPATIBILITY.md).
+integrate._ivp.test_ivp::test_t_eval_early_event
+integrate.test_quadrature.TestTrapezoid::test_masked[numpy]
 linalg.test_basic.TestDTypes::test_inv[G]
 linalg.test_basic.TestDTypes::test_inv[M]
 linalg.test_basic.TestDTypes::test_inv[O]
@@ -652,7 +654,11 @@ optimize.test_optimize.TestOptimizeScalar::test_minimize_scalar_dimensionality_g
 optimize.test_optimize::test_check_grad
 optimize.test_optimize::test_multiprocessing_too_many_open_files_23080
 optimize.test_optimize::test_neldermead_respect_fp
+optimize.test_zeros.TestNewton::test_array_newton_zero_der_failures
 optimize.test_zeros.TestNewton::test_gh17570_defaults
+optimize.test_zeros.TestNewton::test_halley_collections
 optimize.test_zeros.TestNewton::test_int_x0_gh19280[newton]
 optimize.test_zeros.TestNewton::test_int_x0_gh19280[secant]
+optimize.test_zeros.TestNewton::test_newton_collections
+optimize.test_zeros::test_array_newton_failures
 optimize.test_zeros::test_newton_complex_gh10103

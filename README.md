@@ -68,15 +68,16 @@ r = optimize.minimize(lambda x: ((x - b) ** 2).sum(), [0.0, 0.0])
 r.x  # close to b
 ```
 
-- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`, and minimization, roots and least squares from `scipy.optimize`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`, minimization, roots and least squares from `scipy.optimize`, and `quad`, `solve_ivp` and the rules for samples from `scipy.integrate`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-Everything but large parts of `linalg` and `optimize`. [COMPATIBILITY.md](COMPATIBILITY.md) lists what is there,
-what is missing and what differs from SciPy.
+Everything but large parts of `linalg`, `optimize` and `integrate`. [PROGRESS.md](PROGRESS.md) shows how much of each
+module of SciPy is there, by its functions and its own tests, and [COMPATIBILITY.md](COMPATIBILITY.md) lists what is
+there, what is missing and what differs from SciPy.
 
 ## Usage
 
@@ -109,7 +110,7 @@ TODO: add benchmarks against SciPy.
 
 - `linalg`: solvers and decompositions done, more matrix functions to come
 - `optimize`: minimization, roots, least squares and `curve_fit` done, `linprog` and the global optimizers to come
-- `integrate`
+- `integrate`: `quad`, `solve_ivp` and the rules for samples done, `solve_bvp`, `LSODA` and `cubature` to come
 - `interpolate`
 - `signal`
 - `special`
@@ -130,4 +131,4 @@ sciers is built on [numers](https://github.com/partum55/numers), [faer](https://
 
 ## License
 
-[MIT](LICENSE). Parts of `optimize` follow SciPy and MINPACK: see [THIRD_PARTY.md](crates/sciers/THIRD_PARTY.md).
+[MIT](LICENSE). Parts of `optimize` and `integrate` follow SciPy, MINPACK and QUADPACK: see [THIRD_PARTY.md](crates/sciers/THIRD_PARTY.md).

@@ -252,6 +252,8 @@ def newton(func, x0, fprime=None, args=(), tol=1.48e-8, maxiter=50, fprime2=None
         raise ValueError("maxiter must be greater than 0")
     if _nm.size(x0) != 1:
         raise NotImplementedError("newton for several roots at once is not implemented")
+    if _nm.iscomplexobj(x0):
+        raise NotImplementedError("newton for complex roots is not implemented")
     args = _tuple(args)
     method = "secant" if fprime is None else "halley" if fprime2 else "newton"
     second = _with(fprime2, args) if method == "halley" else None
@@ -1195,6 +1197,8 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False, check_
     method = method or ("trf" if bounded else "lm")
     if method == "lm" and bounded:
         raise ValueError("Method 'lm' only works for unconstrained problems. Use 'trf' or 'dogbox' instead.")
+    if nan_policy == "propagate":
+        raise ValueError("`nan_policy='propagate'` is not supported by this function.")
     if nan_policy not in (None, "raise", "omit"):
         raise ValueError("nan_policy must be one of {None, 'raise', 'omit'}")
     check_finite = nan_policy is None if check_finite is None else check_finite

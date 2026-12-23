@@ -3,10 +3,11 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 7,487
-that SciPy itself passes, sciers passes 5,661; 1,169 need what is listed as not implemented below, and 657 fail for known
-differences, most of them dtypes that numers does not have (`longdouble`, objects) or that `overwrite_*` changes nothing.
-`tests/scipy_suite_known.txt` lists them.
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 7,908
+that SciPy itself passes, sciers passes 4,941; 1,057 pass but also call functions that only SciPy has, 1,257 need what is
+listed as not implemented below, and 653 fail for known differences, most of them dtypes that numers does not have
+(`longdouble`, objects) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists them.
+[PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
 ## `linalg`
 
@@ -92,18 +93,45 @@ written anew from their papers: they find the same minima, in about as many step
   `least_squares` gets `x` and `cost`.
 - **`workers=` is accepted and changes nothing.**
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
-  `newton` finds no complex roots.
 
 ### Not yet implemented
 
 The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); sparse
 matrices, linear operators and `lsmr`, `dogbox` and `jac_sparsity=` in the least squares functions; `hess=` as an update
-strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays; `toms748`; the complex step (`'cs'`);
-`linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
+strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
+complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
+
+## `integrate`
+
+| SciPy | Rust (`sciers::integrate`) | Python (`sciers.integrate`) |
+| --- | --- | --- |
+| `trapezoid`, `cumulative_trapezoid`, `simpson`, `cumulative_simpson`, `romb`, `newton_cotes`, `fixed_quad` | the same | yes |
+| `quad` (without `weight=`) | `quad` | yes |
+| `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
+| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution` | `solve_ivp` | yes |
+
+`quad` and the solvers take the steps that SciPy takes, but for rounding.
+
+### Differences
+
+- **If `solve_ivp` reaches no point of `t_eval`**, `t` and `y` are empty arrays; SciPy gives empty lists.
+- **`rtol` with one value per element** also works for `Radau` and `BDF`.
+- **`quad` with a NaN as a limit** is a `ValueError`; SciPy gives 0.
+- **`cumulative_simpson` of `float32`** without `x` stays `float32`.
+- **The mask of masked arrays** is ignored.
+
+### Not yet implemented
+
+`weight=` and `LowLevelCallable` in `quad`; `LSODA`, sparse Jacobians, `jac_sparsity=` and solver classes of your own in
+`solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
+
+## Not planned
+
+SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
+`interpolate`; and `distance_matrix`, `minkowski_distance`, `minkowski_distance_p` and `tsearch` of `spatial`.
 
 ## Not yet implemented
 
-- `integrate`
 - `interpolate`
 - `signal`
 - `special`
