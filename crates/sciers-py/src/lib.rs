@@ -1,5 +1,10 @@
-//! `sciers._sciers`: the Python face of the `sciers` core.
+//! `sciers._sciers`: the Python face of the `sciers` core. Only `bridge` may use `unsafe`.
 #![deny(unsafe_code)]
+
+#[allow(unsafe_code)]
+mod bridge;
+mod error;
+mod linalg;
 
 use pyo3::prelude::*;
 
@@ -11,5 +16,6 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_linalg", linalg::module(m.py())?)?;
     Ok(())
 }

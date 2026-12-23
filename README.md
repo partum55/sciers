@@ -53,40 +53,50 @@ cargo add sciers
 ## Quick start
 
 ```python
-# TODO: add quick start example once SciPy submodules are implemented
-import sciers
+import numers as nm
+from sciers import linalg
 
-print(sciers.__version__)
+a = nm.array([[4.0, 1.0], [1.0, 3.0]])
+b = nm.array([1.0, 2.0])
+
+x = linalg.solve(a, b)  # array([0.09090909, 0.63636364])
+
+lu = linalg.lu_factor(a)  # factor once, solve many times
+linalg.lu_solve(lu, b)
 ```
 
-- **The SciPy API.** TODO: mirror SciPy submodules and semantics on top of `numers`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers of `scipy.linalg`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-- TODO: track unimplemented SciPy modules and functions.
+Everything but the solvers, LU, Cholesky and `expm` of `linalg`. [COMPATIBILITY.md](COMPATIBILITY.md) lists what is there,
+what is missing and what differs from SciPy.
 
 ## Usage
 
 ### Python
 
-TODO: document Python usage and interoperability with `numers.Array`.
+Functions take whatever `numers.asarray` does (arrays of numers and NumPy, lists) and return `numers.Array`. Arrays are
+passed on without a copy, both ways, and never written to.
 
 ### Rust
 
 ```rust
-// TODO: add Rust usage example once modules are implemented
-use sciers::Array;
+use sciers::{Array, linalg};
 
-let a = Array::from_vec(vec![1.0_f64, 2.0, 3.0], &[3])?;
-assert_eq!(a.shape(), &[3]);
+let a = Array::from_vec(vec![4.0_f64, 1.0, 1.0, 3.0], &[2, 2])?;
+let b = Array::from_vec(vec![1.0_f64, 2.0], &[2])?;
+let x = linalg::solve(&a, &b)?;
 ```
 
 ### Threads
 
-TODO: document thread pool configuration and interaction with `numers` / `rayon`.
+Factorizations of matrices of order 256 and up use a pool of threads: `SCIERS_NUM_THREADS` of them, else
+`NUMERS_NUM_THREADS`, else one per logical processor. The variables are read once, at the first such call. `numers` has
+a pool of its own.
 
 ## Benchmarks
 
@@ -94,7 +104,7 @@ TODO: add benchmarks against SciPy.
 
 ## Roadmap
 
-- `linalg`
+- `linalg`: solvers done, decompositions and matrix functions next
 - `optimize`
 - `integrate`
 - `interpolate`

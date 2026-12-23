@@ -24,15 +24,15 @@
 </p>
 
 ```rust
-// TODO: add example once SciPy modules are implemented
-use sciers::Array;
+use sciers::{Array, linalg};
 
-let a = Array::from_vec(vec![1.0_f64, 2.0, 3.0], &[3])?;
-assert_eq!(a.shape(), &[3]);
+let a = Array::from_vec(vec![4.0_f64, 1.0, 1.0, 3.0], &[2, 2])?;
+let b = Array::from_vec(vec![1.0_f64, 2.0], &[2])?;
+let x = linalg::solve(&a, &b)?;
 ```
 
 - **Built on `numers::Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) directly rather than `ndarray`.
-- **SciPy's scope.** TODO: implement scientific computing modules matching SciPy semantics.
+- **SciPy's scope.** So far the solvers, LU, Cholesky and `expm` of `scipy.linalg`; other modules follow.
 - **Pure Rust.** The same crate is the core of the `sciers` Python package.
 - **Powered by `faer` and `rayon`.** Shares dependency versions with `numers`.
 
@@ -46,7 +46,7 @@ cargo add sciers
 
 ## Usage
 
-TODO: add Rust guide links and runnable examples.
+See the [API documentation](https://docs.rs/sciers), whose examples run as tests.
 
 ## License
 

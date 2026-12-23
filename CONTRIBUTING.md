@@ -23,14 +23,17 @@ Building needs Rust 1.89+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv venv && source .venv/bin/activate
 uv pip install maturin numers scipy pytest
-maturin develop --release                              # build sciers into the environment
+maturin develop                                        # build sciers into the environment; --release to time it
 ```
+
+The first build takes minutes, because numers is large; later ones take seconds. With `--release`, numers is optimized too,
+which takes several times as long.
 
 The checks CI runs:
 
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p sciers --release
+cargo test -p sciers
 python -m pytest -q tests
 ```
