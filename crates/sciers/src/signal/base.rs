@@ -1,1 +1,0 @@
-//! Windows, convolution and resampling.

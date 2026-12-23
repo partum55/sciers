@@ -1,8 +1,8 @@
 # Third-party notices
 
-Parts of `sciers::cluster`, `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::spatial` and
-`sciers::special`, and of the Python package in `python/sciers`, are translations of, or closely follow, the software
-below.
+Parts of `sciers::cluster`, `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`,
+`sciers::signal`, `sciers::spatial` and `sciers::special`, and of the Python package in `python/sciers`, are translations
+of, or closely follow, the software below.
 
 `integrate::quad` follows the algorithms of QUADPACK (R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K.
 Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Hairer, as SciPy has them.
@@ -13,9 +13,10 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
-its cases apart as SciPy does. In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the
-notices below under "spatial". In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the
-notices below under "cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
+its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`. In
+`spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial".
+In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
+"cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -38,6 +39,44 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## upfirdn
+
+`signal::upfirdn` and its extensions beyond the ends follow `scipy/signal/_upfirdn_apply.pyx`, which was adapted from the
+"upfirdn" library with this license:
+
+```text
+Copyright (c) 2009, Motorola, Inc
+
+All Rights Reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+* Neither the name of Motorola nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## spatial
 
@@ -159,3 +198,36 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## ndimage
+
+`sciers::ndimage` follows the C code in `scipy/ndimage/src` by Peter J. Verveer (`ni_filters.c`, `ni_support.c`,
+`ni_morphology.c`, `ni_measure.c`, `ni_interpolation.c`, `ni_fourier.c`, `nd_image.c`), under the licence below, and
+`ni_splines.c` and `_ni_label.pyx` there, which are under SciPy's licence above. `python/sciers/ndimage.py` follows the
+Python modules of `scipy.ndimage`.
+
+Copyright (C) 2003-2005 Peter J. Verveer
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+3. The name of the author may not be used to endorse or promote products derived from this software without specific
+   prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## signal: spectra, peaks and waveforms
+
+In `signal::spectral`, `peaks`, `waveforms` and `lombscargle` follow `scipy/signal` (`_peak_finding.py`,
+`_peak_finding_utils.pyx`, `_wavelets.py`, `_waveforms.py`, `_max_len_seq.py` by Eric Larson, `_spectral_py.py`), under
+SciPy's license above. `czt` follows `scipy/signal/_czt.py` by Paul Kienzle and Nadav Horesh, which is in the public
+domain.

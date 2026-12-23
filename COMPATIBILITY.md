@@ -220,11 +220,101 @@ numers, except that `xp=` of `fftfreq` and `rfftfreq` converts the result.
 
 ## `ndimage`
 
-Nothing yet.
+All 75 public functions are in Python. In Rust, `sciers::ndimage` has what computes: the other functions are a few
+lines of Python on top of these.
+
+| SciPy | Rust (`sciers::ndimage`) | Python (`sciers.ndimage`) |
+| --- | --- | --- |
+| `correlate1d`, `correlate`, `uniform_filter1d`, `minimum_filter1d`, `maximum_filter1d`, `generic_filter1d` | same names | yes |
+| `minimum_filter`, `maximum_filter`, `rank_filter`, `generic_filter` | same names | yes |
+| the `gaussian`, `sobel`, `prewitt`, `laplace`, `median`, `percentile`, `uniform`, `convolve` and `vectorized` filters | `gaussian_kernel1d`, and the above | yes |
+| `generate_binary_structure`, `binary_erosion`, `binary_dilation` | same names | yes |
+| the other binary and the grey morphology | the above and the filters | yes |
+| `distance_transform_bf`, `distance_transform_cdt`, `distance_transform_edt` | same names | yes |
+| `label`, `find_objects`, `value_indices`, `watershed_ift` | same names | yes |
+| measurements of labelled regions | `label_positions`, `grouped_sums`, `grouped_order` | yes |
+| `spline_filter1d`, `spline_filter`, `map_coordinates`, `affine_transform`, `geometric_transform` | same names | yes |
+| `shift`, `zoom`, `rotate` | `zoom_shift`, `affine_transform` | yes |
+| `fourier_gaussian`, `fourier_uniform`, `fourier_ellipsoid`, `fourier_shift` | `fourier_filter`, `fourier_shift` | yes |
+
+### Differences
+
+- Big-endian arrays are refused: numers has none.
+- The functions given to `generic_filter`, `generic_filter1d`, `labeled_comprehension` and `vectorized_filter` receive
+  numers arrays.
+- numers has no arrays of objects: `labeled_comprehension` with `out_dtype=object`, and so `histogram` with an array of
+  labels, give a list.
+- Of several equal smallest or largest elements of a region, `minimum_position` and the like give the first smallest
+  and the last largest. SciPy's choice among them follows its unstable sort.
+- Filters compute in `float64`, so `int64` and `uint64` values beyond 2^53 are rounded. SciPy's rank filters of one
+  axis keep them exact.
+- For infinite coordinates, and ones beyond what an integer holds, SciPy's results come out of conversions that C
+  leaves undefined; those of sciers differ in the modes that repeat the array.
+- For arrays of no dimensions, `distance_transform_cdt` and `center_of_mass` give a result where SciPy raises.
+- `rotate` takes its sine and cosine from the C library, which can differ from `scipy.special.sindg` in the last bit.
+- `map_coordinates`, `affine_transform`, `shift`, `zoom` and `rotate` use threads for large outputs.
+
+### Not yet implemented
+
+- `LowLevelCallable` as the function of `generic_filter`, `generic_filter1d` and `geometric_transform`.
 
 ## `signal`
 
-Nothing yet.
+### Windows, convolution and resampling
+
+All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| the windows and `get_window` | `windows::Window`, `get_window`, `windows::dpss` | yes |
+| `convolve`, `correlate`, `fftconvolve`, `oaconvolve`, `choose_conv_method` | the same | yes |
+| `convolve2d`, `correlate2d`, `deconvolve` | the same | yes |
+| `correlation_lags` | | yes |
+| `upfirdn`, `resample`, `resample_poly` | the same, and `upfirdn_len`, `low_pass` | yes |
+| `detrend`, `hilbert`, `hilbert2`, `envelope` | the same | yes |
+| `order_filter`, `medfilt`, `medfilt2d`, `wiener` | the same, `medfilt` for `medfilt2d` | yes |
+
+#### Differences
+
+- **Results are `numers.Array`.** `longdouble`, arrays of swapped byte order, and of objects such as `Fraction`, are not
+  supported.
+- **The windows are computed in Rust**; `xp=` converts the result. `dpss` finds the eigenvectors by bisection and inverse
+  iteration.
+- **Sums of integers and booleans** are taken in 64-bit integers and then cast to their dtype.
+- **Which of the sums and the transforms `method='auto'` picks** follows SciPy's estimate, which was fitted to SciPy's
+  speed, not to that of sciers.
+- **`detrend` fits each segment with the closed form of least squares**, and never writes to `data`.
+- **`wiener` computes in `float64`**, so squares of integers do not wrap as in SciPy, and does not take complex numbers.
+- **`medfilt` and `order_filter` sort `nan` above every number.**
+
+#### Not yet implemented
+
+`decimate`, which needs filter design; `wiener` of complex numbers; other array libraries than numers, except through
+`xp=` of the windows.
+
+### Spectra, peaks and waveforms
+
+| SciPy (`scipy.signal`) | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| `find_peaks`, `peak_prominences`, `peak_widths`, `find_peaks_cwt` | yes | yes |
+| `argrelmin`, `argrelmax`, `argrelextrema` | yes | yes |
+| `chirp`, `sawtooth`, `square`, `gausspulse`, `sweep_poly`, `unit_impulse` | yes | yes |
+| `max_len_seq`, `vectorstrength` | yes | yes |
+| `czt`, `zoom_fft`, `czt_points`, `CZT`, `ZoomFFT` | yes (`Czt`) | yes |
+| `lombscargle` | yes | yes |
+
+#### Differences
+
+- **Equally high peaks** closer than `distance`: the last one stays. SciPy leaves it to `numpy.argsort`, which does the
+  same for few peaks and depends on the machine for many.
+- **`chirp` at `float32` times** is computed in double precision; SciPy computes its phase in single precision.
+- **`float16`** waveforms give `float32`.
+- **`find_peaks_cwt`** convolves by direct sums.
+- **`prominence_data`** of other dtypes than SciPy asks for is taken if its numbers fit.
+
+#### Not yet implemented
+
+`find_peaks_cwt` of complex data or with a complex wavelet.
 
 ## `spatial`
 
