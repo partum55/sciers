@@ -12,6 +12,9 @@ use numers::{Array, DType, Result};
 
 use super::{Boundary, cast, check_axis, invalid, load, load_bool, step, strides, wrap};
 
+// ponytail: one thread, as SciPy. The lines and the windows are independent, so `par::with` could split
+// them if a filter ever needs to be faster.
+
 /// Calls `f` with each line of `data` along `axis`, continued by `before` and `after` elements,
 /// and keeps the line that it writes.
 pub(crate) fn lines(

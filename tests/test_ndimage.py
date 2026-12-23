@@ -344,3 +344,15 @@ def test_fourier(name, shape):
         close = {"rtol": 1e-6, "atol": 1e-4} if dtype in (np.float32, np.complex64) else {"rtol": 1e-12, "atol": 1e-12}
         check(name, x, 2.5, **close)
         check(name, x, [1.5] * len(shape), n=2 * shape[-1] - 1, axis=-1, **close)
+
+
+def test_edges():
+    x = image((5, 6))
+    for mode in ["nearest", "grid-constant"]:
+        check("map_coordinates", x, [[np.nan, 1e12], [1.0, -1e12]], mode=mode, order=0)
+    check("histogram", x > 50, 0, 100, 4)
+    for module in [ours, theirs]:
+        with pytest.raises(IndexError):
+            module.binary_erosion(x > 50, origin=7)
+        with pytest.raises((NotImplementedError, ValueError, TypeError)):
+            module.generic_filter(x, object(), 3)

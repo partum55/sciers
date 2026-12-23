@@ -360,7 +360,13 @@ impl Spline {
                 }
             }
             let nearest = if order % 2 == 1 { x } else { x + 0.5 };
-            let start = (nearest.floor() as isize).saturating_sub(order as isize / 2);
+            // As x86 converts for SciPy: NaN and what no integer holds are far below the array.
+            let whole = if nearest.abs() < 9e18 {
+                nearest.floor() as isize
+            } else {
+                isize::MIN
+            };
+            let start = whole.saturating_sub(order as isize / 2);
             for (l, offset) in s.offsets[d][..=order].iter_mut().enumerate() {
                 let i = start.saturating_add(l as isize);
                 let i = if (0..n as isize).contains(&i) {

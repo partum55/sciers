@@ -761,6 +761,10 @@ def _binary(input, structure, iterations, mask, output, border_value, origin, di
         if mask.shape != input.shape:
             raise RuntimeError("mask and input must have equal sizes")
     origins = _expand_origin(input.ndim, axes, _normalize_sequence(origin, len(axes)))
+    for o, n in zip(origins, structure.shape, strict=True):
+        # SciPy looks up the element at the shifted centre of the structure.
+        if (-o - (n % 2 == 0) if dilate else o) + n // 2 >= n:
+            raise IndexError("origin is outside the structure")
     target = output if _is_array(output) else None
     if target is None:
         dtype, _ = _get_output(bool, input)
@@ -1294,7 +1298,7 @@ def histogram(input, min, max, bins, labels=None, index=None):
     edges = _nm.linspace(min, max, bins + 1)
 
     def count(values):
-        return _nm.histogram(values, edges)[0]
+        return _nm.histogram(values.astype(_nm.uint8) if values.dtype.kind == "b" else values, edges)[0]
 
     return labeled_comprehension(input, labels, index, count, object, None, pass_positions=False)
 
