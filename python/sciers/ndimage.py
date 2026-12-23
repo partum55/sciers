@@ -1474,7 +1474,7 @@ def zoom(input, zoom, output=None, order=3, mode="constant", cval=0.0, prefilter
     if input.ndim < 1:
         raise RuntimeError("input and output rank must be > 0")
     zoom = _normalize_sequence(zoom, input.ndim)
-    output_shape = tuple(int(round(float(n * z))) for n, z in zip(input.shape, zoom, strict=True))
+    output_shape = tuple(round(float(n * z)) for n, z in zip(input.shape, zoom, strict=True))
     if any(n < 0 for n in output_shape):
         raise ValueError("negative dimensions are not allowed")
     complex_output = input.dtype.kind == "c"
