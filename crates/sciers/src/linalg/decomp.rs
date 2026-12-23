@@ -191,16 +191,20 @@ fn qr_one<T: Field>(
 
 /// Which singular vectors to compute.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Vectors {
+pub(crate) enum Vectors {
     No,
     Thin,
     Full,
 }
 
 /// `u`, `s` in descending order and `v` (not its adjoint).
-type SvdParts<T> = (Mat<T>, Vec<<T as Field>::RealPart>, Mat<T>);
+pub(crate) type SvdParts<T> = (Mat<T>, Vec<<T as Field>::RealPart>, Mat<T>);
 
-fn svd_one<T: Field>(a: MatRef<'_, T>, vectors: Vectors, par: Par) -> Result<SvdParts<T>> {
+pub(crate) fn svd_one<T: Field>(
+    a: MatRef<'_, T>,
+    vectors: Vectors,
+    par: Par,
+) -> Result<SvdParts<T>> {
     let (m, n) = (a.nrows(), a.ncols());
     let k = m.min(n);
     let columns = |rows| match vectors {

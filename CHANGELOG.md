@@ -10,4 +10,6 @@ All notable changes to this project will be documented in this file.
   and stacks, in Rust on `numers::Array` and in Python on `numers.Array`.
 - `linalg`: `qr`, `svd`, `svdvals`, `eigh`, `eigvalsh`, `eig`, `eigvals`, `lstsq`, `pinv`, `pinvh`, `orth`, `null_space` and
   `norm`.
+- `optimize`: `minimize` (`BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B`), `minimize_scalar`, `root_scalar`, `brentq`, `brenth`,
+  `ridder`, `bisect`, `newton`, `root`, `fsolve`, `least_squares`, `leastsq`, `curve_fit` and helpers.
 - Arrays pass between `numers` and `sciers` in Python without a copy.

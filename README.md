@@ -54,7 +54,7 @@ cargo add sciers
 
 ```python
 import numers as nm
-from sciers import linalg
+from sciers import linalg, optimize
 
 a = nm.array([[4.0, 1.0], [1.0, 3.0]])
 b = nm.array([1.0, 2.0])
@@ -63,16 +63,19 @@ x = linalg.solve(a, b)  # array([0.09090909, 0.63636364])
 
 lu = linalg.lu_factor(a)  # factor once, solve many times
 linalg.lu_solve(lu, b)
+
+r = optimize.minimize(lambda x: ((x - b) ** 2).sum(), [0.0, 0.0])
+r.x  # close to b
 ```
 
-- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`, and minimization, roots and least squares from `scipy.optimize`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-Everything but the solvers and decompositions of `linalg`. [COMPATIBILITY.md](COMPATIBILITY.md) lists what is there,
+Everything but large parts of `linalg` and `optimize`. [COMPATIBILITY.md](COMPATIBILITY.md) lists what is there,
 what is missing and what differs from SciPy.
 
 ## Usage
@@ -105,7 +108,7 @@ TODO: add benchmarks against SciPy.
 ## Roadmap
 
 - `linalg`: solvers and decompositions done, more matrix functions to come
-- `optimize`
+- `optimize`: minimization, roots, least squares and `curve_fit` done, constraints and `linprog` to come
 - `integrate`
 - `interpolate`
 - `signal`
@@ -127,4 +130,4 @@ sciers is built on [numers](https://github.com/partum55/numers), [faer](https://
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Parts of `optimize` follow SciPy and MINPACK: see [THIRD_PARTY.md](crates/sciers/THIRD_PARTY.md).

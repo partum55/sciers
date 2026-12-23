@@ -1,0 +1,869 @@
+"""``scipy.optimize`` on the Rust core.
+
+Functions to optimize are called with ``numers.Array`` (or ``float``, where there is one variable), and results hold
+``numers.Array``.
+"""
+
+import inspect as _inspect
+import math as _math
+import warnings as _warnings
+from operator import index as _index
+
+import numers as _nm
+
+from . import linalg as _la
+from ._sciers import _optimize
+
+__all__ = ["Bounds", "BracketError", "OptimizeResult", "OptimizeWarning", "RootResults", "approx_fprime", "bisect",
+           "bracket", "brenth", "brentq", "check_grad", "curve_fit", "fsolve", "least_squares", "leastsq", "minimize",
+           "minimize_scalar", "newton", "ridder", "root", "root_scalar", "rosen", "rosen_der"]
+
+_EPS = 2.0**-52
+_STEP = _EPS**0.5
+_FD_METHODS = ("2-point", "3-point")
+
+
+class OptimizeWarning(UserWarning):
+    """Something about an optimization that may not be as intended."""
+
+
+class BracketError(RuntimeError):
+    """No three points that enclose a minimum were found. ``data`` holds the last ones."""
+
+
+class OptimizeResult(dict):
+    """The result of an optimization: a dict whose items are attributes too."""
+
+    __setattr__ = dict.__setitem__
+    __delattr__ = dict.__delitem__
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError as e:
+            raise AttributeError(name) from e
+
+    def __repr__(self):
+        if not self:
+            return f"{type(self).__name__}()"
+        first = ["message", "success", "status", "fun", "x", "nit", "converged", "flag", "function_calls", "iterations",
+                 "root"]
+        names = [k for k in first if k in self] + [k for k in self if k not in first]
+        width = max(map(len, names)) + 1
+        pad = "\n" + " " * (width + 2)
+        return "\n".join(f"{k:>{width}}: {str(self[k]).replace(chr(10), pad)}" for k in names)
+
+    def __dir__(self):
+        return list(self)
+
+
+class RootResults(OptimizeResult):
+    """The result of a search for a root: ``root``, ``iterations``, ``function_calls``, ``converged``, ``flag``."""
+
+    def __init__(self, root, iterations, function_calls, flag, method):
+        super().__init__(root=root, iterations=iterations, function_calls=function_calls, converged=flag == "converged",
+                         flag=flag, method=method)
+
+
+class Bounds:
+    """Lower and upper bounds on the variables: numbers, or arrays with one for each variable."""
+
+    def __init__(self, lb=-_math.inf, ub=_math.inf, keep_feasible=False):
+        self.lb = _nm.atleast_1d(_nm.asarray(lb, dtype=float))
+        self.ub = _nm.atleast_1d(_nm.asarray(ub, dtype=float))
+        self.keep_feasible = keep_feasible
+
+    def __repr__(self):
+        return f"Bounds({self.lb!r}, {self.ub!r})"
+
+
+def _tuple(args):
+    return args if isinstance(args, tuple) else (args,)
+
+
+def _with(f, args):
+    """``f`` with these further arguments."""
+    return (lambda x: f(x, *args)) if args else f
+
+
+def _floats(x, n, what):
+    """``n`` floats, from an array of them or one number."""
+    x = _nm.asarray(x, dtype=float)
+    if x.ndim > 1 or x.size not in (1, n):
+        raise ValueError(f"{what} must be a number, or have one for each of the {n} variables.")
+    x = x.ravel().tolist()
+    return x * n if len(x) != n else x
+
+
+def _limits(bounds, n):
+    """The lower and the upper bounds of ``n`` variables, or ``None`` without bounds."""
+    if bounds is None:
+        return None
+    if isinstance(bounds, Bounds):
+        return _floats(bounds.lb, n, "Bounds"), _floats(bounds.ub, n, "Bounds")
+    pairs = [tuple(pair) for pair in bounds]
+    if len(pairs) != n or any(len(pair) != 2 for pair in pairs):
+        raise ValueError("The number of bounds is not compatible with the length of `x0`.")
+    low = [-_math.inf if a is None else float(a) for a, _ in pairs]
+    return low, [_math.inf if b is None else float(b) for _, b in pairs]
+
+
+def _steps(method, abs_step=None, rel_step=None):
+    if method == "cs":
+        raise NotImplementedError("the complex step ('cs') is not implemented")
+    if method not in _FD_METHODS:
+        raise ValueError(f"Unknown method '{method}'.")
+
+    def several(s):
+        return None if s is None else _nm.atleast_1d(_nm.asarray(s, dtype=float)).tolist()
+
+    return method, several(abs_step), several(rel_step)
+
+
+def _unknown(options):
+    if options:
+        _warnings.warn(f"Unknown solver options: {', '.join(map(str, options))}", OptimizeWarning, stacklevel=4)
+
+
+class _Memo:
+    """A function that gives its value and its derivative, as two functions that share calls."""
+
+    def __init__(self, f):
+        self.f, self.x, self.result = f, None, None
+
+    def _call(self, x, args):
+        if self.x is None or not _nm.array_equal(x, self.x):
+            self.x, self.result = _nm.asarray(x).copy(), self.f(x, *args)
+
+    def value(self, x, *args):
+        self._call(x, args)
+        return self.result[0]
+
+    def derivative(self, x, *args):
+        self._call(x, args)
+        return self.result[1]
+
+
+class _Stop:
+    """A callback that says whether to stop: ``StopIteration`` of the user's function does."""
+
+    def __init__(self, f, name="fun"):
+        self.f, self.name, self.stopped = f, name, False
+        try:
+            self.keyword = set(_inspect.signature(f).parameters) == {"intermediate_result"}
+        except (TypeError, ValueError):
+            self.keyword = False
+
+    def __call__(self, x, value):
+        try:
+            if self.keyword:
+                self.f(intermediate_result=OptimizeResult({"x": x, self.name: value}))
+            else:
+                self.f(x)
+        except StopIteration:
+            self.stopped = True
+        return self.stopped
+
+
+# Functions of one variable: roots
+
+_RTOL = 4 * _EPS
+
+
+def _root_between(method, f, a, b, args, xtol, rtol, maxiter, full_output, disp):
+    maxiter = _index(maxiter)
+    if maxiter < 0:
+        raise ValueError("maxiter must be >= 0")
+    r = _optimize.root_between(method, _with(f, _tuple(args)), a, b, xtol, rtol, maxiter)
+    root, iterations, calls, status = r
+    if status != "converged" and disp:
+        raise RuntimeError(f"Failed to converge after {iterations} iterations.")
+    flag = "converged" if status == "converged" else "convergence error"
+    return (root, RootResults(root, iterations, calls, flag, method)) if full_output else root
+
+
+def brentq(f, a, b, args=(), xtol=2e-12, rtol=_RTOL, maxiter=100, full_output=False, disp=True):
+    """A root of ``f`` between ``a`` and ``b``, where it has different signs, by Brent's method."""
+    return _root_between("brentq", f, a, b, args, xtol, rtol, maxiter, full_output, disp)
+
+
+def brenth(f, a, b, args=(), xtol=2e-12, rtol=_RTOL, maxiter=100, full_output=False, disp=True):
+    """``brentq`` with hyperbolic extrapolation."""
+    return _root_between("brenth", f, a, b, args, xtol, rtol, maxiter, full_output, disp)
+
+
+def ridder(f, a, b, args=(), xtol=2e-12, rtol=_RTOL, maxiter=100, full_output=False, disp=True):
+    """A root of ``f`` between ``a`` and ``b``, where it has different signs, by Ridder's method."""
+    return _root_between("ridder", f, a, b, args, xtol, rtol, maxiter, full_output, disp)
+
+
+def bisect(f, a, b, args=(), xtol=2e-12, rtol=_RTOL, maxiter=100, full_output=False, disp=True):
+    """A root of ``f`` between ``a`` and ``b``, where it has different signs, by halving."""
+    return _root_between("bisect", f, a, b, args, xtol, rtol, maxiter, full_output, disp)
+
+
+def newton(func, x0, fprime=None, args=(), tol=1.48e-8, maxiter=50, fprime2=None, x1=None, rtol=0.0, full_output=False,
+           disp=True):
+    """A root of ``func`` near ``x0``: by the secant method, by Newton's with ``fprime``, by Halley's with ``fprime2``.
+
+    ``x0`` is one number. Raises ``RuntimeError`` if there is no convergence, unless ``disp`` is false.
+    """
+    if tol <= 0:
+        raise ValueError(f"tol too small ({tol:g} <= 0)")
+    maxiter = _index(maxiter)
+    if maxiter < 1:
+        raise ValueError("maxiter must be greater than 0")
+    if _nm.size(x0) != 1:
+        raise NotImplementedError("newton for several roots at once is not implemented")
+    args = _tuple(args)
+    method = "secant" if fprime is None else "halley" if fprime2 else "newton"
+    second = _with(fprime2, args) if method == "halley" else None
+    root, iterations, calls, status = _optimize.root_near(
+        _with(func, args), None if fprime is None else _with(fprime, args), second, float(_nm.asarray(x0).item()),
+        None if x1 is None else float(x1), tol, rtol, maxiter)
+    if status != "converged":
+        what = {"zero derivative": "Derivative was zero.", "flat": "Two points have the same value."}.get(status)
+        if disp:
+            msg = f"Failed to converge after {iterations} iterations, value is {root}."
+            raise RuntimeError(f"{what} {msg}" if what else msg)
+        if what:
+            _warnings.warn(what, RuntimeWarning, stacklevel=2)
+    flag = "converged" if status == "converged" else "convergence error"
+    return (root, RootResults(root, iterations, calls, flag, method)) if full_output else root
+
+
+def root_scalar(f, args=(), method=None, bracket=None, fprime=None, fprime2=None, x0=None, x1=None, xtol=None,
+                rtol=None, maxiter=None, options=None):
+    """A root of a function of one number, as ``RootResults``.
+
+    ``method`` is ``'brentq'``, ``'brenth'``, ``'ridder'`` or ``'bisect'``, which need a ``bracket=(a, b)`` with
+    different signs at its ends, or ``'secant'``, ``'newton'`` or ``'halley'``, which need ``x0``. By default, it is
+    what fits the arguments. ``fprime=True`` says that ``f`` gives its derivative too, ``fprime2=True`` the second.
+    """
+    args = _tuple(args)
+    given = {"xtol": xtol, "rtol": rtol, "maxiter": maxiter}
+    options = {k: v for k, v in given.items() if v is not None} | (options or {})
+    calls = None
+    if (fprime2 is not None and not callable(fprime2) and fprime2) or (
+            fprime is not None and not callable(fprime) and fprime):
+        seen, calls, both = {}, [0], f
+
+        def part(i):
+            def get(x, *args):
+                if x not in seen:
+                    seen.clear()
+                    seen[x] = both(x, *args)
+                    calls[0] += 1
+                return seen[x][i]
+            return get
+
+        f, fprime = part(0), part(1)
+        fprime2 = part(2) if fprime2 is not None and not callable(fprime2) and fprime2 else fprime2
+    fprime = fprime if callable(fprime) else None
+    fprime2 = fprime2 if callable(fprime2) else None
+    if not method:
+        if bracket is not None:
+            method = "brentq"
+        elif x0 is None:
+            raise ValueError("Unable to select a solver as neither bracket nor starting point provided.")
+        elif fprime:
+            method = "halley" if fprime2 else "newton"
+        else:
+            method = "newton" if x1 is None else "secant"
+    name = method.lower()
+    if name in ("brentq", "brenth", "ridder", "bisect"):
+        if not isinstance(bracket, list | tuple | _nm.Array):
+            raise ValueError(f"Bracket needed for {method}")
+        nan = {"calls": 0}
+
+        def checked(x, *args):
+            y = f(x, *args)
+            nan["calls"] += 1
+            if _nm.isnan(y).any():
+                nan["x"] = x
+            return y
+
+        solver = {"brentq": brentq, "brenth": brenth, "ridder": ridder, "bisect": bisect}[name]
+        try:
+            _, result = solver(checked, *bracket[:2], args=args, full_output=True, disp=False, **options)
+        except ValueError as e:
+            if "x" not in nan:
+                raise
+            result = RootResults(nan["x"], _math.nan, nan["calls"], str(e), method)
+        return result
+    if name not in ("secant", "newton", "halley"):
+        raise ValueError(f"Unknown solver {method}")
+    if x0 is None:
+        raise ValueError(f"x0 must not be None for {method}")
+    if "xtol" in options:
+        options["tol"] = options.pop("xtol")
+    if name == "halley" and not (fprime and fprime2):
+        raise ValueError(f"fprime and fprime2 must be specified for {method}")
+    if name == "newton" and not fprime:
+        def fprime(x, *args):
+            return _optimize.approx_derivative(lambda v: f(v[0], *args), [x], _steps("2-point"), None)[0, 0]
+    _, result = newton(f, x0, None if name == "secant" else fprime, args, x1=x1 if name == "secant" else None,
+                       fprime2=fprime2 if name == "halley" else None, full_output=True, disp=False, **options)
+    if calls:
+        result.function_calls = calls[0]
+    return result
+
+
+# Functions of one variable: minima
+
+def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
+    """``(xa, xb, xc, fa, fb, fc, calls)``: three points around a minimum, found downhill from the first two."""
+    (xa, xb, xc), (fa, fb, fc), calls, valid = _optimize.bracket(_with(func, _tuple(args)), xa, xb, grow_limit, maxiter)
+    data = (xa, xb, xc, fa, fb, fc, calls)
+    if not valid:
+        e = BracketError("The algorithm terminated without finding a valid bracket. Consider trying different initial "
+                         "points.")
+        e.data = data
+        raise e
+    return data
+
+
+def _bracketed(method, f, brack, xtol, maxiter):
+    if brack is None or len(brack) == 2:
+        try:
+            *_, calls = found = bracket(f, *(brack or ()))
+        except BracketError as e:
+            x, y = e.data[:3], e.data[3:6]
+            low = min(range(3), key=y.__getitem__)
+            bad = any(map(_math.isnan, x + y))
+            x, y = (_math.nan, _math.nan) if bad else (x[low], y[low])
+            return OptimizeResult(fun=y, nfev=e.data[6], x=x, nit=0, success=False, message=str(e))
+        x, y = found[:3], found[3:6]
+    elif len(brack) == 3:
+        x = tuple(map(float, brack))
+        x = x[::-1] if x[0] > x[2] else x
+        if not x[0] < x[1] < x[2]:
+            raise ValueError("Bracketing values (xa, xb, xc) do not fulfill this requirement: (xa < xb) and (xb < xc)")
+        y, calls = tuple(float(f(v)) for v in x), 3
+        if not (y[1] < y[0] and y[1] < y[2]):
+            raise ValueError("Bracketing values (xa, xb, xc) do not fulfill this requirement: (f(xb) < f(xa)) and "
+                             "(f(xb) < f(xc))")
+    else:
+        raise ValueError("Bracketing interval must be length 2 or 3 sequence.")
+    x, fun, nit, nfev, success = _optimize.minimize_bracketed(method, f, (x, y, calls, True), xtol, maxiter)
+    if success:
+        message = ("\nOptimization terminated successfully;\nThe returned value satisfies the termination criteria\n"
+                   f"(using xtol = {xtol} )")
+    else:
+        message = _MESSAGES["nan"] if _math.isnan(x) or _math.isnan(fun) else "\nMaximum number of iterations exceeded"
+    return OptimizeResult(fun=fun, x=x, nit=nit, nfev=nfev, success=success, message=message)
+
+
+def minimize_scalar(fun, bracket=None, bounds=None, args=(), method=None, tol=None, options=None):
+    """The minimum of a function of one number, as ``OptimizeResult``.
+
+    ``method`` is ``'brent'`` or ``'golden'``, which start from a ``bracket`` of two or three points, or ``'bounded'``,
+    which looks between two ``bounds``. ``options`` are ``xtol`` (``xatol`` for ``'bounded'``) and ``maxiter``.
+    """
+    f = _with(fun, _tuple(args))
+    if callable(method):
+        return method(fun, args=_tuple(args), bracket=bracket, bounds=bounds, **(options or {}))
+    name = ("brent" if bounds is None else "bounded") if method is None else method.lower()
+    if bounds is not None and name in ("brent", "golden"):
+        raise ValueError(f"Use of `bounds` is incompatible with 'method={method}'.")
+    options = dict(options or {})
+    disp = options.pop("disp", 0)
+    maxiter = options.pop("maxiter", {"golden": 5000}.get(name, 500))
+    if name in ("brent", "golden"):
+        xtol = options.pop("xtol", tol if tol is not None else 1.48e-8 if name == "brent" else _STEP)
+        _unknown(options)
+        if xtol < 0:
+            raise ValueError(f"tolerance should be >= 0, got {xtol!r}")
+        result = _bracketed(name, f, bracket, xtol, maxiter)
+    elif name == "bounded":
+        if bounds is None:
+            raise ValueError("The `bounds` parameter is mandatory for method `bounded`.")
+        if len(bounds) != 2:
+            raise ValueError("bounds must have two elements.")
+        if tol is not None and "xatol" not in options:
+            _warnings.warn("Method 'bounded' does not support relative tolerance in x; defaulting to absolute "
+                           "tolerance.", RuntimeWarning, stacklevel=2)
+            options["xatol"] = tol
+        xatol = options.pop("xatol", 1e-5)
+        _unknown(options)
+        x, y, nit, nfev, success = _optimize.minimize_bounded(f, *bounds, xatol, maxiter)
+        status = 0 if success else 2 if _math.isnan(x) or _math.isnan(y) else 1
+        message = ["Solution found.", "Maximum number of function calls reached.", _MESSAGES["nan"]][status]
+        result = OptimizeResult(fun=y, status=status, success=success, message=message, x=x, nfev=nfev, nit=nit)
+    else:
+        raise ValueError(f"Unknown solver {method}")
+    if disp:
+        print(result.message.strip())
+    return result
+
+
+# Functions of many variables
+
+_MESSAGES = {
+    "converged": "Optimization terminated successfully.",
+    "maxfev": "Maximum number of function evaluations has been exceeded.",
+    "maxiter": "Maximum number of iterations has been exceeded.",
+    "precision": "Desired error not necessarily achieved due to precision loss.",
+    "nan": "NaN result encountered.",
+}
+_LBFGSB_MESSAGES = {
+    "converged": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+    "small decrease": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+    "maxfev": "STOP: TOTAL NO. OF F,G EVALUATIONS EXCEEDS LIMIT",
+    "maxiter": "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT",
+    "precision": "ABNORMAL: no lower point was found along the search direction",
+}
+_CODES = {
+    "nelder-mead": {"maxfev": 1, "maxiter": 2},
+    "bfgs": {"maxiter": 1, "precision": 2, "nan": 3},
+    "cg": {"maxiter": 1, "precision": 2, "nan": 3},
+    "l-bfgs-b": {"small decrease": 0, "maxiter": 1, "maxfev": 1, "precision": 2},
+}
+_MISSING_METHODS = ("powell", "newton-cg", "tnc", "cobyla", "cobyqa", "slsqp", "trust-constr", "dogleg", "trust-ncg",
+                    "trust-exact", "trust-krylov")
+
+
+def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bounds=None, constraints=(), tol=None,
+             callback=None, options=None):
+    """The minimum of a function of many variables near ``x0``, as ``OptimizeResult``.
+
+    ``method`` is ``'BFGS'`` (the default), ``'L-BFGS-B'`` (the default with ``bounds``), ``'CG'`` or
+    ``'Nelder-Mead'``. ``jac`` is the gradient, ``True`` if ``fun`` gives ``(value, gradient)``, or ``'2-point'`` or
+    ``'3-point'`` for finite differences. ``bounds`` is a ``Bounds`` or a ``(low, high)`` for each variable, with
+    ``None`` where there is none. ``callback(x)`` or ``callback(intermediate_result)`` is called after each iteration,
+    and stops by raising ``StopIteration``. ``options`` are those of SciPy.
+    """
+    args = _tuple(args)
+    if callable(method):
+        return method(fun, _nm.atleast_1d(x0), args=args, jac=jac, hess=hess, hessp=hessp, bounds=bounds,
+                      constraints=constraints, callback=callback, **(options or {}))
+    name = ("SLSQP" if constraints else "BFGS" if bounds is None else "L-BFGS-B") if method is None else method
+    key = name.lower()
+    if key in _MISSING_METHODS:
+        raise NotImplementedError(f"minimize(method={name!r}) is not implemented; there are 'BFGS', 'L-BFGS-B', 'CG' "
+                                  "and 'Nelder-Mead'")
+    if key not in _CODES:
+        raise ValueError(f"Unknown solver {method}")
+    x0 = _nm.atleast_1d(_nm.asarray(x0))
+    if x0.ndim != 1:
+        raise ValueError("'x0' must only have one dimension.")
+    x0 = x0.astype(float) if x0.dtype.kind != "c" else x0
+    for what, given in (("use gradient information (jac)", key == "nelder-mead" and bool(jac)),
+                        ("use Hessian information (hess)", hess is not None),
+                        ("use Hessian-vector product information (hessp)", hessp is not None)):
+        if given:
+            _warnings.warn(f"Method {name} does not {what}.", RuntimeWarning, stacklevel=2)
+    if constraints:
+        _warnings.warn(f"Method {name} cannot handle constraints.", RuntimeWarning, stacklevel=2)
+    if bounds is not None and key in ("bfgs", "cg"):
+        _warnings.warn(f"Method {name} cannot handle bounds.", RuntimeWarning, stacklevel=2)
+    if jac is True:
+        memo = _Memo(fun)
+        fun, jac = memo.value, memo.derivative
+    f, limits = _with(fun, args), _limits(bounds, x0.size)
+    options = dict(options or {})
+    disp, all_points = options.pop("disp", False), options.pop("return_all", False)
+    points = [x0.copy()]
+    stop = None if callback is None else _Stop(callback)
+    call = stop
+    if all_points:
+        def call(x, value):
+            points.append(x.copy())
+            return stop(x, value) if stop else False
+
+    if key == "nelder-mead":
+        tol = 1e-4 if tol is None else tol
+        if limits and any(not a <= x <= b for x, a, b in zip(x0.tolist(), *limits, strict=True)):
+            _warnings.warn("Initial guess is not within the specified bounds", OptimizeWarning, stacklevel=2)
+        arguments = [options.pop("xatol", tol), options.pop("fatol", tol), _limit(options.pop("maxiter", None)),
+                     _limit(options.pop("maxfev", None)), options.pop("adaptive", False),
+                     options.pop("initial_simplex", None)]
+        _unknown(options)
+        d = _optimize.nelder_mead(f, x0, limits, call, *arguments)
+        del d["njev"]
+    else:
+        eps, rel_step = options.pop("eps", _STEP), options.pop("finite_diff_rel_step", None)
+        options.pop("workers", None)
+        exact = _with(jac, args) if callable(jac) else None
+        steps = _steps(jac, rel_step=rel_step) if isinstance(jac, str) else _steps("2-point", eps, rel_step)
+        gtol = options.pop("gtol", 1e-5 if tol is None else tol)
+        if key == "l-bfgs-b":
+            arguments = [options.pop("maxcor", 10), options.pop("ftol", 2.220446049250313e-09 if tol is None else tol),
+                         gtol, options.pop("maxfun", 15000), options.pop("maxiter", 15000), options.pop("maxls", 20)]
+            _unknown(options)
+            d = _optimize.lbfgsb(f, x0, exact, steps, limits, call, *arguments)
+        else:
+            arguments = [gtol, float(options.pop("norm", _math.inf)), options.pop("maxiter", None),
+                         options.pop("c1", 1e-4), options.pop("c2", 0.4 if key == "cg" else 0.9)]
+            arguments += [options.pop("xrtol", 0.0), options.pop("hess_inv0", None)] if key == "bfgs" else [0.0, None]
+            _unknown(options)
+            d = _optimize.quasi_newton(key, f, x0, exact, steps, call, *arguments)
+    how = d.pop("status")
+    if stop and stop.stopped:
+        status, message = 99, "`callback` raised `StopIteration`."
+    else:
+        status = _CODES[key].get(how, 0)
+        message = (_LBFGSB_MESSAGES if key == "l-bfgs-b" else _MESSAGES)[how]
+    result = OptimizeResult(d, message=message, success=status == 0, status=status)
+    if all_points:
+        result.allvecs = points
+    if disp:
+        print(message)
+    return result
+
+
+def _limit(n):
+    return None if n is None or n == _math.inf else _index(n)
+
+
+def approx_fprime(xk, f, epsilon=_STEP, *args):
+    """The gradient of ``f`` at ``xk`` by forward differences, or the Jacobian if ``f`` gives an array."""
+    x = _nm.atleast_1d(_nm.asarray(xk, dtype=float))
+    jac = _optimize.approx_derivative(_with(f, args), x, _steps("2-point", epsilon), None)
+    return jac[0] if jac.shape[0] == 1 else jac
+
+
+def check_grad(func, grad, x0, *args, epsilon=_STEP):
+    """The norm of the difference between ``grad`` and finite differences of ``func`` at ``x0``."""
+    exact = _nm.asarray(grad(_nm.asarray(x0), *args))
+    return float(_nm.sqrt(((exact - approx_fprime(x0, func, epsilon, *args)) ** 2).sum()))
+
+
+def rosen(x):
+    """The Rosenbrock function, a valley with its minimum of 0 at ones."""
+    x = _nm.asarray(x)
+    return (100.0 * (x[1:] - x[:-1] ** 2.0) ** 2.0 + (1 - x[:-1]) ** 2.0).sum(axis=0)
+
+
+def rosen_der(x):
+    """The gradient of ``rosen``."""
+    x = _nm.asarray(x)
+    d = _nm.zeros_like(x, dtype=float)
+    d[1:] = 200 * (x[1:] - x[:-1] ** 2)
+    d[:-1] += -400 * x[:-1] * (x[1:] - x[:-1] ** 2) - 2 * (1 - x[:-1])
+    return d
+
+
+# Systems of equations
+
+def _hybrid(func, x0, args=(), jac=None, col_deriv=False, xtol=1.49012e-8, maxfev=0, band=None, eps=None, factor=100,
+            diag=None, **unknown):
+    _unknown(unknown)
+    if band is not None:
+        raise NotImplementedError("band= is not implemented")
+    x0 = _nm.asarray(x0, dtype=float).ravel()
+    n = x0.size
+    if jac is not None:
+        jac = _with(jac, args)
+        jac = (lambda x, jac=jac: _nm.asarray(jac(x)).T) if col_deriv else jac
+    d = _optimize.hybrid(_with(func, args), x0, jac, xtol, _index(maxfev) or None, _EPS if eps is None else eps, factor,
+                         None if diag is None else _floats(diag, n, "diag"))
+    limit = maxfev or (200 if jac is None else 100) * (n + 1)
+    message = {
+        1: "The solution converged.",
+        2: f"The number of calls to function has reached maxfev = {limit}.",
+        3: f"xtol={xtol:f} is too small, no further improvement in the approximate\n solution is possible.",
+        4: "The iteration is not making good progress, as measured by the \n improvement from the last five Jacobian "
+           "evaluations.",
+        5: "The iteration is not making good progress, as measured by the \n improvement from the last ten iterations.",
+    }[d["status"]]
+    return OptimizeResult(d, success=d["status"] == 1, method="hybr", message=message)
+
+
+def fsolve(func, x0, args=(), fprime=None, full_output=False, col_deriv=False, xtol=1.49012e-8, maxfev=0, band=None,
+           epsfcn=None, factor=100, diag=None):
+    """A root of ``n`` functions of ``n`` variables near ``x0``, by Powell's hybrid method.
+
+    With ``full_output``, ``(x, info, status, message)``; status 1 is success. Else warns if there is no convergence.
+    """
+    r = _hybrid(func, x0, _tuple(args), fprime, col_deriv, xtol, maxfev, band, epsfcn, factor, diag)
+    if full_output:
+        info = {k: r[k] for k in ("nfev", "njev", "fjac", "r", "qtf") if k in r}
+        return r.x, info | {"fvec": r.fun}, r.status, r.message
+    if r.status != 1:
+        _warnings.warn(r.message, RuntimeWarning, stacklevel=2)
+    return r.x
+
+
+def root(fun, x0, args=(), method="hybr", jac=None, tol=None, callback=None, options=None):
+    """A root of a system of equations, as ``OptimizeResult``.
+
+    ``method`` is ``'hybr'`` (Powell's hybrid method) or ``'lm'`` (Levenberg-Marquardt, also for more equations than
+    variables). ``jac`` is the Jacobian, or ``True`` if ``fun`` gives ``(values, jacobian)``.
+    """
+    args, name, options = _tuple(args), method.lower(), dict(options or {})
+    if name in ("broyden1", "broyden2", "anderson", "linearmixing", "diagbroyden", "excitingmixing", "krylov",
+                "df-sane"):
+        raise NotImplementedError(f"root(method={method!r}) is not implemented; there are 'hybr' and 'lm'")
+    if name not in ("hybr", "lm"):
+        raise ValueError(f"Unknown solver {method}")
+    if callback is not None:
+        _warnings.warn(f"Method {method} does not accept callback.", RuntimeWarning, stacklevel=2)
+    if not callable(jac):
+        if jac:
+            memo = _Memo(fun)
+            fun, jac = memo.value, memo.derivative
+        else:
+            jac = None
+    if tol is not None:
+        options.setdefault("xtol", tol)
+    if name == "hybr":
+        return _hybrid(fun, x0, args, jac, **options)
+    known = {"col_deriv": "col_deriv", "xtol": "xtol", "ftol": "ftol", "gtol": "gtol", "maxiter": "maxfev",
+             "eps": "epsfcn", "factor": "factor", "diag": "diag"}
+    _unknown([k for k in options if k not in known])
+    x, cov_x, info, message, status = leastsq(fun, x0, args, jac, full_output=True,
+                                              **{known[k]: v for k, v in options.items() if k in known})
+    return OptimizeResult(x=x, message=message, status=status, success=status in (1, 2, 3, 4), cov_x=cov_x,
+                          method="lm", fun=info.pop("fvec"), **info)
+
+
+# Least squares
+
+def leastsq(func, x0, args=(), Dfun=None, full_output=False, col_deriv=False, ftol=1.49012e-8, xtol=1.49012e-8,
+            gtol=0.0, maxfev=0, epsfcn=None, factor=100, diag=None):
+    """``(x, status)``: the minimum of the sum of the squares of ``func(x)`` by Levenberg-Marquardt.
+
+    With ``full_output``, ``(x, cov_x, info, message, status)``. Statuses 1 to 4 are success.
+    """
+    args = _tuple(args)
+    x0 = _nm.asarray(x0, dtype=float).ravel()
+    jac = None if Dfun is None else _with(Dfun, args)
+    if jac and col_deriv:
+        jac = (lambda x, jac=jac: _nm.asarray(jac(x)).T)
+    try:
+        d = _optimize.levenberg(_with(func, args), x0, jac, ftol, xtol, gtol, _index(maxfev) or None,
+                                _EPS if epsfcn is None else epsfcn, factor,
+                                None if diag is None else _floats(diag, x0.size, "diag"))
+    except ValueError as e:
+        if str(e).startswith("Improper input"):
+            raise TypeError(str(e)) from None
+        raise
+    x, cov_x, status = d.pop("x"), d.pop("cov_x"), d.pop("info")
+    limit = maxfev or (200 if jac is None else 100) * (x0.size + 1)
+    decrease = f"Both actual and predicted relative reductions in the sum of squares\n  are at most {ftol:f}"
+    step = f"he relative error between two consecutive iterates is at most {xtol:f}"
+    message = {
+        1: decrease,
+        2: "T" + step,
+        3: f"{decrease} and t{step}",
+        4: f"The cosine of the angle between func(x) and any column of the\n  Jacobian is at most {gtol:f} in absolute "
+           "value",
+        5: f"Number of calls to function has reached maxfev = {limit}.",
+        6: f"ftol={ftol:f} is too small, no further reduction in the sum of squares\n  is possible.",
+        7: f"xtol={xtol:f} is too small, no further improvement in the approximate\n  solution is possible.",
+        8: f"gtol={gtol:f} is too small, func(x) is orthogonal to the columns of\n  the Jacobian to machine precision.",
+    }[status]
+    if full_output:
+        return x, cov_x if status <= 4 else None, d, message, status
+    if status > 4:
+        _warnings.warn(message, RuntimeWarning, stacklevel=2)
+    return x, status
+
+
+_LSQ_MESSAGES = {
+    -2: "Terminated because `callback` function raised `StopIteration`.",
+    0: "The maximum number of function evaluations is exceeded.",
+    1: "`gtol` termination condition is satisfied.",
+    2: "`ftol` termination condition is satisfied.",
+    3: "`xtol` termination condition is satisfied.",
+    4: "Both `ftol` and `xtol` termination conditions are satisfied.",
+}
+
+
+def _pair_limits(bounds, n):
+    """The bounds of ``least_squares``: ``(low, high)``, each a number or an array."""
+    if isinstance(bounds, Bounds):
+        bounds = (bounds.lb, bounds.ub)
+    if len(bounds) != 2:
+        raise ValueError("`bounds` must contain 2 elements.")
+    return tuple(_floats(b, n, "Bounds") for b in bounds)
+
+
+def _finite_limits(limits):
+    return any(b not in (-_math.inf, _math.inf) for side in limits for b in side)
+
+
+def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method="trf", ftol=1e-8, xtol=1e-8,
+                  gtol=1e-8, x_scale=None, loss="linear", f_scale=1.0, diff_step=None, tr_solver=None, tr_options=None,
+                  jac_sparsity=None, max_nfev=None, verbose=0, args=(), kwargs=None, callback=None, workers=None):
+    """The minimum of half the sum of ``loss(fun(x)**2)``, as ``OptimizeResult``.
+
+    ``method`` is ``'trf'``, which knows ``bounds`` and robust losses (``'soft_l1'``, ``'huber'``, ``'cauchy'``,
+    ``'arctan'`` or a function), or ``'lm'``, which is fast for small problems without either. ``jac`` is the Jacobian,
+    ``'2-point'`` or ``'3-point'``. ``x_scale`` holds the scales of the variables, or is ``'jac'``.
+    """
+    if method not in ("trf", "dogbox", "lm"):
+        raise ValueError("`method` must be 'trf', 'dogbox' or 'lm'.")
+    if method == "dogbox" or tr_solver == "lsmr" or jac_sparsity is not None:
+        raise NotImplementedError("method='dogbox', tr_solver='lsmr' and jac_sparsity= are not implemented")
+    if tr_solver not in (None, "exact"):
+        raise ValueError("`tr_solver` must be None, 'exact' or 'lsmr'.")
+    if not callable(loss) and loss not in ("linear", "soft_l1", "huber", "cauchy", "arctan"):
+        raise ValueError("`loss` must be one of 'linear', 'soft_l1', 'huber', 'cauchy' and 'arctan', or a callable.")
+    if method == "lm" and loss != "linear":
+        raise ValueError("method='lm' supports only 'linear' loss function.")
+    if max_nfev is not None and max_nfev <= 0:
+        raise ValueError("`max_nfev` must be None or positive integer.")
+    x0 = _nm.atleast_1d(_nm.asarray(x0))
+    if x0.dtype.kind == "c":
+        raise ValueError("`x0` must be real.")
+    if x0.ndim > 1:
+        raise ValueError("`x0` must have at most 1 dimension.")
+    x0 = x0.astype(float)
+    n = x0.size
+    limits = _pair_limits(bounds, n)
+    if method == "lm" and _finite_limits(limits):
+        raise ValueError("Method 'lm' doesn't support bounds.")
+    ftol, xtol, gtol = (0.0 if t is None else t for t in (ftol, xtol, gtol))
+    if method == "lm" and min(ftol, xtol, gtol) < _EPS:
+        raise ValueError(f"All tolerances must be higher than machine epsilon ({_EPS:.2e}) for method 'lm'.")
+    if max(ftol, xtol, gtol) < _EPS:
+        raise ValueError(f"At least one of the tolerances must be higher than machine epsilon ({_EPS:.2e}).")
+    jac_scale = isinstance(x_scale, str)
+    if jac_scale and x_scale != "jac":
+        raise ValueError("`x_scale` must be 'jac' or array_like with positive numbers.")
+    if x_scale is not None and not jac_scale:
+        x_scale = _floats(x_scale, n, "`x_scale`")
+        if not all(0 < s < _math.inf for s in x_scale):
+            raise ValueError("`x_scale` must be 'jac' or array_like with positive numbers.")
+    args, kwargs = _tuple(args), kwargs or {}
+
+    def f(x):
+        return _nm.atleast_1d(fun(x, *args, **kwargs))
+
+    exact = (lambda x: _nm.atleast_2d(jac(x, *args, **kwargs))) if callable(jac) else None
+    steps = _steps("2-point" if exact else jac, rel_step=diff_step)
+    if method == "lm":
+        if callback is not None:
+            _warnings.warn("Callback function specified, but not supported with `lm` method.", stacklevel=2)
+        derivative = exact or (lambda x: _optimize.approx_derivative(f, x, steps, None))
+        scale = None if jac_scale or x_scale is None else [1 / s for s in x_scale]
+        d = _optimize.levenberg(f, x0, derivative, ftol, xtol, gtol, max_nfev or 100 * n, _EPS, 100.0, scale)
+        jacobian, r = derivative(d["x"]), d["fvec"]
+        grad = jacobian.T @ r
+        d = {"x": d["x"], "cost": 0.5 * float(r @ r), "fun": r, "jac": jacobian, "grad": grad,
+             "optimality": float(abs(grad).max()), "active_mask": _nm.zeros(n, dtype=int), "nfev": d["nfev"],
+             "njev": d["njev"] if exact else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
+    else:
+        stop = None if callback is None else _Stop(callback, "cost")
+        d = _optimize.trf(f, x0, exact, steps, limits, loss, f_scale, None if jac_scale else x_scale, jac_scale, ftol,
+                          xtol, gtol, max_nfev, stop)
+    result = OptimizeResult(d, message=_LSQ_MESSAGES[d["status"]], success=d["status"] > 0)
+    if verbose:
+        print(result.message)
+        print(f"Function evaluations {result.nfev}, final cost {result.cost:.4e}, first-order optimality "
+              f"{result.optimality:.2e}.")
+    return result
+
+
+def _first_guess(limits):
+    """The middle of the bounds, or 1 from the only one, or 1."""
+    def guess(low, high):
+        if low > -_math.inf:
+            return 0.5 * (low + high) if high < _math.inf else low + 1
+        return high - 1 if high < _math.inf else 1.0
+
+    return [guess(*pair) for pair in zip(*limits, strict=True)]
+
+
+def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False, check_finite=None,
+              bounds=(-_math.inf, _math.inf), method=None, jac=None, *, full_output=False, nan_policy=None, **kwargs):
+    """``(popt, pcov)``: the parameters with which ``f(xdata, *parameters)`` fits ``ydata`` best, and their covariance.
+
+    ``p0`` is the first guess, by default ones or the middle of the ``bounds``. ``sigma`` holds the standard
+    deviations of ``ydata`` or their covariance matrix; unless ``absolute_sigma``, only their ratios count. ``method``
+    is ``'lm'``, or ``'trf'`` if there are bounds. ``jac(xdata, *parameters)`` is the Jacobian. With ``full_output``,
+    ``(popt, pcov, info, message, status)``.
+    """
+    if p0 is None:
+        n = sum(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in
+                _inspect.signature(f).parameters.values()) - 1
+        if n < 1:
+            raise ValueError("Unable to determine number of fit parameters.")
+    else:
+        p0 = _nm.atleast_1d(_nm.asarray(p0, dtype=float))
+        n = p0.size
+    limits = _pair_limits(bounds, n)
+    p0 = _nm.asarray(_first_guess(limits)) if p0 is None else p0
+    bounded = _finite_limits(limits)
+    method = method or ("trf" if bounded else "lm")
+    if method == "lm" and bounded:
+        raise ValueError("Method 'lm' only works for unconstrained problems. Use 'trf' or 'dogbox' instead.")
+    if nan_policy not in (None, "raise", "omit"):
+        raise ValueError("nan_policy must be one of {None, 'raise', 'omit'}")
+    check_finite = nan_policy is None if check_finite is None else check_finite
+    ydata = _nm.asarray(ydata, dtype=float)
+    if isinstance(xdata, list | tuple) or hasattr(xdata, "__array__"):
+        xdata = _nm.asarray(xdata, dtype=float)
+    arrays = [a for a in (xdata, ydata) if isinstance(a, _nm.Array)]
+    if check_finite and not all(_nm.isfinite(a).all() for a in arrays):
+        raise ValueError("array must not contain infs or NaNs")
+    if ydata.size == 0:
+        raise ValueError("`ydata` must not be empty!")
+    sigma = None if sigma is None else _nm.asarray(sigma, dtype=float)
+    if nan_policy and any(_nm.isnan(a).any() for a in arrays):
+        if nan_policy == "raise":
+            raise ValueError("The input contains nan values")
+        good = ~_nm.isnan(ydata)
+        if isinstance(xdata, _nm.Array):
+            good &= ~_nm.isnan(xdata).reshape(-1, xdata.shape[-1]).any(axis=0)
+            xdata = xdata[..., good]
+        ydata = ydata[good]
+        if sigma is not None and sigma.ndim:
+            sigma = sigma[good] if sigma.ndim == 1 else sigma[good][:, good]
+    m = ydata.size
+    if sigma is None:
+        def weigh(r):
+            return r
+    elif sigma.size == 1 or sigma.shape == (m,):
+        weights = 1.0 / sigma.ravel()
+
+        def weigh(r):
+            return (r.T * weights).T
+    elif sigma.shape == (m, m):
+        try:
+            factor = _la.cholesky(sigma, lower=True)
+        except _la.LinAlgError as e:
+            raise ValueError("`sigma` must be positive definite.") from e
+
+        def weigh(r):
+            return _la.solve_triangular(factor, r, lower=True)
+    else:
+        raise ValueError("`sigma` has incorrect shape.")
+
+    def residuals(p):
+        return weigh(_nm.asarray(f(xdata, *p.tolist())) - ydata)
+
+    exact = (lambda p: weigh(_nm.asarray(jac(xdata, *p.tolist())))) if callable(jac) else jac
+    if "args" in kwargs:
+        raise ValueError("'args' is not a supported keyword argument.")
+    if method == "lm":
+        if m != 1 and n > m:
+            raise TypeError(f"The number of func parameters={n} must not exceed the number of data points={m}")
+        popt, pcov, info, message, status = leastsq(residuals, p0, Dfun=exact, full_output=True, **kwargs)
+        if status > 4:
+            raise RuntimeError("Optimal parameters not found: " + message)
+        cost, size = float((info["fvec"] ** 2).sum()), info["fvec"].size
+    else:
+        if "max_nfev" not in kwargs:
+            kwargs["max_nfev"] = kwargs.pop("maxfev", None)
+        r = least_squares(residuals, p0, jac=exact or "2-point", bounds=limits, method=method, **kwargs)
+        if not r.success:
+            raise RuntimeError("Optimal parameters not found: " + r.message)
+        popt, message, status = r.x, r.message, r.status
+        info, cost, size = {"nfev": r.nfev, "fvec": r.fun}, 2 * r.cost, r.fun.size
+        # The pseudoinverse of J.T @ J, without the singular values that are 0 but for rounding.
+        _, s, vh = _la.svd(r.jac, full_matrices=False)
+        big = s > _EPS * max(r.jac.shape) * s[0]
+        vh = vh[big] / s[big][:, None]
+        pcov = vh.T @ vh
+    known = pcov is not None and not _nm.isnan(pcov).any()
+    if known and not absolute_sigma:
+        known = size > n
+        if known:
+            pcov = pcov * (cost / (size - n))
+    if not known:
+        pcov = _nm.full((n, n), _math.inf)
+        _warnings.warn("Covariance of the parameters could not be estimated", OptimizeWarning, stacklevel=2)
+    return (popt, pcov, info, message, status) if full_output else (popt, pcov)

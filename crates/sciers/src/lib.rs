@@ -16,6 +16,7 @@
 
 mod field;
 pub mod linalg;
+pub mod optimize;
 mod par;
 
 pub use numers::{Array, DType, Error, Result, Scalar};

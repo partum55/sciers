@@ -20,9 +20,9 @@
 //! # Ok::<(), sciers::Error>(())
 //! ```
 
-mod decomp;
+pub(crate) mod decomp;
 mod expm;
-mod factor;
+pub(crate) mod factor;
 
 use faer::{Mat, MatMut, MatRef};
 use numers::{Array, DType, Error, Result, broadcast_shapes};

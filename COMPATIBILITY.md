@@ -55,16 +55,42 @@ matrices, banded and tridiagonal eigenvalue problems, `solveh_banded`, `cholesky
 `solve_sylvester` and the other matrix equations, `subspace_angles`, the updates of factorizations (`qr_update` and
 the like), and the `blas` and `lapack` modules.
 
+## `optimize`
+
+| SciPy | Rust (`sciers::optimize`) | Python (`sciers.optimize`) |
+| --- | --- | --- |
+| `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
+| `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
+| `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
+| `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
+| `least_squares`: `trf`, `lm`; `leastsq` | `trf`, `levenberg` | yes |
+| `curve_fit` | use `levenberg` or `trf` | yes |
+| `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
+
+These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B` is written anew from its
+papers: it finds the same minima, in about as many steps.
+
+### Differences
+
+- **Functions are called with `numers.Array`**, and with a `float` where there is one variable.
+- **`hess_inv` of `L-BFGS-B` is an array**, not a linear operator, and is left out for more than 1000 variables.
+- **A variable whose bounds are equal** has a derivative of 0 by finite differences; SciPy reports NaN in `jac`.
+- **`fsolve` and `leastsq` call the function once or twice less**, as they do not try it first. The `fjac`, `r` and `qtf` of
+  `fsolve` can differ from MINPACK's in signs.
+- **`function_calls` and `iterations`** are right where an end of the bracket is the root; SciPy 1.18 leaves the
+  iterations unset there.
+- **`least_squares(verbose=2)`** prints as `verbose=1` does. Its callback gets `x` and `cost`.
+- **`workers=` is accepted and changes nothing.**
+
+### Not yet implemented
+
+The other methods of `minimize` (`SLSQP`, `trust-constr`, `Powell`, `Newton-CG`, `TNC`, `COBYLA`, `COBYQA` and the
+trust region ones), so also `constraints=`; `dogbox`, `lsmr` and `jac_sparsity=` in `least_squares`; the Krylov, Broyden and
+`df-sane` methods of `root`; `newton` for arrays; `toms748`; the complex step (`'cs'`); `linprog`, `milp`,
+`linear_sum_assignment`, `nnls` and `lsq_linear`; the global optimizers; and the legacy `fmin` functions.
+
 ## Not yet implemented
 
-Decompositions (`qr`, `svd`, `eig`, `eigh`, `schur`, `hessenberg`, `qz`, `ldl`, `polar`), `lstsq`, `pinv`, `null_space`,
-`orth`, `norm`, matrix functions other than `expm`, special matrices, `solveh_banded`, `cholesky_banded`,
-`solve_toeplitz`, `solve_sylvester` and the other matrix equations, and the `blas` and `lapack` modules. For plain `qr`,
-`svd`, `eigh`, `lstsq` and `pinv`, use `numers.linalg` meanwhile.
-
-## Not yet implemented
-
-- `optimize`
 - `integrate`
 - `interpolate`
 - `signal`
