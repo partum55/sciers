@@ -20,6 +20,9 @@ import xml.etree.ElementTree as ET
 import scipy
 
 MODULES = [
+    "interpolate/test_bsplines", "interpolate/test_fitpack", "interpolate/test_fitpack2",
+    "interpolate/test_interpolate", "interpolate/test_ndgriddata", "interpolate/test_polyint",
+    "interpolate/test_rbfinterp", "interpolate/test_rgi",
     "linalg/test_basic", "linalg/test_batch", "linalg/test_decomp", "linalg/test_decomp_cholesky",
     "linalg/test_decomp_lu", "linalg/test_matfuncs", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
     "optimize/test_minpack", "optimize/test_optimize", "optimize/test_regression", "optimize/test__root",
