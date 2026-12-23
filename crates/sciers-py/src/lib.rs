@@ -3,7 +3,9 @@
 
 #[allow(unsafe_code)]
 mod bridge;
+mod caller;
 mod error;
+mod integrate;
 mod linalg;
 mod optimize;
 
@@ -17,6 +19,7 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
     m.add("_optimize", optimize::module(m.py())?)?;
     Ok(())

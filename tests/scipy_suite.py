@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 import scipy
 
 MODULES = [
+    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature",
     "linalg/test_basic", "linalg/test_batch", "linalg/test_decomp", "linalg/test_decomp_cholesky",
     "linalg/test_decomp_lu", "linalg/test_matfuncs", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
     "optimize/test_minpack", "optimize/test_optimize", "optimize/test_regression", "optimize/test__root",
@@ -31,8 +32,9 @@ KNOWN = HERE / "scipy_suite_known.txt"
 
 def run(module, swap, folder):
     """The outcome of every test of a module: ``ok``, ``skip`` or the message of its failure."""
-    package, name = module.split("/")
+    package, _, name = module.rpartition("/")
     path = pathlib.Path(scipy.__file__).parent / package / "tests" / f"{name}.py"
+    package = package.replace("/", ".")
     report = pathlib.Path(folder, f"{package}-{name}-{swap}.xml")
     plugin = ["-p", "scipy_suite_plugin"] if swap else []
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")]),

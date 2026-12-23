@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod field;
+pub mod integrate;
 pub mod linalg;
 pub mod optimize;
 mod par;
