@@ -4,7 +4,7 @@ Parts of `sciers::optimize` are translations of, or closely follow, the software
 
 ## SciPy
 
-`diff`, `linesearch`, `minimize`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
+`diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
 All rights reserved.

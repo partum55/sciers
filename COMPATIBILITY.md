@@ -3,8 +3,8 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 7,414
-that SciPy itself passes, sciers passes 5,412; 1,341 need what is listed as not implemented below, and 661 fail for known
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 7,487
+that SciPy itself passes, sciers passes 5,661; 1,169 need what is listed as not implemented below, and 657 fail for known
 differences, most of them dtypes that numers does not have (`longdouble`, objects) or that `overwrite_*` changes nothing.
 `tests/scipy_suite_known.txt` lists them.
 
@@ -66,6 +66,8 @@ the like), and the `blas` and `lapack` modules.
 | SciPy | Rust (`sciers::optimize`) | Python (`sciers.optimize`) |
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
+| `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
+| `nnls`, `lsq_linear` (dense) | `nnls`, `lsq_linear` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
@@ -73,8 +75,8 @@ the like), and the `blas` and `lapack` modules.
 | `curve_fit` | use `levenberg` or `trf` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
 
-These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B` is written anew from its
-papers: it finds the same minima, in about as many steps.
+These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
+written anew from their papers: they find the same minima, in about as many steps.
 
 ### Differences
 
@@ -83,17 +85,21 @@ papers: it finds the same minima, in about as many steps.
   `fsolve` can differ from MINPACK's in signs.
 - **`function_calls` and `iterations`** are right where an end of the bracket is the root; SciPy 1.18 leaves the
   iterations unset there.
-- **`least_squares(verbose=2)`** prints as `verbose=1` does. Its callback gets `x` and `cost`.
+- **`Newton-CG` without a Hessian** does not compute the gradient at a point again, so its `njev` is lower. It takes
+  `jac='2-point'`, which SciPy refuses.
+- **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
+- **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
+  `least_squares` gets `x` and `cost`.
 - **`workers=` is accepted and changes nothing.**
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
   `newton` finds no complex roots.
 
 ### Not yet implemented
 
-The other methods of `minimize` (`SLSQP`, `trust-constr`, `Powell`, `Newton-CG`, `TNC`, `COBYLA`, `COBYQA` and the
-trust region ones), so also `constraints=`; `dogbox`, `lsmr` and `jac_sparsity=` in `least_squares`; the Krylov, Broyden and
-`df-sane` methods of `root`; `newton` for arrays; `toms748`; the complex step (`'cs'`); `linprog`, `milp`,
-`linear_sum_assignment`, `nnls` and `lsq_linear`; the global optimizers; and the legacy `fmin` functions.
+The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); sparse
+matrices, linear operators and `lsmr`, `dogbox` and `jac_sparsity=` in the least squares functions; `hess=` as an update
+strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays; `toms748`; the complex step (`'cs'`);
+`linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
 
 ## Not yet implemented
 

@@ -108,7 +108,7 @@ TODO: add benchmarks against SciPy.
 ## Roadmap
 
 - `linalg`: solvers and decompositions done, more matrix functions to come
-- `optimize`: minimization, roots, least squares and `curve_fit` done, constraints and `linprog` to come
+- `optimize`: minimization, roots, least squares and `curve_fit` done, `linprog` and the global optimizers to come
 - `integrate`
 - `interpolate`
 - `signal`
