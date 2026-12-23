@@ -6,24 +6,27 @@ Arrays go in as anything that ``numers.asarray`` takes, and results are ``numers
 import math as _math
 import numbers as _numbers
 import warnings as _warnings
+from itertools import product as _product
 from operator import index as _index
 
 import numers as _nm
 
 from ._sciers import _ndimage
 
-__all__ = ["binary_closing", "binary_dilation", "binary_erosion", "binary_fill_holes", "binary_hit_or_miss",
-           "binary_opening", "binary_propagation", "black_tophat", "center_of_mass", "convolve", "convolve1d",
-           "correlate", "correlate1d", "distance_transform_bf", "distance_transform_cdt", "distance_transform_edt",
-           "extrema", "find_objects", "gaussian_filter", "gaussian_filter1d", "gaussian_gradient_magnitude",
+__all__ = ["affine_transform", "binary_closing", "binary_dilation", "binary_erosion", "binary_fill_holes",
+           "binary_hit_or_miss", "binary_opening", "binary_propagation", "black_tophat", "center_of_mass", "convolve",
+           "convolve1d", "correlate", "correlate1d", "distance_transform_bf", "distance_transform_cdt",
+           "distance_transform_edt", "extrema", "find_objects", "fourier_ellipsoid", "fourier_gaussian",
+           "fourier_shift", "fourier_uniform", "gaussian_filter", "gaussian_filter1d", "gaussian_gradient_magnitude",
            "gaussian_laplace", "generate_binary_structure", "generic_filter", "generic_filter1d",
-           "generic_gradient_magnitude", "generic_laplace", "grey_closing", "grey_dilation", "grey_erosion",
-           "grey_opening", "histogram", "iterate_structure", "label", "labeled_comprehension", "laplace", "maximum",
-           "maximum_filter", "maximum_filter1d", "maximum_position", "mean", "median", "median_filter", "minimum",
-           "minimum_filter", "minimum_filter1d", "minimum_position", "morphological_gradient", "morphological_laplace",
-           "percentile_filter", "prewitt", "rank_filter", "sobel", "standard_deviation", "sum", "sum_labels",
+           "generic_gradient_magnitude", "generic_laplace", "geometric_transform", "grey_closing", "grey_dilation",
+           "grey_erosion", "grey_opening", "histogram", "iterate_structure", "label", "labeled_comprehension",
+           "laplace", "map_coordinates", "maximum", "maximum_filter", "maximum_filter1d", "maximum_position", "mean",
+           "median", "median_filter", "minimum", "minimum_filter", "minimum_filter1d", "minimum_position",
+           "morphological_gradient", "morphological_laplace", "percentile_filter", "prewitt", "rank_filter", "rotate",
+           "shift", "sobel", "spline_filter", "spline_filter1d", "standard_deviation", "sum", "sum_labels",
            "uniform_filter", "uniform_filter1d", "value_indices", "variance", "vectorized_filter", "watershed_ift",
-           "white_tophat"]
+           "white_tophat", "zoom"]
 
 # Arguments
 
@@ -1312,3 +1315,288 @@ def watershed_ift(input, markers, structure=None, output=None):
         if dtype.kind != "i":
             raise RuntimeError("output should be of integer type")
     return _store(_ndimage.watershed_ift(input, markers, structure, dtype.name), target)
+
+
+# Interpolation
+
+
+def _check_order(order, least=0):
+    if order < least or order > 5:
+        raise RuntimeError("spline order not supported")
+
+
+def _split(run, input, cval, dtype, target):
+    """A real transform of each part of complex numbers, into one array."""
+    part = _nm.dtype("float32" if dtype == _nm.complex64 else "float64")
+    cval = complex(cval)
+    return _store(_join(run(input.real, part, cval.real), run(input.imag, part, cval.imag), dtype), target)
+
+
+def spline_filter1d(input, order=3, axis=-1, output=_nm.float64, mode="mirror"):
+    _check_order(order)
+    input = _nm.asarray(input)
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, complex_output=complex_output)
+    if complex_output:
+        return _split(lambda x, part, _: spline_filter1d(x, order, axis, part, mode), input, 0, dtype, target)
+    if order in [0, 1]:
+        return _store(input.astype(dtype, casting="unsafe"), target)
+    result = _ndimage.spline_filter1d(input, order, _axis(axis, input.ndim), _mode(mode), dtype.name)
+    return _store(result, target)
+
+
+def spline_filter(input, order=3, output=_nm.float64, mode="mirror"):
+    _check_order(order, 2)
+    input = _nm.asarray(input)
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, complex_output=complex_output)
+    if complex_output:
+        return _split(lambda x, part, _: spline_filter(x, order, part, mode), input, 0, dtype, target)
+    return _store(_ndimage.spline_filter(input, order, _mode(mode), dtype.name), target)
+
+
+def geometric_transform(input, mapping, output_shape=None, output=None, order=3, mode="constant", cval=0.0,
+                        prefilter=True, extra_arguments=(), extra_keywords=None):
+    _check_order(order)
+    input = _nm.asarray(input)
+    output_shape = input.shape if output_shape is None else tuple(output_shape)
+    if input.ndim < 1 or len(output_shape) < 1:
+        raise RuntimeError("input and output rank must be > 0")
+    if not callable(mapping):
+        raise NotImplementedError("LowLevelCallable is not supported; pass a Python function")
+    keywords = {} if extra_keywords is None else extra_keywords
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, output_shape, complex_output)
+
+    def run(x, o, c):
+        return _ndimage.geometric_transform(x, mapping, output_shape, order, _mode(mode), c, bool(prefilter), o.name,
+                                            tuple(extra_arguments), keywords)
+
+    if complex_output:
+        return _split(run, input, cval, dtype, target)
+    return _store(run(input, dtype, cval), target)
+
+
+def map_coordinates(input, coordinates, output=None, order=3, mode="constant", cval=0.0, prefilter=True):
+    _check_order(order)
+    input, coordinates = _nm.asarray(input), _nm.asarray(coordinates)
+    if coordinates.dtype.kind == "c":
+        raise TypeError("Complex type not supported")
+    output_shape = coordinates.shape[1:]
+    if input.ndim < 1 or len(output_shape) < 1:
+        raise RuntimeError("input and output rank must be > 0")
+    if coordinates.shape[0] != input.ndim:
+        raise RuntimeError("invalid shape for coordinate array")
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, output_shape, complex_output)
+
+    def run(x, o, c):
+        return _ndimage.map_coordinates(x, coordinates, order, _mode(mode), c, bool(prefilter), o.name)
+
+    if complex_output:
+        return _split(run, input, cval, dtype, target)
+    return _store(run(input, dtype, cval), target)
+
+
+def affine_transform(input, matrix, offset=0.0, output_shape=None, output=None, order=3, mode="constant", cval=0.0,
+                     prefilter=True):
+    _check_order(order)
+    input = _nm.asarray(input)
+    if output_shape is None:
+        output_shape = output.shape if _is_array(output) else input.shape
+    output_shape = tuple(output_shape)
+    if input.ndim < 1 or len(output_shape) < 1:
+        raise RuntimeError("input and output rank must be > 0")
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, output_shape, complex_output)
+    matrix = _nm.asarray(matrix, dtype=_nm.float64)
+    ndim = input.ndim
+    if matrix.ndim not in [1, 2] or matrix.shape[0] < 1:
+        raise RuntimeError("no proper affine matrix provided")
+    if matrix.ndim == 2 and matrix.shape[1] == ndim + 1 and matrix.shape[0] in [ndim, ndim + 1]:
+        if matrix.shape[0] == ndim + 1:
+            expected = [0] * ndim + [1]
+            if not _nm.all(matrix[ndim] == _nm.asarray(expected)):
+                raise ValueError(f"Expected homogeneous transformation matrix with shape {matrix.shape} for image "
+                                 f"shape {input.shape}, but bottom row was not equal to {expected}")
+        offset = matrix[:ndim, ndim]
+        matrix = matrix[:ndim, :ndim]
+    if matrix.shape[0] != ndim:
+        raise RuntimeError("affine matrix has wrong number of rows")
+    if matrix.ndim == 2 and matrix.shape[1] != len(output_shape):
+        raise RuntimeError("affine matrix has wrong number of columns")
+    offset = _nm.asarray(_normalize_sequence(offset, ndim), dtype=_nm.float64)
+    if offset.ndim != 1 or offset.shape[0] < 1:
+        raise RuntimeError("no proper offset provided")
+    offset = offset.tolist()
+    diagonal = matrix.ndim == 1
+    matrix = matrix.ravel().tolist()
+    if diagonal:
+        shifts = [o / m if m else _math.copysign(_math.inf, o) if o else _math.nan
+                  for o, m in zip(offset, matrix, strict=True)]
+
+    def run(x, o, c):
+        rest = (order, _mode(mode), c, bool(prefilter), o.name)
+        if diagonal:
+            return _ndimage.zoom_shift(x, matrix, shifts, False, output_shape, *rest)
+        return _ndimage.affine_transform(x, matrix, offset, output_shape, *rest)
+
+    if complex_output:
+        return _split(run, input, cval, dtype, target)
+    return _store(run(input, dtype, cval), target)
+
+
+def _zoom_shift(input, zoom, shift, grid_mode, dtype, target, order, mode, cval, prefilter):
+    shape = input.shape if target is None else target.shape
+
+    def run(x, o, c):
+        return _ndimage.zoom_shift(x, zoom, shift, grid_mode, tuple(shape), order, _mode(mode), c, bool(prefilter),
+                                   o.name)
+
+    if input.dtype.kind == "c":
+        return _split(run, input, cval, dtype, target)
+    return _store(run(input, dtype, cval), target)
+
+
+def shift(input, shift, output=None, order=3, mode="constant", cval=0.0, prefilter=True):
+    _check_order(order)
+    input = _nm.asarray(input)
+    if input.ndim < 1:
+        raise RuntimeError("input and output rank must be > 0")
+    dtype, target = _get_output(output, input, complex_output=input.dtype.kind == "c")
+    back = [-float(s) for s in _normalize_sequence(shift, input.ndim)]
+    return _zoom_shift(input, [1.0] * input.ndim, back, False, dtype, target, order, mode, cval, prefilter)
+
+
+def zoom(input, zoom, output=None, order=3, mode="constant", cval=0.0, prefilter=True, *, grid_mode=False):
+    _check_order(order)
+    input = _nm.asarray(input)
+    if input.ndim < 1:
+        raise RuntimeError("input and output rank must be > 0")
+    zoom = _normalize_sequence(zoom, input.ndim)
+    output_shape = tuple(int(round(float(n * z))) for n, z in zip(input.shape, zoom, strict=True))
+    if any(n < 0 for n in output_shape):
+        raise ValueError("negative dimensions are not allowed")
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, output_shape, complex_output)
+    if all(z == 1 for z in zoom) and prefilter:
+        return _store(input.astype(dtype, casting="unsafe"), target)
+    if grid_mode and mode in ("constant", "wrap"):
+        _warnings.warn(f"It is recommended to use mode = grid-{mode} instead of {mode} when grid_mode is True.",
+                       stacklevel=2)
+    off = 0 if grid_mode else 1
+    factors = [(n - off) / (m - off) if m != off else 1.0 for n, m in zip(input.shape, output_shape, strict=True)]
+    shape = output_shape
+
+    def run(x, o, c):
+        return _ndimage.zoom_shift(x, factors, [0.0] * input.ndim, bool(grid_mode), shape, order, _mode(mode), c,
+                                   bool(prefilter), o.name)
+
+    if complex_output:
+        return _split(run, input, cval, dtype, target)
+    return _store(run(input, dtype, cval), target)
+
+
+def _cos_sin(degrees):
+    """The cosine and sine of an angle in degrees, exact at right angles."""
+    if degrees % 90 == 0:
+        return [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][int(degrees % 360) // 90]
+    radians = _math.radians(degrees)
+    return _math.cos(radians), _math.sin(radians)
+
+
+def rotate(input, angle, axes=(1, 0), reshape=True, output=None, order=3, mode="constant", cval=0.0, prefilter=True):
+    input = _nm.asarray(input)
+    ndim = input.ndim
+    if ndim < 2:
+        raise ValueError("input array should be at least 2D")
+    axes = list(axes)
+    if len(axes) != 2:
+        raise ValueError("axes should contain exactly two values")
+    if not all(float(ax).is_integer() for ax in axes):
+        raise ValueError("axes should contain only integer values")
+    axes = [int(ax) + ndim if ax < 0 else int(ax) for ax in axes]
+    if not all(0 <= ax < ndim for ax in axes):
+        raise ValueError("invalid rotation plane specified")
+    axes.sort()
+    c, s = _cos_sin(float(angle))
+    plane = [input.shape[ax] for ax in axes]
+    if reshape:
+        iy, ix = plane
+        corners = [(0, 0), (0, ix), (iy, 0), (iy, ix)]
+        rows = [[c * y + s * x for y, x in corners], [-s * y + c * x for y, x in corners]]
+        out_plane = [int(max(row) - min(row) + 0.5) for row in rows]
+    else:
+        out_plane = plane
+    half = [(n - 1) / 2 for n in out_plane]
+    centre = [c * half[0] + s * half[1], -s * half[0] + c * half[1]]
+    offset = [(n - 1) / 2 - o for n, o in zip(plane, centre, strict=True)]
+    output_shape = list(input.shape)
+    for ax, n in zip(axes, out_plane, strict=True):
+        output_shape[ax] = n
+    output_shape = tuple(output_shape)
+    complex_output = input.dtype.kind == "c"
+    dtype, target = _get_output(output, input, output_shape, complex_output)
+    result = _nm.empty(output_shape, dtype) if target is None else target
+    matrix = [[c, s], [-s, c]]
+    # Each plane of the rotation is transformed by itself.
+    others = [range(1)] if ndim == 2 else [[slice(None)] if ax in axes else range(n)
+                                           for ax, n in enumerate(input.shape)]
+    for where in _product(*others):
+        at = ... if ndim == 2 else where
+        plane_of = result[at]
+        affine_transform(input[at], matrix, offset, tuple(out_plane), plane_of, order, mode, cval, prefilter)
+        if ndim > 2:
+            result[at] = plane_of
+    return result
+
+
+# Filters of Fourier transforms
+
+
+def _fourier_output(output, input, kept, default):
+    """The dtype of the result of a filter of a transform, and the array that was given for it."""
+    if output is None:
+        return (input.dtype if input.dtype.name in kept else _nm.dtype(default)), None
+    if not _is_array(output):
+        dtype = _nm.dtype(output)
+        if dtype.name not in ("complex64", "complex128", *kept):
+            raise RuntimeError("output type not supported")
+        return dtype, None
+    if tuple(output.shape) != input.shape:
+        raise RuntimeError("output shape not correct")
+    return _nm.dtype(output.dtype), output
+
+
+def _fourier(kernel, input, sizes, n, axis, output):
+    input = _nm.asarray(input)
+    if kernel == "ellipsoid" and input.ndim > 3:
+        raise NotImplementedError("Only 1d, 2d and 3d inputs are supported")
+    dtype, target = _fourier_output(output, input, ("complex64", "complex128", "float32"), "float64")
+    if kernel == "ellipsoid" and input.size == 0:
+        return _nm.zeros(input.shape, dtype) if target is None else target
+    axis = _axis(axis, input.ndim)
+    sizes = [float(s) for s in _normalize_sequence(sizes, input.ndim)]
+    result = _ndimage.fourier_filter(input, kernel, sizes, n if n >= 0 else None, axis, dtype.name)
+    return _store(result, target)
+
+
+def fourier_gaussian(input, sigma, n=-1, axis=-1, output=None):
+    return _fourier("gaussian", input, sigma, n, axis, output)
+
+
+def fourier_uniform(input, size, n=-1, axis=-1, output=None):
+    return _fourier("uniform", input, size, n, axis, output)
+
+
+def fourier_ellipsoid(input, size, n=-1, axis=-1, output=None):
+    return _fourier("ellipsoid", input, size, n, axis, output)
+
+
+def fourier_shift(input, shift, n=-1, axis=-1, output=None):
+    input = _nm.asarray(input)
+    dtype, target = _fourier_output(output, input, ("complex64", "complex128"), "complex128")
+    axis = _axis(axis, input.ndim)
+    shifts = [float(s) for s in _normalize_sequence(shift, input.ndim)]
+    result = _ndimage.fourier_shift(input, shifts, n if n >= 0 else None, axis, dtype.name)
+    return _store(result, target)

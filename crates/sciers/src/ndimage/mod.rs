@@ -16,11 +16,18 @@
 
 mod distance;
 mod filters;
+mod fourier;
+mod interpolate;
 mod measure;
 mod morphology;
 
 pub use distance::{Metric, distance_transform_bf, distance_transform_cdt, distance_transform_edt};
 pub use filters::*;
+pub use fourier::{Kernel, fourier_filter, fourier_shift};
+pub use interpolate::{
+    Interpolation, affine_transform, geometric_transform, map_coordinates, spline_filter,
+    spline_filter1d, zoom_shift,
+};
 pub use measure::*;
 pub(crate) use morphology::Neighbors;
 pub use morphology::{Morphology, binary_dilation, binary_erosion, generate_binary_structure};

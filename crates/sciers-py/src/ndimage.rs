@@ -5,7 +5,7 @@ use numers::{Array, DType};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
-use sciers::ndimage::{self, Boundary, Metric, Mode, Morphology};
+use sciers::ndimage::{self, Boundary, Interpolation, Kernel, Metric, Mode, Morphology};
 
 use crate::bridge::{Arg, to_python};
 use crate::caller::Caller;
@@ -31,6 +31,10 @@ fn boundary(name: &str, cval: f64) -> PyResult<Boundary> {
 
 fn dtype(py: Python<'_>, name: &str) -> PyResult<Option<DType>> {
     DType::parse(name).map(Some).map_err(|e| to_py(py, e))
+}
+
+fn exact(py: Python<'_>, name: &str) -> PyResult<DType> {
+    DType::parse(name).map_err(|e| to_py(py, e))
 }
 
 /// The positional and keyword arguments that follow those of a filter.
@@ -427,6 +431,172 @@ fn watershed_ift<'py>(
     })
 }
 
+fn interpolation(order: usize, how: &str, cval: f64, prefilter: bool) -> PyResult<Interpolation> {
+    Ok(Interpolation {
+        order,
+        mode: mode(how)?,
+        cval,
+        prefilter,
+    })
+}
+
+#[pyfunction]
+fn spline_filter1d<'py>(
+    py: Python<'py>,
+    x: Arg,
+    order: usize,
+    axis: usize,
+    how: &str,
+    output: &str,
+) -> Object<'py> {
+    let (m, o) = (mode(how)?, exact(py, output)?);
+    array(py, move || {
+        ndimage::spline_filter1d(&x.0, order, axis, m, o)
+    })
+}
+
+#[pyfunction]
+fn spline_filter<'py>(
+    py: Python<'py>,
+    x: Arg,
+    order: usize,
+    how: &str,
+    output: &str,
+) -> Object<'py> {
+    let (m, o) = (mode(how)?, exact(py, output)?);
+    array(py, move || ndimage::spline_filter(&x.0, order, m, o))
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn map_coordinates<'py>(
+    py: Python<'py>,
+    x: Arg,
+    coordinates: Arg,
+    order: usize,
+    how: &str,
+    cval: f64,
+    prefilter: bool,
+    output: &str,
+) -> Object<'py> {
+    let how = interpolation(order, how, cval, prefilter)?;
+    let o = exact(py, output)?;
+    array(py, move || {
+        ndimage::map_coordinates(&x.0, &coordinates.0, how, o)
+    })
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn affine_transform<'py>(
+    py: Python<'py>,
+    x: Arg,
+    matrix: Vec<f64>,
+    offset: Vec<f64>,
+    shape: Vec<usize>,
+    order: usize,
+    how: &str,
+    cval: f64,
+    prefilter: bool,
+    output: &str,
+) -> Object<'py> {
+    let how = interpolation(order, how, cval, prefilter)?;
+    let o = exact(py, output)?;
+    array(py, move || {
+        ndimage::affine_transform(&x.0, &matrix, &offset, &shape, how, o)
+    })
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn zoom_shift<'py>(
+    py: Python<'py>,
+    x: Arg,
+    zoom: Vec<f64>,
+    shift: Vec<f64>,
+    grid_mode: bool,
+    shape: Vec<usize>,
+    order: usize,
+    how: &str,
+    cval: f64,
+    prefilter: bool,
+    output: &str,
+) -> Object<'py> {
+    let how = interpolation(order, how, cval, prefilter)?;
+    let o = exact(py, output)?;
+    array(py, move || {
+        ndimage::zoom_shift(&x.0, &zoom, &shift, grid_mode, &shape, how, o)
+    })
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn geometric_transform<'py>(
+    py: Python<'py>,
+    x: Arg,
+    mapping: &Bound<'py, PyAny>,
+    shape: Vec<usize>,
+    order: usize,
+    how: &str,
+    cval: f64,
+    prefilter: bool,
+    output: &str,
+    args: &Bound<'py, PyTuple>,
+    kwargs: &Bound<'py, PyDict>,
+) -> Object<'py> {
+    let how = interpolation(order, how, cval, prefilter)?;
+    let o = exact(py, output)?;
+    let caller = Caller::new(py);
+    let out = ndimage::geometric_transform(&x.0, &shape, how, o, |index, at| {
+        caller.keep((|| {
+            let mut all = vec![PyTuple::new(py, index)?.into_any()];
+            all.extend(args.iter());
+            let result = mapping.call(PyTuple::new(py, all)?, Some(kwargs))?;
+            for (d, x) in at.iter_mut().enumerate() {
+                *x = result.get_item(d)?.extract()?;
+            }
+            Ok(())
+        })())
+    });
+    to_python(py, caller.finish(out)?)
+}
+
+#[pyfunction]
+fn fourier_filter<'py>(
+    py: Python<'py>,
+    x: Arg,
+    kernel: &str,
+    sizes: Vec<f64>,
+    real: Option<usize>,
+    axis: usize,
+    output: &str,
+) -> Object<'py> {
+    let kernel = match kernel {
+        "gaussian" => Kernel::Gaussian,
+        "uniform" => Kernel::Uniform,
+        _ => Kernel::Ellipsoid,
+    };
+    let o = exact(py, output)?;
+    array(py, move || {
+        ndimage::fourier_filter(&x.0, kernel, &sizes, real, axis, o)
+    })
+}
+
+#[pyfunction]
+fn fourier_shift<'py>(
+    py: Python<'py>,
+    x: Arg,
+    shifts: Vec<f64>,
+    real: Option<usize>,
+    axis: usize,
+    output: &str,
+) -> Object<'py> {
+    let o = exact(py, output)?;
+    array(py, move || {
+        ndimage::fourier_shift(&x.0, &shifts, real, axis, o)
+    })
+}
+
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_ndimage")?;
     m.add_function(wrap_pyfunction!(correlate1d, &m)?)?;
@@ -450,5 +620,13 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(grouped_sums, &m)?)?;
     m.add_function(wrap_pyfunction!(grouped_order, &m)?)?;
     m.add_function(wrap_pyfunction!(watershed_ift, &m)?)?;
+    m.add_function(wrap_pyfunction!(spline_filter1d, &m)?)?;
+    m.add_function(wrap_pyfunction!(spline_filter, &m)?)?;
+    m.add_function(wrap_pyfunction!(map_coordinates, &m)?)?;
+    m.add_function(wrap_pyfunction!(affine_transform, &m)?)?;
+    m.add_function(wrap_pyfunction!(zoom_shift, &m)?)?;
+    m.add_function(wrap_pyfunction!(geometric_transform, &m)?)?;
+    m.add_function(wrap_pyfunction!(fourier_filter, &m)?)?;
+    m.add_function(wrap_pyfunction!(fourier_shift, &m)?)?;
     Ok(m)
 }

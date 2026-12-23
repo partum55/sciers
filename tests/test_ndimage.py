@@ -286,3 +286,61 @@ def test_watershed(dtype, structure):
     markers = np.zeros(x.shape, np.int16)
     markers[1, 1], markers[7, 8], markers[4, 5], markers[0, 10] = 1, 2, 3, -1
     check("watershed_ift", x, markers, structure=structure)
+
+
+# Interpolation
+
+SPLINE_MODES = ["constant", "nearest", "mirror", "reflect", "wrap", "grid-constant", "grid-wrap"]
+
+
+@pytest.mark.parametrize("mode", SPLINE_MODES)
+@pytest.mark.parametrize("order", [0, 1, 2, 3, 4, 5])
+def test_interpolation(order, mode):
+    x = image((7, 9))
+    at = rng.uniform(-12, 20, (2, 40))
+    kwargs = {"order": order, "mode": mode, "cval": -2.0}
+    check("map_coordinates", x, at, rtol=1e-12, atol=1e-10, **kwargs)
+    check("spline_filter1d", x, max(order, 2), 0, mode=mode, rtol=1e-12, atol=1e-10)
+    check("shift", x, (1.7, -8.3), rtol=1e-12, atol=1e-10, **kwargs)
+    check("zoom", x, (1.6, 0.5), rtol=1e-12, atol=1e-10, grid_mode=mode.startswith("grid"), **kwargs)
+    check("affine_transform", x, [[0.8, -0.3], [0.4, 1.1]], (2.0, -1.0), (6, 5), rtol=1e-12, atol=1e-10, **kwargs)
+    check("affine_transform", x, [1.3, 0.6], (-2.5, 0.25), rtol=1e-12, atol=1e-10, **kwargs)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.uint8, np.int16, bool, np.complex64, np.complex128])
+def test_interpolation_dtypes(dtype):
+    x = image((8, 8), dtype)
+    close = {"rtol": 1e-6, "atol": 1e-4} if dtype in (np.float32, np.complex64) else {"rtol": 1e-12, "atol": 1e-10}
+    check("shift", x, 0.3, **close)
+    check("zoom", x, 2.5, order=1, **close)
+    check("spline_filter", x, **close)
+    for angle, reshape in [(90, True), (33, True), (200, False)]:
+        check("rotate", image((5, 6, 2), dtype), angle, reshape=reshape, **close)
+
+
+def test_geometric_transform():
+    x = image((6, 7))
+
+    def mapping(at, down, *, across):
+        return at[0] - down, at[1] / across
+
+    check("geometric_transform", x, mapping, (4, 5), extra_arguments=(0.5,), extra_keywords={"across": 1.5},
+          rtol=1e-12)
+    out = np.zeros((4, 5))
+    assert ours.geometric_transform(x, mapping, output=out, output_shape=(4, 5), extra_arguments=(1,),
+                                    extra_keywords={"across": 2}) is out
+    with pytest.raises(ZeroDivisionError):
+        ours.geometric_transform(x, lambda at: 1 / 0)
+
+
+# Filters of Fourier transforms
+
+
+@pytest.mark.parametrize("name", ["fourier_gaussian", "fourier_uniform", "fourier_ellipsoid", "fourier_shift"])
+@pytest.mark.parametrize("shape", [(9,), (8, 7), (4, 5, 6)])
+def test_fourier(name, shape):
+    for dtype in [np.complex128, np.complex64, np.float64, np.float32]:
+        x = image(shape, dtype)
+        close = {"rtol": 1e-6, "atol": 1e-4} if dtype in (np.float32, np.complex64) else {"rtol": 1e-12, "atol": 1e-12}
+        check(name, x, 2.5, **close)
+        check(name, x, [1.5] * len(shape), n=2 * shape[-1] - 1, axis=-1, **close)
