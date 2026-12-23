@@ -121,7 +121,8 @@ def into(x):
 def swapped(ours, theirs=None):
     @functools.wraps(ours if theirs is None else theirs)
     def f(*args, **kwargs):
-        kwargs.pop("sig", None)  # which loop of a ufunc to run
+        if isinstance(theirs, np.ufunc):
+            kwargs.pop("sig", None)  # which loop of a ufunc to run
         return out(ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
 
     f.from_sciers = True  # for scipy_suite_trace
