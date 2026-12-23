@@ -1,15 +1,198 @@
 # Compatibility
 
-TODO: track differences between `sciers` and SciPy as modules are implemented.
+What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
+`tests/` compare against it.
+
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 13,346
+that SciPy itself passes, sciers passes 6,606; 3,954 pass but also call functions that only SciPy has, 2,031 need what is
+listed as not implemented below, and 755 fail for known differences, most of them dtypes that numers does not have
+(`longdouble`, objects) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists them.
+[PROGRESS.md](PROGRESS.md) counts against all of SciPy.
+
+## `linalg`
+
+| SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
+| --- | --- | --- |
+| `solve` (all of `assume_a`, `lower`, `transposed`) | `solve`, `solve_with` | yes |
+| `inv` | `inv`, `inv_with` | yes |
+| `det` | `det` | yes |
+| `lu`, `lu_factor`, `lu_solve` | `lu`, `lu_factor`, `lu_solve` | yes |
+| `cholesky`, `cho_factor`, `cho_solve` | `cholesky`, `cho_factor`, `cho_solve` | yes |
+| `solve_triangular`, `solve_banded` | `solve_triangular`, `solve_banded` | yes |
+| `expm` | `expm` | yes |
+| `qr` (without `mode="raw"`) | `qr`, `qr_with` | yes |
+| `svd`, `svdvals` | `svd`, `svdvals` | yes |
+| `eigh`, `eigvalsh` (all of `b`, `type` and the subsets) | `eigh`, `eigh_with` | yes |
+| `eig`, `eigvals` (without `b`) | `eig` | yes |
+| `lstsq` | `lstsq` | yes |
+| `pinv`, `pinvh`, `orth`, `null_space` | `pinv`, `pinvh`, `orth`, `null_space` | yes |
+| `norm` | use `numers::linalg::norm` | yes, by `numers.linalg.norm` |
+
+All of them take stacks of matrices and broadcast the leading axes, as SciPy's do.
+
+### Differences
+
+- **Results are `numers.Array`**, whatever the arguments were. `LinAlgError` is `numers.linalg.LinAlgError`.
+- **Integers and booleans compute as `float64`.** SciPy computes `bool` and 8- and 16-bit integers as `float32` in some
+  functions and `float64` in others.
+- **`det` of `float32` and `complex64` multiplies in double precision**, so it does not overflow where SciPy's gives `inf`.
+- **`overwrite_a`, `overwrite_b` and `overwrite_ab` are accepted and ignored.** Inputs are never written to.
+- **`solve(transposed=True)` works for complex matrices** and solves `a.T @ x = b`. SciPy raises `NotImplementedError`.
+- **Pivots of complex matrices** have the largest modulus; LAPACK takes the largest `|re| + |im|`. The factors that `lu`
+  and `lu_factor` give can differ from SciPy's, and are as valid.
+- **Elements of the triangle that `cho_factor` leaves undefined** are those of `a`.
+- **`lu` of a matrix without columns** gives a permutation of its rows; SciPy gives an empty one.
+- **Strings, objects, times and `longdouble`** are a `TypeError`: numers does not turn them into numbers, or lacks them.
+- **`trans` other than 0, 1, 2, `'N'`, `'T'` and `'C'` is a `ValueError`.** SciPy takes anything.
+- **`assume_a="sym"` and `"her"`** mirror the triangle and use LU, not a symmetric indefinite factorization.
+- **`driver` and `lapack_driver` are checked and change nothing.** `lstsq` always uses singular values, and `eigh` computes
+  every eigenvalue before it picks a subset.
+- **Signs and phases of singular vectors and eigenvectors** can differ from SciPy's, as they do between LAPACK libraries,
+  and so can the order of the eigenvalues that `eig` gives.
+- **Infinities and NaNs with `check_finite=False`** are a `LinAlgError` in the functions that iterate (`svd`, `eigh`, `eig`
+  and those built on them).
+- **`eigh` of a stack gives a tuple**, not a list, and `pinvh` gives the ranks of a stack as an array.
+- **Error messages** say the same but are not always word for word SciPy's, and `rcond` in `LinAlgWarning` is an estimate
+  that can differ from LAPACK's. For diagonal matrices it is right, where SciPy 1.18 reports its reciprocal.
+
+### Not yet implemented
+
+Generalized problems in `eig`, `schur`, `hessenberg`, `qz`, `ldl`, `polar`, matrix functions other than `expm`, special
+matrices, banded and tridiagonal eigenvalue problems, `solveh_banded`, `cholesky_banded`, `solve_toeplitz`,
+`solve_sylvester` and the other matrix equations, `subspace_angles`, the updates of factorizations (`qr_update` and
+the like), and the `blas` and `lapack` modules.
+
+## `optimize`
+
+| SciPy | Rust (`sciers::optimize`) | Python (`sciers.optimize`) |
+| --- | --- | --- |
+| `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
+| `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
+| `nnls`, `lsq_linear` (dense) | `nnls`, `lsq_linear` | yes |
+| `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
+| `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
+| `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
+| `least_squares`: `trf`, `lm`; `leastsq` | `trf`, `levenberg` | yes |
+| `curve_fit` | use `levenberg` or `trf` | yes |
+| `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
+
+These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
+written anew from their papers: they find the same minima, in about as many steps.
+
+### Differences
+
+- **Functions are called with `numers.Array`**, and with a `float` where there is one variable.
+- **`fsolve` and `leastsq` call the function once or twice less**, as they do not try it first. The `fjac`, `r` and `qtf` of
+  `fsolve` can differ from MINPACK's in signs.
+- **`function_calls` and `iterations`** are right where an end of the bracket is the root; SciPy 1.18 leaves the
+  iterations unset there.
+- **`Newton-CG` without a Hessian** does not compute the gradient at a point again, so its `njev` is lower. It takes
+  `jac='2-point'`, which SciPy refuses.
+- **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
+- **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
+  `least_squares` gets `x` and `cost`.
+- **`workers=` is accepted and changes nothing.**
+- **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
+
+### Not yet implemented
+
+The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); sparse
+matrices, linear operators and `lsmr`, `dogbox` and `jac_sparsity=` in the least squares functions; `hess=` as an update
+strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
+complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
+
+## `integrate`
+
+| SciPy | Rust (`sciers::integrate`) | Python (`sciers.integrate`) |
+| --- | --- | --- |
+| `trapezoid`, `cumulative_trapezoid`, `simpson`, `cumulative_simpson`, `romb`, `newton_cotes`, `fixed_quad` | the same | yes |
+| `quad` (without `weight=`) | `quad` | yes |
+| `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
+| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution` | `solve_ivp` | yes |
+
+`quad` and the solvers take the steps that SciPy takes, but for rounding.
+
+### Differences
+
+- **If `solve_ivp` reaches no point of `t_eval`**, `t` and `y` are empty arrays; SciPy gives empty lists.
+- **`rtol` with one value per element** also works for `Radau` and `BDF`.
+- **`quad` with a NaN as a limit** is a `ValueError`; SciPy gives 0.
+- **`cumulative_simpson` of `float32`** without `x` stays `float32`.
+- **The mask of masked arrays** is ignored.
+
+### Not yet implemented
+
+`weight=` and `LowLevelCallable` in `quad`; `LSODA`, sparse Jacobians, `jac_sparsity=` and solver classes of your own in
+`solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
+
+## `interpolate`
+
+| SciPy | Rust (`sciers::interpolate`) | Python (`sciers.interpolate`) |
+| --- | --- | --- |
+| `PPoly`, `BPoly`, `CubicSpline`, `CubicHermiteSpline`, `PchipInterpolator`, `Akima1DInterpolator`, `pchip_interpolate` | yes | yes |
+| `BSpline`, `NdBSpline`, `make_interp_spline`, `make_lsq_spline`, `make_smoothing_spline` | yes | yes |
+| `splrep`, `splprep`, `splev`, `splint`, `splder`, `splantider`, `sproot`, `spalde`, `insert` | by `BSpline` and `smooth_fit` | yes |
+| `UnivariateSpline`, `InterpolatedUnivariateSpline`, `LSQUnivariateSpline` | by `BSpline` and `smooth_fit` | yes |
+| `interp1d`, `KroghInterpolator`, `BarycentricInterpolator` and their functions | yes | yes |
+| `RegularGridInterpolator`, `interpn`, `RBFInterpolator` | yes | yes |
+
+### Differences
+
+- **`BSpline.design_matrix`** gives a dense array.
+- **`PPoly.roots` and `solve`** of several polynomials give nested lists: numers has no arrays of objects.
+- **Splines on grids** are solved directly, so `solver` and `solver_args` change nothing.
+- **`make_lsq_spline`** uses QR for both methods, and `set_smoothing_factor` fits from the start.
+- **`BSpline.integrate`** works for complex coefficients, and without extrapolation the spline is 0 outside its knots.
+- **`BarycentricInterpolator.add_xi`** is right for an even number of old points, where SciPy 1.18 mixes up signs.
+- **`RegularGridInterpolator`** of integers with descending points does not cut off fractions.
+
+### Not yet implemented
+
+`griddata` and the interpolators of scattered points in several dimensions; periodic `splrep` and `splprep` with `s > 0`
+or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `generate_knots`, `NdPPoly`, `AAA`,
+`FloaterHormannInterpolator`, `Rbf` and the splines of two variables.
+
+## `special`
+
+126 functions, in Rust as plain functions of `f64` and, over arrays, as `Function`:
+
+- **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `digamma`, `psi`, `polygamma`, `poch`, `beta`,
+  `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `binom`, `comb`, `perm`, `factorial`, `zeta`,
+  `zetac`
+- **Error functions**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`
+- **Bessel functions**: `jv`, `yv`, `iv`, `kv`, `ive`, `kve`, and those of the orders 0 and 1
+- **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, and the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
+  `stdtr` families
+- **Integrals**: `ellipk`, `ellipkm1`, `ellipe`, `expi`, `exp1`, `expn`, `sici`; and `lambertw`
+- **Orthogonal polynomials**: the `eval_` and `roots_` functions
+- **Elementary**: `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`, `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`,
+  `xlog1py`, `exprel`, `huber`, `boxcox`, `inv_boxcox`
+
+Most agree with SciPy to about 1e-14, relative to the value or, near a root, to the size of the function around it.
+
+### Differences
+
+- **Integers of every size compute as `float64`.**
+- **The functions are not ufuncs**: they take `out`, but not `where` or `dtype`, and have no methods.
+- **There is no `errstate`**: outside of a function's domain the result is NaN or infinite, without a warning.
+- **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN.
+- **`tol` of `lambertw`** changes nothing.
+- **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
+
+### Not yet implemented
+
+Complex arguments, but for `lambertw`; polynomials of fractional degree; exact factorials of arrays above 20!; and the
+other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, Struve, Mathieu and spheroidal ones,
+`factorial2`, `factorialk`, `stirling2` and the noncentral distributions.
+
+## Not planned
+
+SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
+`interpolate`; and `distance_matrix`, `minkowski_distance`, `minkowski_distance_p` and `tsearch` of `spatial`.
 
 ## Not yet implemented
 
-- `linalg`
-- `optimize`
-- `integrate`
-- `interpolate`
 - `signal`
-- `special`
 - `stats`
 - `spatial`
 - `sparse`

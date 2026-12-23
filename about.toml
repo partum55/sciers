@@ -1,0 +1,6 @@
+# For THIRD_PARTY_DEPENDENCIES.md, the licenses that ship in the wheels. Run again when dependencies change:
+#   cargo about generate --manifest-path crates/sciers-py/Cargo.toml about.hbs -o THIRD_PARTY_DEPENDENCIES.md
+accepted = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "Unicode-3.0", "Zlib"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

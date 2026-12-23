@@ -4,4 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- Initial workspace template (`sciers` and `sciers-py`).
+## [0.1.0] - 2026-12-23
+
+The first release, a beta.
+
+- `linalg`: `solve` (finds the structure of the matrix, or takes `assume_a`), `inv`, `det`, `lu`, `lu_factor`,
+  `lu_solve`, `cholesky`, `cho_factor`, `cho_solve`, `solve_triangular`, `solve_banded` and `expm`, for single matrices
+  and stacks, in Rust on `numers::Array` and in Python on `numers.Array`.
+- `linalg`: `qr`, `svd`, `svdvals`, `eigh`, `eigvalsh`, `eig`, `eigvals`, `lstsq`, `pinv`, `pinvh`, `orth`, `null_space` and
+  `norm`.
+- `optimize`: `minimize` (`BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B`), `minimize_scalar`, `root_scalar`, `brentq`, `brenth`,
+  `ridder`, `bisect`, `newton`, `root`, `fsolve`, `least_squares`, `leastsq`, `curve_fit` and helpers.
+- `optimize`: `minimize` with `SLSQP` and constraints (`LinearConstraint`, `NonlinearConstraint` or dicts), `Powell` and
+  `Newton-CG`; `nnls` and `lsq_linear`.
+- `integrate`: rules for samples, `fixed_quad`, `newton_cotes`, `quad` with `dblquad`, `tplquad` and `nquad`, and
+  `solve_ivp` with `RK23`, `RK45`, `DOP853`, `Radau` and `BDF`.
+- `interpolate`: `CubicSpline`, `PchipInterpolator`, `Akima1DInterpolator`, `PPoly`, `BPoly`, `BSpline`, `NdBSpline` and the
+  functions that make them, `splrep` and its family, `UnivariateSpline`, `interp1d`, `RegularGridInterpolator`, `interpn`,
+  `RBFInterpolator`, and the interpolators of Krogh and the barycentric formula.
+- `special`: 126 functions of `scipy.special` for real arguments.
+- `tests/scipy_suite.py` runs SciPy's own tests on sciers, and `PROGRESS.md` shows how much of SciPy is there.
+- Arrays pass between `numers` and `sciers` in Python without a copy.

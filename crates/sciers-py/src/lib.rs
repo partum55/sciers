@@ -1,5 +1,15 @@
-//! `sciers._sciers`: the Python face of the `sciers` core.
+//! `sciers._sciers`: the Python face of the `sciers` core. Only `bridge` may use `unsafe`.
 #![deny(unsafe_code)]
+
+#[allow(unsafe_code)]
+mod bridge;
+mod caller;
+mod error;
+mod integrate;
+mod interpolate;
+mod linalg;
+mod optimize;
+mod special;
 
 use pyo3::prelude::*;
 
@@ -11,5 +21,10 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_integrate", integrate::module(m.py())?)?;
+    m.add("_interpolate", interpolate::module(m.py())?)?;
+    m.add("_linalg", linalg::module(m.py())?)?;
+    m.add("_optimize", optimize::module(m.py())?)?;
+    m.add("_special", special::module(m.py())?)?;
     Ok(())
 }

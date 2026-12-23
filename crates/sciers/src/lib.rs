@@ -2,6 +2,25 @@
 //!
 //! `sciers` implements scientific computing routines directly on top of
 //! [`numers::Array`] (rather than `ndarray`), powered by `faer` and `rayon`.
+//!
+//! ```
+//! use sciers::{Array, linalg};
+//!
+//! let a = Array::from_vec(vec![3.0_f64, 1.0, 1.0, 2.0], &[2, 2])?;
+//! let b = Array::from_vec(vec![9.0_f64, 8.0], &[2])?;
+//! let x = linalg::solve(&a, &b)?;
+//! assert_eq!(x.shape(), &[2]);
+//! # Ok::<(), sciers::Error>(())
+//! ```
+#![forbid(unsafe_code)]
+
+mod field;
+pub mod integrate;
+pub mod interpolate;
+pub mod linalg;
+pub mod optimize;
+mod par;
+pub mod special;
 
 pub use numers::{Array, DType, Error, Result, Scalar};
 

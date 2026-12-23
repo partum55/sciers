@@ -1,0 +1,108 @@
+//! Minimization, root finding and least squares: `scipy.optimize` on [`numers::Array`].
+//!
+//! Functions to optimize are closures that take the point as an [`Array`] (or an `f64`, for
+//! functions of one number) and return a [`Result`]. An error they return ends the call and comes
+//! back from it.
+//!
+//! ```
+//! use sciers::optimize::{Derivative, QuasiNewton, bfgs, brentq, RootOptions};
+//! use sciers::Array;
+//!
+//! // The minimum of (x - 1)^2 + (y + 2)^2, with gradients from finite differences.
+//! let mut f = |x: &Array| {
+//!     let x = x.to_vec::<f64>().unwrap();
+//!     Ok((x[0] - 1.0).powi(2) + (x[1] + 2.0).powi(2))
+//! };
+//! let x0 = Array::from_vec(vec![0.0, 0.0], &[2])?;
+//! let m = bfgs(&mut f, &x0, Derivative::default(), QuasiNewton::default(), None)?;
+//! let x = m.x.to_vec::<f64>().unwrap();
+//! assert!((x[0] - 1.0).abs() < 1e-6 && (x[1] + 2.0).abs() < 1e-6);
+//!
+//! let r = brentq(&mut |x| Ok(x * x - 2.0), 0.0, 2.0, RootOptions::default())?;
+//! assert!((r.root - 2f64.sqrt()).abs() < 1e-11);
+//! # Ok::<(), sciers::Error>(())
+//! ```
+//!
+//! The algorithms and their constants are those of SciPy and of MINPACK, so that they take the
+//! same steps. See `THIRD_PARTY.md`. [`slsqp()`] and [`nnls()`] are written from the published
+//! methods.
+
+mod diff;
+mod hybrid;
+mod lbfgsb;
+mod levenberg;
+mod linear;
+mod linesearch;
+mod minimize;
+mod newton_cg;
+mod nnls;
+mod powell;
+mod roots;
+mod scalar;
+mod slsqp;
+mod trust;
+mod vector;
+
+pub use diff::{Derivative, Differences, Scheme, approx_derivative};
+pub use hybrid::{Hybrid, HybridOptions, hybrid};
+pub use lbfgsb::{LimitedMemory, lbfgsb};
+pub use levenberg::{LeastSquaresMinpack, LevenbergOptions, levenberg};
+pub use linear::{LinearLeastSquares, LinearMethod, LinearOptions, Unbounded, lsq_linear};
+pub use minimize::{Minimum, NelderMead, QuasiNewton, Status, bfgs, cg, nelder_mead};
+pub use newton_cg::{Hessian, NewtonCg, ProductFn, newton_cg};
+pub use nnls::nnls;
+pub use powell::{PowellOptions, powell};
+pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
+pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
+pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
+pub use trust::{LeastSquares, Loss, Scale, TrustOptions, trf};
+
+use numers::{Array, Result};
+
+/// A function of a point with one value.
+pub type ScalarFn<'a> = &'a mut dyn FnMut(&Array) -> Result<f64>;
+/// A function of a point with an array of values.
+pub type VectorFn<'a> = &'a mut dyn FnMut(&Array) -> Result<Array>;
+/// Called after each iteration with the point and the function there; `true` stops.
+pub type Callback<'a> = &'a mut dyn FnMut(&Array, f64) -> Result<bool>;
+/// A function of one number.
+pub type NumberFn<'a> = &'a mut dyn FnMut(f64) -> Result<f64>;
+
+/// The box that the variables stay in; infinities where there is no bound.
+#[derive(Clone, Debug)]
+pub struct Bounds {
+    /// The least value of each variable.
+    pub lower: Vec<f64>,
+    /// The greatest value of each variable.
+    pub upper: Vec<f64>,
+}
+
+impl Bounds {
+    /// No bounds on `n` variables.
+    pub fn none(n: usize) -> Self {
+        Bounds {
+            lower: vec![f64::NEG_INFINITY; n],
+            upper: vec![f64::INFINITY; n],
+        }
+    }
+
+    fn check(&self, n: usize) -> Result<()> {
+        if self.lower.len() != n || self.upper.len() != n {
+            return Err(vector::value(
+                "Inconsistent shapes between bounds and `x0`.",
+            ));
+        }
+        if self.lower.iter().zip(&self.upper).any(|(l, u)| l > u) {
+            return Err(vector::value(
+                "An upper bound is less than the corresponding lower bound.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn clip(&self, x: &mut [f64]) {
+        for ((x, &l), &u) in x.iter_mut().zip(&self.lower).zip(&self.upper) {
+            *x = x.max(l).min(u);
+        }
+    }
+}

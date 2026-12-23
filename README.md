@@ -1,10 +1,4 @@
-<!-- TODO: add logo assets -->
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-dark.svg">
-    <img src="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/logo-light.svg" alt="sciers" width="420">
-  </picture>
-</p>
+<h1 align="center">sciers</h1>
 
 <p align="center">
   <b>SciPy for Python and Rust, written in Rust.</b><br>
@@ -12,6 +6,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta">
   <a href="https://pypi.org/project/sciers/"><img src="https://img.shields.io/pypi/v/sciers?label=pypi" alt="PyPI"></a>
   <a href="https://crates.io/crates/sciers"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcrates.io%2Fapi%2Fv1%2Fcrates%2Fsciers&amp;query=%24.crate.max_stable_version&amp;label=crates.io&amp;prefix=v" alt="crates.io"></a>
   <a href="https://pypi.org/project/sciers/"><img src="https://img.shields.io/badge/python-3.12%2B-3776ab" alt="Python 3.12+"></a>
@@ -22,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b>Docs</b>: <a href="https://docs.rs/sciers">Rust API</a> · <a href="https://github.com/partum55/sciers/blob/main/docs/rust-guide.md">Rust guide</a> · <a href="https://docs.scipy.org/doc/scipy/reference/">Python (SciPy's API)</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
+  <b>Docs</b>: <a href="https://docs.rs/sciers">Rust API</a> · <a href="https://docs.scipy.org/doc/scipy/reference/">Python (SciPy's API)</a> · <a href="https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md">Compatibility</a>
   &nbsp;|&nbsp; <a href="https://github.com/partum55/sciers/blob/main/CHANGELOG.md">Changelog</a>
   &nbsp;|&nbsp; <a href="https://github.com/partum55/sciers/releases/latest">Releases</a>
 </p>
@@ -31,6 +26,8 @@ sciers is a reimplementation of SciPy in Rust built directly on top of
 [`numers::Array`](https://github.com/partum55/numers) (instead of `ndarray`), powered by
 [`faer`](https://github.com/sarah-quinones/faer-rs) and [`rayon`](https://github.com/rayon-rs/rayon). Both Python and
 Rust call one core.
+
+sciers is an independent project, not affiliated with or endorsed by SciPy or its developers.
 
 ## Install
 
@@ -53,61 +50,71 @@ cargo add sciers
 ## Quick start
 
 ```python
-# TODO: add quick start example once SciPy submodules are implemented
-import sciers
+import numers as nm
+from sciers import linalg, optimize
 
-print(sciers.__version__)
+a = nm.array([[4.0, 1.0], [1.0, 3.0]])
+b = nm.array([1.0, 2.0])
+
+x = linalg.solve(a, b)  # array([0.09090909, 0.63636364])
+
+lu = linalg.lu_factor(a)  # factor once, solve many times
+linalg.lu_solve(lu, b)
+
+r = optimize.minimize(lambda x: ((x - b) ** 2).sum(), [0.0, 0.0])
+r.x  # close to b
 ```
 
-- **The SciPy API.** TODO: mirror SciPy submodules and semantics on top of `numers`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`, minimization, roots and least squares from `scipy.optimize`, `quad` and `solve_ivp` from `scipy.integrate`, the splines and interpolators of `scipy.interpolate`, and 126 functions of `scipy.special`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-- TODO: track unimplemented SciPy modules and functions.
+Everything but large parts of `linalg`, `optimize`, `integrate`, `interpolate` and `special`. [PROGRESS.md](https://github.com/partum55/sciers/blob/main/PROGRESS.md) shows how much of each
+module of SciPy is there, by its functions and its own tests, and [COMPATIBILITY.md](https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md) lists what is
+there, what is missing and what differs from SciPy.
 
 ## Usage
 
 ### Python
 
-TODO: document Python usage and interoperability with `numers.Array`.
+Functions take whatever `numers.asarray` does (arrays of numers and NumPy, lists) and return `numers.Array`. Arrays are
+passed on without a copy, both ways, and never written to.
 
 ### Rust
 
 ```rust
-// TODO: add Rust usage example once modules are implemented
-use sciers::Array;
+use sciers::{Array, linalg};
 
-let a = Array::from_vec(vec![1.0_f64, 2.0, 3.0], &[3])?;
-assert_eq!(a.shape(), &[3]);
+let a = Array::from_vec(vec![4.0_f64, 1.0, 1.0, 3.0], &[2, 2])?;
+let b = Array::from_vec(vec![1.0_f64, 2.0], &[2])?;
+let x = linalg::solve(&a, &b)?;
 ```
 
 ### Threads
 
-TODO: document thread pool configuration and interaction with `numers` / `rayon`.
-
-## Benchmarks
-
-TODO: add benchmarks against SciPy.
+Factorizations of matrices of order 256 and up use a pool of threads: `SCIERS_NUM_THREADS` of them, else
+`NUMERS_NUM_THREADS`, else one per logical processor. The variables are read once, at the first such call. `numers` has
+a pool of its own.
 
 ## Roadmap
 
-- `linalg`
-- `optimize`
-- `integrate`
-- `interpolate`
+- `linalg`: solvers and decompositions done, more matrix functions to come
+- `optimize`: minimization, roots, least squares and `curve_fit` done, `linprog` and the global optimizers to come
+- `integrate`: `quad`, `solve_ivp` and the rules for samples done, `solve_bvp`, `LSODA` and `cubature` to come
+- `interpolate`: splines, piecewise polynomials, grids and radial basis functions done, `griddata` to come
+- `special`: 126 functions of real arguments done, complex arguments and the rarer functions to come
 - `signal`
-- `special`
 - `stats`
 - `spatial`
 - `sparse`
 
 ## Contributing
 
-Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md)
-for how to build and test. Report security issues as [SECURITY.md](SECURITY.md) says.
+Issues and pull requests are welcome: see [CONTRIBUTING.md](https://github.com/partum55/sciers/blob/main/CONTRIBUTING.md)
+for how to build and test. Report security issues as [SECURITY.md](https://github.com/partum55/sciers/blob/main/SECURITY.md) says.
 
 ## Acknowledgements
 
@@ -117,4 +124,4 @@ sciers is built on [numers](https://github.com/partum55/numers), [faer](https://
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/partum55/sciers/blob/main/LICENSE). Parts follow SciPy, MINPACK, QUADPACK, FITPACK and Boost: see [THIRD_PARTY.md](https://github.com/partum55/sciers/blob/main/crates/sciers/THIRD_PARTY.md).
