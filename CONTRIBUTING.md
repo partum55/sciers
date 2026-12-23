@@ -37,3 +37,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p sciers
 python -m pytest -q tests
 ```
+
+SciPy's own tests, with sciers in place of SciPy, take less than a minute on a `--release` build. They print what fails and
+is not in `tests/scipy_suite_known.txt`:
+
+```bash
+uv pip install pytest-timeout
+python tests/scipy_suite.py                            # or some modules: linalg/test_basic optimize/test_zeros
+```

@@ -49,14 +49,14 @@ def solve(a, b, lower=False, overwrite_a=False, overwrite_b=False, check_finite=
     if a.size == 1 and b.size and b.shape[-2 if b.ndim > 1 else 0] != 1 and a.shape[-1] == 1:
         # As SciPy, a single number solves for a `b` of any shape.
         a = a.reshape(1, 1) * _nm.eye(b.shape[-2 if b.ndim > 1 else 0], dtype=a.dtype)
-    x, ill = _linalg.solve(a, b, lower, check_finite, assume_a, transposed)
+    x, ill = _linalg.solve(a, b, bool(lower), bool(check_finite), assume_a, bool(transposed))
     _warn_ill(ill)
     return x
 
 
 def inv(a, overwrite_a=False, check_finite=True, *, assume_a=None, lower=False):
     """The inverse of a square matrix, or of each in a stack. ``assume_a`` and ``lower`` are as for ``solve``."""
-    x, ill = _linalg.inv(a, lower, check_finite, assume_a)
+    x, ill = _linalg.inv(a, bool(lower), bool(check_finite), assume_a)
     _warn_ill(ill)
     return x
 
@@ -94,6 +94,8 @@ def lu_factor(a, overwrite_a=False, check_finite=True):
 def lu_solve(lu_and_piv, b, trans=0, overwrite_b=False, check_finite=True):
     """The ``x`` with ``a @ x = b``, given ``lu_factor(a)``. ``trans`` 1 is for ``a.T``, 2 for ``a.conj().T``."""
     lu_, piv = lu_and_piv
+    piv = _nm.asarray(piv)
+    piv = piv if piv.size else piv.astype(int)  # an empty list has no dtype of its own
     return _linalg.lu_solve(lu_, piv, b, trans, check_finite)
 
 
@@ -102,18 +104,25 @@ def cholesky(a, lower=False, overwrite_a=False, check_finite=True):
 
     Only that triangle of ``a`` is read. Raises ``LinAlgError`` if ``a`` is not positive definite.
     """
-    return _linalg.cholesky(_matrix(a), lower, True, check_finite)
+    return _linalg.cholesky(_matrix(a), bool(lower), True, bool(check_finite))
 
 
 def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
-    """``(c, lower)`` for ``cho_solve``, where ``c`` is ``cholesky(a, lower)`` with garbage in the other triangle."""
-    return _linalg.cholesky(_matrix(a), lower, False, check_finite), lower
+    """``(c, lower)`` for ``cho_solve``, where ``c`` is ``cholesky(a, lower)`` with garbage in the other triangle.
+
+    For a stack of matrices, ``lower`` comes back as an array with a boolean for each.
+    """
+    c = _linalg.cholesky(_matrix(a), bool(lower), False, bool(check_finite))
+    return c, _nm.full(c.shape[:-2], bool(lower)) if c.ndim > 2 else lower
 
 
 def cho_solve(c_and_lower, b, overwrite_b=False, check_finite=True):
     """The ``x`` with ``a @ x = b``, given ``cho_factor(a)``."""
     c, lower = c_and_lower
-    return _linalg.cho_solve(c, bool(lower), b, check_finite)
+    lower = _nm.asarray(lower)
+    if lower.all() != lower.any() and lower.size:
+        raise NotImplementedError("cho_solve with upper and lower factors in one stack is not implemented")
+    return _linalg.cho_solve(c, bool(lower.any()), b, bool(check_finite))
 
 
 def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False, overwrite_b=False, check_finite=True):
@@ -122,7 +131,7 @@ def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False, overwrite_
     ``trans`` is 0 or ``'N'`` for ``a``, 1 or ``'T'`` for ``a.T``, 2 or ``'C'`` for ``a.conj().T``. If
     ``unit_diagonal``, the diagonal is taken to be 1 and not read either.
     """
-    return _linalg.solve_triangular(a, b, trans, lower, unit_diagonal, check_finite)
+    return _linalg.solve_triangular(a, b, trans, bool(lower), bool(unit_diagonal), bool(check_finite))
 
 
 def solve_banded(l_and_u, ab, b, overwrite_ab=False, overwrite_b=False, check_finite=True):
@@ -130,7 +139,10 @@ def solve_banded(l_and_u, ab, b, overwrite_ab=False, overwrite_b=False, check_fi
 
     They are given in the rows of ``ab``: ``ab[u + i - j, j] = a[i, j]``.
     """
-    return _linalg.solve_banded(l_and_u, ab, b, check_finite)
+    low, up = map(_nm.asarray, l_and_u)
+    if low.ndim or up.ndim:
+        raise NotImplementedError("solve_banded with other numbers of diagonals for each matrix is not implemented")
+    return _linalg.solve_banded((int(low), int(up)), ab, b, bool(check_finite))
 
 
 def expm(A):
@@ -149,7 +161,7 @@ def qr(a, overwrite_a=False, lwork=None, mode="full", pivoting=False, check_fini
         raise NotImplementedError("qr(mode='raw') is not implemented: the reflectors are not LAPACK's")
     if mode not in ("full", "qr", "r", "economic"):
         raise ValueError("Mode argument should be one of ['full', 'qr', 'r', 'raw', 'economic']")
-    q, r, p = _linalg.qr(a, mode == "r", mode == "economic", pivoting, check_finite)
+    q, r, p = _linalg.qr(a, mode == "r", mode == "economic", bool(pivoting), bool(check_finite))
     return (() if mode == "r" else (q,)) + (r,) + ((p,) if pivoting else ())
 
 
@@ -169,7 +181,7 @@ def svd(a, full_matrices=True, compute_uv=True, overwrite_a=False, check_finite=
     _svd_driver(lapack_driver)
     if not compute_uv:
         return _linalg.svdvals(a, check_finite)
-    return tuple(_linalg.svd(a, full_matrices, check_finite))
+    return tuple(_linalg.svd(a, bool(full_matrices), bool(check_finite)))
 
 
 def svdvals(a, overwrite_a=False, check_finite=True):
@@ -205,7 +217,7 @@ def eigh(a, b=None, *, lower=True, eigvals_only=False, overwrite_a=False, overwr
             raise ValueError(f'"{driver}" cannot compute subsets of eigenvalues')
     by_index = None if subset_by_index is None else tuple(int(i) for i in subset_by_index)
     by_value = None if subset_by_value is None else tuple(float(x) for x in subset_by_value)
-    w, v = _linalg.eigh(a, b, lower, eigvals_only, type, check_finite, by_index, by_value)
+    w, v = _linalg.eigh(a, b, bool(lower), bool(eigvals_only), type, bool(check_finite), by_index, by_value)
     return w if eigvals_only else (w, v)
 
 
@@ -226,7 +238,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False, overwrite_b=False,
     if b is not None:
         raise NotImplementedError("eig of a generalized problem is not implemented")
     a = _nm.asarray(a)
-    w, vl, vr = _linalg.eig(a, left, right, check_finite)
+    w, vl, vr = _linalg.eig(a, bool(left), bool(right), bool(check_finite))
     if a.dtype.kind != "c" and not w.imag.any():
         vl, vr = (None if v is None else v.real.copy() for v in (vl, vr))
     if homogeneous_eigvals:
@@ -267,13 +279,21 @@ def pinv(a, *, atol=None, rtol=None, return_rank=False, check_finite=True):
 
 def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False, check_finite=True):
     """``pinv`` of a symmetric or Hermitian matrix, of which the ``lower`` (or upper) triangle is read."""
-    x, rank = _linalg.pinv(a, atol, rtol, lower, check_finite)
+    x, rank = _linalg.pinv(a, atol, rtol, bool(lower), bool(check_finite))
     return (x, rank[()]) if return_rank else x
 
 
 def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
-    """``numers.linalg.norm``, which refuses infinities and NaNs if ``check_finite``."""
+    """``numers.linalg.norm``, which refuses infinities and NaNs if ``check_finite``.
+
+    The Euclidean norm of a vector is right also where the squares of its elements are no numbers.
+    """
     a = _nm.asarray(a)
     if check_finite:
         _linalg.check_finite(a)
+    if a.ndim == 1 and a.size and a.dtype.kind in "fc" and ord in (None, 2) and axis is None and not keepdims:
+        top = abs(a).max()
+        if 0 < top < _nm.inf:
+            wide = a.astype(complex if a.dtype.kind == "c" else float) / float(top)
+            return abs(a[:1]).dtype.type(float(top) * float(_nm.linalg.norm(wide)))
     return _nm.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)

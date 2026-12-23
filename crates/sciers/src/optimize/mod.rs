@@ -83,7 +83,7 @@ impl Bounds {
         }
         if self.lower.iter().zip(&self.upper).any(|(l, u)| l > u) {
             return Err(vector::value(
-                "One of the lower bounds is greater than an upper bound.",
+                "An upper bound is less than the corresponding lower bound.",
             ));
         }
         Ok(())

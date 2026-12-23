@@ -64,7 +64,7 @@ impl Counted<'_> {
         let y = (self.f)(x)?;
         match y.is_nan() {
             true => Err(value(format!(
-                "The function value at x={x} is NaN; solver cannot continue."
+                "The function value at x={x:?} is NaN; solver cannot continue."
             ))),
             false => Ok(y),
         }
@@ -150,7 +150,16 @@ pub fn ridder(f: NumberFn<'_>, a: f64, b: f64, options: RootOptions) -> Result<R
         let dm = 0.5 * (b - a);
         let xm = a + dm;
         let fm = f.at(xm)?;
-        let dn = sign(fb - fa) * dm * fm / (fm * fm - fa * fb).sqrt();
+        if fm == 0.0 {
+            return f.done(xm, i, RootStatus::Converged);
+        }
+        let mut ratio = fm / (fm * fm - fa * fb).sqrt();
+        if ratio.is_nan() || ratio.abs() > 1.0 {
+            // The squares are too small or too large to be numbers.
+            let s = fa.abs().max(fb.abs()).max(fm.abs());
+            ratio = fm / s / ((fm / s).powi(2) - fa / s * (fb / s)).sqrt();
+        }
+        let dn = sign(fb - fa) * dm * ratio;
         let xn = xm - sign(dn) * dn.abs().min(dm.abs() - 0.5 * tol);
         let fnew = f.at(xn)?;
         if !same_sign(fnew, fm) {

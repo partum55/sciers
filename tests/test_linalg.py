@@ -149,7 +149,7 @@ def test_cholesky(rng, n, lower, dtype):
         b = matrix(rng, (n, 2), dtype, shift=False)
         same(sl.cholesky(a, lower=lower), sp.cholesky(a, lower=lower), dtype)
         c, low = sl.cho_factor(a, lower=lower)
-        assert low is lower
+        assert np.shape(low) == shape[:-2] and np.all(np.asarray(low) == lower)
         same(sl.cho_solve((c, low), b), sp.cho_solve((sp.cholesky(a, lower=lower), lower), b), dtype)
 
 

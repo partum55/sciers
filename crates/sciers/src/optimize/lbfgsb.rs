@@ -419,32 +419,14 @@ pub fn lbfgsb(
             m.clear();
         }
     }
-    // The approximation of the inverse of the Hessian, from the two-loop recursion on the identity.
-    // Users of many variables do without it, as it has n^2 elements.
-    let hess_inv = (n <= 1000).then(|| {
-        let mut out = Vec::with_capacity(n * n);
-        for i in 0..n {
-            let mut q = vec![0.0; n];
-            q[i] = 1.0;
-            let mut alphas = Vec::new();
-            for (s, y) in m.s.iter().zip(&m.y).rev() {
-                let a = dot(s, &q) / dot(y, s);
-                q = step(&q, -a, y);
-                alphas.push(a);
-            }
-            for ((s, y), a) in m.s.iter().zip(&m.y).zip(alphas.into_iter().rev()) {
-                let beta = dot(y, &q) / dot(y, s);
-                q = step(&q, a - beta, s);
-            }
-            out.extend(q);
-        }
-        Array::from_vec(out, &[n, n])
-    });
+    let shape = [m.len(), n];
+    let rows = |v: &[Vec<f64>]| Array::from_vec(v.concat(), &shape);
     Ok(Minimum {
         x: array(&x),
         fun: fx,
         jac: Some(array(&g)),
-        hess_inv: hess_inv.transpose()?,
+        hess_inv: None,
+        corrections: Some((rows(&m.s)?, rows(&m.y)?)),
         simplex: None,
         nit,
         nfev: o.nfev,

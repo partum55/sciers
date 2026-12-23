@@ -35,9 +35,11 @@ pub struct Minimum {
     pub fun: f64,
     /// The gradient there, unless the method uses none.
     pub jac: Option<Array>,
-    /// An approximation of the inverse of the Hessian there, from [`bfgs`] and
-    /// [`lbfgsb`](super::lbfgsb).
+    /// An approximation of the inverse of the Hessian there, from [`bfgs`].
     pub hess_inv: Option<Array>,
+    /// The last steps of [`lbfgsb`](super::lbfgsb) and the changes of the gradient over them, in
+    /// rows, from which it knows the Hessian.
+    pub corrections: Option<(Array, Array)>,
     /// The corners of the last simplex of [`nelder_mead`], and the function there.
     pub simplex: Option<(Array, Array)>,
     /// Iterations done.
@@ -227,6 +229,7 @@ pub fn nelder_mead(
         fun: values[0],
         jac: None,
         hess_inv: None,
+        corrections: None,
         simplex: Some((Array::from_vec(points, &[n + 1, n])?, array(&values))),
         nit: iterations,
         nfev: f.calls,
@@ -437,6 +440,7 @@ pub fn bfgs(
         fun: fx,
         jac: Some(array(&g)),
         hess_inv: Some(Array::from_vec(h, &[n, n])?),
+        corrections: None,
         simplex: None,
         nit,
         nfev: o.nfev,
@@ -521,6 +525,7 @@ pub fn cg(
         fun: fx,
         jac: Some(array(&g)),
         hess_inv: None,
+        corrections: None,
         simplex: None,
         nit,
         nfev: o.nfev,

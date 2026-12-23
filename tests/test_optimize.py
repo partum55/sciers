@@ -246,6 +246,17 @@ def test_lbfgsb_same_steps():
     assert r.fun <= r2.fun * (1 + 1e-8)
 
 
+def test_lbfgsb_inverse_hessian():
+    a = np.diag([1.0, 3.0, 8.0]) + 0.5
+    r = so.minimize(lambda x: float(np.asarray(x) @ a @ np.asarray(x)) / 2, [1.0, 2, 3], method="L-BFGS-B",
+                    jac=lambda x: a @ np.asarray(x), options={"gtol": 1e-10, "ftol": 0})
+    h = r.hess_inv
+    np.testing.assert_allclose(np.asarray(h.todense()), np.linalg.inv(a), atol=1e-2)
+    want = sp.LbfgsInvHessProduct(np.asarray(h.sk), np.asarray(h.yk))
+    np.testing.assert_allclose(np.asarray(h.todense()), want.todense(), atol=1e-12)
+    np.testing.assert_allclose(np.asarray(h @ [1.0, 2, 3]), want @ np.array([1.0, 2, 3]), atol=1e-12)
+
+
 def test_minimize_interface():
     seen = []
     r = so.minimize(lambda x, a: ((x - a) ** 2).sum(), [0.0, 0.0], args=(3,), callback=seen.append)
@@ -355,8 +366,11 @@ def test_root_interface():
         r = f.root(lambda x, a: x**2 - a, [1.0, 2.0], args=(4,), method="lm")
         assert r.success and np.asarray(r.x).tolist() == pytest.approx([2, 2])
     assert so.fsolve(lambda x, a: x - a, [1.0, 2.0], args=(5,)).tolist() == pytest.approx([5, 5])
-    with pytest.raises(ValueError):
-        so.fsolve(lambda x: [1.0, 2.0, 3.0], [1.0, 2.0])
+    for f in (sp, so):
+        with pytest.raises(TypeError):
+            f.fsolve(lambda x: [1.0, 2.0, 3.0], [1.0, 2.0])
+        with pytest.raises(RuntimeError, match="No valid bracket"):
+            f.bracket(lambda x: -(x**2), 0, 1, maxiter=2)
     with pytest.raises(NotImplementedError):
         so.root(lambda x: x, [1.0], method="krylov")
     # Many equations: a boundary value problem.

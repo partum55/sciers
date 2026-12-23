@@ -70,7 +70,11 @@ fn to_number(y: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Ok(y) = y.extract::<f64>() {
         return Ok(y);
     }
-    let wrong = || PyValueError::new_err("The function must return one real number.");
+    let wrong = || {
+        PyValueError::new_err(
+            "The user-provided objective function must return a scalar value. It must be real.",
+        )
+    };
     let y = y.extract::<Arg>().map_err(|_| wrong())?.0;
     match y.len() == 1 && !y.dtype().is_complex() {
         true => Ok(y
@@ -161,6 +165,9 @@ fn minimum(py: Python<'_>, m: Minimum) -> Dict<'_> {
     }
     if let Some(h) = m.hess_inv {
         d.set_item("hess_inv", to_python(py, h)?)?;
+    }
+    if let Some((s, y)) = m.corrections {
+        d.set_item("corrections", (to_python(py, s)?, to_python(py, y)?))?;
     }
     if let Some((x, f)) = m.simplex {
         d.set_item("final_simplex", (to_python(py, x)?, to_python(py, f)?))?;

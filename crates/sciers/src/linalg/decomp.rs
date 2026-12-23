@@ -20,8 +20,8 @@ fn no_convergence(what: &str) -> Error {
     Error::LinAlg(format!("{what} did not converge"))
 }
 
-/// `a` times the power of 2, also returned, that takes its largest element near 1 if it is so
-/// large or small that squares of its elements are not numbers. `None` for infinities and NaNs,
+/// `a` times the power of 2, also returned, that takes its largest element near 1, so that results
+/// do not depend on the scale and squares of elements are numbers. `None` for infinities and NaNs,
 /// on which the iterations below would not end.
 fn scaled<T: Field>(mut a: Mat<T>) -> Option<(Mat<T>, i32)> {
     let mut big = 0.0f64;
@@ -33,12 +33,8 @@ fn scaled<T: Field>(mut a: Mat<T>) -> Option<(Mat<T>, i32)> {
             big = big.max(x.re().abs()).max(x.im().abs());
         }
     }
-    let safe = if T::EPS < 1e-10 {
-        2f64.powi(400)
-    } else {
-        2f64.powi(40)
-    };
-    if big == 0.0 || (1.0 / safe..safe).contains(&big) {
+    // Matrices near that scale already stay as they are.
+    if big == 0.0 || (1.0 / 1024.0..1024.0).contains(&big) {
         return Some((a, 0));
     }
     let e = -(big.log2().floor() as i32);
@@ -166,7 +162,29 @@ fn qr_one<T: Field>(
             );
         }
     }
-    let r = Mat::from_fn(rows, n, |i, j| if i > j { T::zero() } else { f[(i, j)] });
+    // faer leaves a complex diagonal in r where LAPACK has a real one: turn its rows, and the
+    // columns of q the other way.
+    let turns: Vec<T> = (0..k)
+        .map(|i| {
+            let d: T = f[(i, i)];
+            let size = d.modulus();
+            match d.im() == 0.0 || !size.is_finite() {
+                true => T::one(),
+                false => {
+                    // The last column of a square matrix has nothing below its diagonal, so
+                    // faer did not reflect it.
+                    let last = i + 1 == m;
+                    let size = size.copysign(if last { -d.re() } else { d.re() });
+                    T::parts(d.re() / size, -d.im() / size)
+                }
+            }
+        })
+        .collect();
+    let r = Mat::from_fn(rows, n, |i, j| match i.cmp(&j) {
+        std::cmp::Ordering::Greater => T::zero(),
+        std::cmp::Ordering::Equal => T::parts((turns[i] * f[(i, i)]).re(), 0.0),
+        std::cmp::Ordering::Less => turns[i] * f[(i, j)],
+    });
     let q = (!options.r_only).then(|| {
         let mut q = Mat::from_fn(m, rows, |i, j| if i == j { T::one() } else { T::zero() });
         if k > 0 {
@@ -183,6 +201,11 @@ fn qr_one<T: Field>(
                 par,
                 MemStack::new(&mut mem),
             );
+        }
+        for (j, turn) in turns.iter().enumerate().filter(|t| *t.1 != T::one()) {
+            for x in q.col_as_slice_mut(j) {
+                *x *= turn.conj();
+            }
         }
         q
     });

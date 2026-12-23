@@ -12,4 +12,5 @@ All notable changes to this project will be documented in this file.
   `norm`.
 - `optimize`: `minimize` (`BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B`), `minimize_scalar`, `root_scalar`, `brentq`, `brenth`,
   `ridder`, `bisect`, `newton`, `root`, `fsolve`, `least_squares`, `leastsq`, `curve_fit` and helpers.
+- `tests/scipy_suite.py` runs SciPy's own tests on sciers.
 - Arrays pass between `numers` and `sciers` in Python without a copy.

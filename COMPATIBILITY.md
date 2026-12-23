@@ -3,6 +3,11 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 7,414
+that SciPy itself passes, sciers passes 5,412; 1,341 need what is listed as not implemented below, and 661 fail for known
+differences, most of them dtypes that numers does not have (`longdouble`, objects) or that `overwrite_*` changes nothing.
+`tests/scipy_suite_known.txt` lists them.
+
 ## `linalg`
 
 | SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
@@ -34,8 +39,9 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 - **`solve(transposed=True)` works for complex matrices** and solves `a.T @ x = b`. SciPy raises `NotImplementedError`.
 - **Pivots of complex matrices** have the largest modulus; LAPACK takes the largest `|re| + |im|`. The factors that `lu`
   and `lu_factor` give can differ from SciPy's, and are as valid.
-- **Elements of the triangle that `cho_factor` leaves undefined** are those of `a`. `cho_factor` returns `lower` as it was
-  given, not as an array.
+- **Elements of the triangle that `cho_factor` leaves undefined** are those of `a`.
+- **`lu` of a matrix without columns** gives a permutation of its rows; SciPy gives an empty one.
+- **Strings, objects, times and `longdouble`** are a `TypeError`: numers does not turn them into numbers, or lacks them.
 - **`trans` other than 0, 1, 2, `'N'`, `'T'` and `'C'` is a `ValueError`.** SciPy takes anything.
 - **`assume_a="sym"` and `"her"`** mirror the triangle and use LU, not a symmetric indefinite factorization.
 - **`driver` and `lapack_driver` are checked and change nothing.** `lstsq` always uses singular values, and `eigh` computes
@@ -73,14 +79,14 @@ papers: it finds the same minima, in about as many steps.
 ### Differences
 
 - **Functions are called with `numers.Array`**, and with a `float` where there is one variable.
-- **`hess_inv` of `L-BFGS-B` is an array**, not a linear operator, and is left out for more than 1000 variables.
-- **A variable whose bounds are equal** has a derivative of 0 by finite differences; SciPy reports NaN in `jac`.
 - **`fsolve` and `leastsq` call the function once or twice less**, as they do not try it first. The `fjac`, `r` and `qtf` of
   `fsolve` can differ from MINPACK's in signs.
 - **`function_calls` and `iterations`** are right where an end of the bracket is the root; SciPy 1.18 leaves the
   iterations unset there.
 - **`least_squares(verbose=2)`** prints as `verbose=1` does. Its callback gets `x` and `cost`.
 - **`workers=` is accepted and changes nothing.**
+- **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
+  `newton` finds no complex roots.
 
 ### Not yet implemented
 

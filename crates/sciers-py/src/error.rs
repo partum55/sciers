@@ -1,7 +1,9 @@
 //! `numers::Error` as Python exceptions.
 
 use numers::Error;
-use pyo3::exceptions::{PyNotImplementedError, PyOverflowError, PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyNotImplementedError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
 
 /// The exception for `e`. Linear algebra errors are `numers.linalg.LinAlgError`.
@@ -24,6 +26,7 @@ pub fn to_py(py: Python<'_>, e: Error) -> PyErr {
         | Error::CastError { .. } => PyTypeError::new_err(msg),
         Error::NotImplemented(_) | Error::NotYet { .. } => PyNotImplementedError::new_err(msg),
         Error::Overflow | Error::Bounds(_) => PyOverflowError::new_err(msg),
+        Error::Runtime(_) => PyRuntimeError::new_err(msg),
         _ => PyValueError::new_err(msg),
     }
 }
