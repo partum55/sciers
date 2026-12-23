@@ -5,7 +5,7 @@ use numers::{Array, DType};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
-use sciers::ndimage::{self, Boundary, Mode};
+use sciers::ndimage::{self, Boundary, Metric, Mode, Morphology};
 
 use crate::bridge::{Arg, to_python};
 use crate::caller::Caller;
@@ -237,6 +237,196 @@ fn gaussian_kernel1d(py: Python<'_>, sigma: f64, order: usize, radius: usize) ->
     })
 }
 
+type Pair<'py> = PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
+
+/// Runs `f` without the GIL.
+fn run<T: Send>(py: Python<'_>, f: impl FnOnce() -> numers::Result<T> + Send) -> PyResult<T> {
+    py.detach(f).map_err(|e| to_py(py, e))
+}
+
+fn pair<'py>(py: Python<'py>, (a, b): (Array, Array)) -> Pair<'py> {
+    Ok((to_python(py, a)?, to_python(py, b)?))
+}
+
+/// A list of positions in an array; -1 for none.
+fn positions<'py>(py: Python<'py>, x: impl Iterator<Item = Option<usize>>) -> Object<'py> {
+    let x: Vec<i64> = x.map(|x| x.map_or(-1, |x| x as i64)).collect();
+    let n = x.len();
+    to_python(py, Array::from_vec(x, &[n]).map_err(|e| to_py(py, e))?)
+}
+
+#[pyfunction]
+fn generate_binary_structure(py: Python<'_>, rank: usize, connectivity: usize) -> Object<'_> {
+    array(py, move || {
+        ndimage::generate_binary_structure(rank, connectivity)
+    })
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn binary_morphology<'py>(
+    py: Python<'py>,
+    x: Arg,
+    structure: Arg,
+    mask: Option<Arg>,
+    iterations: isize,
+    border_value: bool,
+    origins: Vec<isize>,
+    dilate: bool,
+    output: &str,
+) -> Object<'py> {
+    let o = DType::parse(output).map_err(|e| to_py(py, e))?;
+    let mask = mask.map(|m| m.0);
+    array(py, move || {
+        let how = Morphology {
+            structure: &structure.0,
+            mask: mask.as_ref(),
+            iterations,
+            border_value,
+            origins: &origins,
+        };
+        match dilate {
+            true => ndimage::binary_dilation(&x.0, how, o),
+            false => ndimage::binary_erosion(&x.0, how, o),
+        }
+    })
+}
+
+#[pyfunction]
+fn distance_transform_bf<'py>(
+    py: Python<'py>,
+    x: Arg,
+    metric: &str,
+    sampling: Option<Vec<f64>>,
+) -> Pair<'py> {
+    let metric = match metric {
+        "euclidean" => Metric::Euclidean,
+        "taxicab" | "cityblock" | "manhattan" => Metric::Taxicab,
+        "chessboard" => Metric::Chessboard,
+        _ => return Err(PyRuntimeError::new_err("distance metric not supported")),
+    };
+    let out = run(py, move || {
+        ndimage::distance_transform_bf(&x.0, metric, sampling.as_deref())
+    })?;
+    pair(py, out)
+}
+
+#[pyfunction]
+fn distance_transform_cdt<'py>(py: Python<'py>, x: Arg, structure: Arg) -> Pair<'py> {
+    let out = run(py, move || {
+        ndimage::distance_transform_cdt(&x.0, &structure.0)
+    })?;
+    pair(py, out)
+}
+
+#[pyfunction]
+fn distance_transform_edt<'py>(py: Python<'py>, x: Arg, sampling: Option<Vec<f64>>) -> Pair<'py> {
+    let out = run(py, move || {
+        ndimage::distance_transform_edt(&x.0, sampling.as_deref())
+    })?;
+    pair(py, out)
+}
+
+#[pyfunction]
+fn label<'py>(py: Python<'py>, x: Arg, structure: Arg) -> PyResult<(Bound<'py, PyAny>, usize)> {
+    let (labels, n) = run(py, move || ndimage::label(&x.0, &structure.0))?;
+    Ok((to_python(py, labels)?, n))
+}
+
+type Ranges = Vec<Option<Vec<(usize, usize)>>>;
+
+#[pyfunction]
+fn find_objects(py: Python<'_>, x: Arg, max_label: usize) -> PyResult<Ranges> {
+    run(py, move || ndimage::find_objects(&x.0, max_label))
+}
+
+type Values<'py> = PyResult<(Bound<'py, PyAny>, Vec<Vec<Bound<'py, PyAny>>>)>;
+
+#[pyfunction]
+fn value_indices<'py>(py: Python<'py>, x: Arg, ignore: Option<i128>) -> Values<'py> {
+    let (values, indices) = run(py, move || ndimage::value_indices(&x.0, ignore))?;
+    let indices = indices
+        .into_iter()
+        .map(|axes| axes.into_iter().map(|a| to_python(py, a)).collect())
+        .collect::<PyResult<_>>()?;
+    Ok((to_python(py, values)?, indices))
+}
+
+#[pyfunction]
+fn label_positions<'py>(
+    py: Python<'py>,
+    labels: Arg,
+    index: Arg,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let groups = run(py, move || ndimage::label_positions(&labels.0, &index.0))?;
+    groups
+        .into_iter()
+        .map(|g| positions(py, g.into_iter().map(Some)))
+        .collect()
+}
+
+/// The number, sum and sum of squared deviations of the elements of each label of `index`.
+#[pyfunction]
+fn grouped_sums<'py>(
+    py: Python<'py>,
+    x: Arg,
+    labels: Arg,
+    index: Arg,
+) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+    let (count, sum, squares) = run(py, move || {
+        let groups = ndimage::label_positions(&labels.0, &index.0)?;
+        ndimage::grouped_sums(&x.0, &groups)
+    })?;
+    let numbers = |v: Vec<f64>| {
+        let n = v.len();
+        to_python(py, Array::from_vec(v, &[n]).map_err(|e| to_py(py, e))?)
+    };
+    Ok((
+        positions(py, count.into_iter().map(Some))?,
+        numbers(sum)?,
+        numbers(squares)?,
+    ))
+}
+
+/// The positions of the minimum, the maximum and the two medians of each label of `index`, and
+/// that of the smallest element of the smallest label.
+#[pyfunction]
+fn grouped_order<'py>(
+    py: Python<'py>,
+    x: Arg,
+    labels: Arg,
+    index: Arg,
+) -> PyResult<(Vec<Bound<'py, PyAny>>, Option<usize>)> {
+    let (order, first) = run(py, move || {
+        let groups = ndimage::label_positions(&labels.0, &index.0)?;
+        Ok((
+            ndimage::grouped_order(&x.0, &groups)?,
+            ndimage::first_of_labels(&x.0, &labels.0)?,
+        ))
+    })?;
+    let all = vec![
+        positions(py, order.iter().map(|o| o.map(|o| o.min)))?,
+        positions(py, order.iter().map(|o| o.map(|o| o.max)))?,
+        positions(py, order.iter().map(|o| o.map(|o| o.median.0)))?,
+        positions(py, order.iter().map(|o| o.map(|o| o.median.1)))?,
+    ];
+    Ok((all, first))
+}
+
+#[pyfunction]
+fn watershed_ift<'py>(
+    py: Python<'py>,
+    x: Arg,
+    markers: Arg,
+    structure: Arg,
+    output: &str,
+) -> Object<'py> {
+    let o = DType::parse(output).map_err(|e| to_py(py, e))?;
+    array(py, move || {
+        ndimage::watershed_ift(&x.0, &markers.0, &structure.0, o)
+    })
+}
+
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_ndimage")?;
     m.add_function(wrap_pyfunction!(correlate1d, &m)?)?;
@@ -248,5 +438,17 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(generic_filter, &m)?)?;
     m.add_function(wrap_pyfunction!(generic_filter1d, &m)?)?;
     m.add_function(wrap_pyfunction!(gaussian_kernel1d, &m)?)?;
+    m.add_function(wrap_pyfunction!(generate_binary_structure, &m)?)?;
+    m.add_function(wrap_pyfunction!(binary_morphology, &m)?)?;
+    m.add_function(wrap_pyfunction!(distance_transform_bf, &m)?)?;
+    m.add_function(wrap_pyfunction!(distance_transform_cdt, &m)?)?;
+    m.add_function(wrap_pyfunction!(distance_transform_edt, &m)?)?;
+    m.add_function(wrap_pyfunction!(label, &m)?)?;
+    m.add_function(wrap_pyfunction!(find_objects, &m)?)?;
+    m.add_function(wrap_pyfunction!(value_indices, &m)?)?;
+    m.add_function(wrap_pyfunction!(label_positions, &m)?)?;
+    m.add_function(wrap_pyfunction!(grouped_sums, &m)?)?;
+    m.add_function(wrap_pyfunction!(grouped_order, &m)?)?;
+    m.add_function(wrap_pyfunction!(watershed_ift, &m)?)?;
     Ok(m)
 }

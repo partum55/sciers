@@ -12,11 +12,18 @@ import numers as _nm
 
 from ._sciers import _ndimage
 
-__all__ = ["convolve", "convolve1d", "correlate", "correlate1d", "gaussian_filter", "gaussian_filter1d",
-           "gaussian_gradient_magnitude", "gaussian_laplace", "generic_filter", "generic_filter1d",
-           "generic_gradient_magnitude", "generic_laplace", "laplace", "maximum_filter", "maximum_filter1d",
-           "median_filter", "minimum_filter", "minimum_filter1d", "percentile_filter", "prewitt", "rank_filter",
-           "sobel", "uniform_filter", "uniform_filter1d", "vectorized_filter"]
+__all__ = ["binary_closing", "binary_dilation", "binary_erosion", "binary_fill_holes", "binary_hit_or_miss",
+           "binary_opening", "binary_propagation", "black_tophat", "center_of_mass", "convolve", "convolve1d",
+           "correlate", "correlate1d", "distance_transform_bf", "distance_transform_cdt", "distance_transform_edt",
+           "extrema", "find_objects", "gaussian_filter", "gaussian_filter1d", "gaussian_gradient_magnitude",
+           "gaussian_laplace", "generate_binary_structure", "generic_filter", "generic_filter1d",
+           "generic_gradient_magnitude", "generic_laplace", "grey_closing", "grey_dilation", "grey_erosion",
+           "grey_opening", "histogram", "iterate_structure", "label", "labeled_comprehension", "laplace", "maximum",
+           "maximum_filter", "maximum_filter1d", "maximum_position", "mean", "median", "median_filter", "minimum",
+           "minimum_filter", "minimum_filter1d", "minimum_position", "morphological_gradient", "morphological_laplace",
+           "percentile_filter", "prewitt", "rank_filter", "sobel", "standard_deviation", "sum", "sum_labels",
+           "uniform_filter", "uniform_filter1d", "value_indices", "variance", "vectorized_filter", "watershed_ift",
+           "white_tophat"]
 
 # Arguments
 
@@ -693,3 +700,615 @@ def vectorized_filter(input, function, *, size=None, footprint=None, output=None
         out[...] = result
         result = out
     return _nm.moveaxis(result, working, axes)
+
+
+# Binary morphology
+
+
+def generate_binary_structure(rank, connectivity):
+    if rank < 1:
+        return _nm.asarray(True)
+    return _ndimage.generate_binary_structure(rank, int(max(connectivity, 1)))
+
+
+def iterate_structure(structure, iterations, origin=None):
+    structure = _nm.asarray(structure)
+    if iterations < 2:
+        return structure.copy()
+    more = iterations - 1
+    shape = [n + more * (n - 1) for n in structure.shape]
+    start = [more * (n // 2) for n in structure.shape]
+    out = _nm.zeros(shape, bool)
+    out[tuple(slice(a, a + n) for a, n in zip(start, structure.shape, strict=True))] = structure != 0
+    out = binary_dilation(out, structure, iterations=more)
+    if origin is None:
+        return out
+    return out, [iterations * o for o in _normalize_sequence(origin, structure.ndim)]
+
+
+def _binary(input, structure, iterations, mask, output, border_value, origin, dilate, axes):
+    try:
+        iterations = _index(iterations)
+    except TypeError as e:
+        raise TypeError("iterations parameter should be an integer") from e
+    input = _nm.asarray(input)
+    if input.dtype.kind == "c":
+        raise TypeError("Complex type not supported")
+    axes = _check_axes(axes, input.ndim)
+    if structure is None:
+        structure = generate_binary_structure(len(axes), 1)
+    else:
+        structure = _nm.asarray(structure, dtype=bool)
+    if input.ndim > len(axes):
+        structure = _expand_footprint(input.ndim, axes, structure, name="structure")
+    if structure.ndim != input.ndim:
+        raise RuntimeError("structure and input must have same dimensionality")
+    if structure.size < 1:
+        raise RuntimeError("structure must not be empty")
+    if mask is not None:
+        mask = _nm.asarray(mask)
+        if mask.shape != input.shape:
+            raise RuntimeError("mask and input must have equal sizes")
+    origins = _expand_origin(input.ndim, axes, _normalize_sequence(origin, len(axes)))
+    target = output if _is_array(output) else None
+    if target is None:
+        dtype, _ = _get_output(bool, input)
+    else:
+        if _nm.dtype(target.dtype).kind == "c":
+            raise TypeError("Complex output type not supported")
+        dtype, _ = _get_output(target, input)
+    result = _ndimage.binary_morphology(input, structure, mask, iterations, bool(border_value), origins, dilate,
+                                        dtype.name)
+    return _store(result, target)
+
+
+def binary_erosion(input, structure=None, iterations=1, mask=None, output=None, border_value=0, origin=0,
+                   brute_force=False, *, axes=None):
+    return _binary(input, structure, iterations, mask, output, border_value, origin, False, axes)
+
+
+def binary_dilation(input, structure=None, iterations=1, mask=None, output=None, border_value=0, origin=0,
+                    brute_force=False, *, axes=None):
+    return _binary(input, structure, iterations, mask, output, border_value, origin, True, axes)
+
+
+def binary_opening(input, structure=None, iterations=1, output=None, origin=0, mask=None, border_value=0,
+                   brute_force=False, *, axes=None):
+    input = _nm.asarray(input)
+    axes = _check_axes(axes, input.ndim)
+    if structure is None:
+        structure = generate_binary_structure(len(axes), 1)
+    tmp = binary_erosion(input, structure, iterations, mask, None, border_value, origin, brute_force, axes=axes)
+    return binary_dilation(tmp, structure, iterations, mask, output, border_value, origin, brute_force, axes=axes)
+
+
+def binary_closing(input, structure=None, iterations=1, output=None, origin=0, mask=None, border_value=0,
+                   brute_force=False, *, axes=None):
+    input = _nm.asarray(input)
+    axes = _check_axes(axes, input.ndim)
+    if structure is None:
+        structure = generate_binary_structure(len(axes), 1)
+    tmp = binary_dilation(input, structure, iterations, mask, None, border_value, origin, brute_force, axes=axes)
+    return binary_erosion(tmp, structure, iterations, mask, output, border_value, origin, brute_force, axes=axes)
+
+
+def binary_hit_or_miss(input, structure1=None, structure2=None, output=None, origin1=0, origin2=None, *, axes=None):
+    input = _nm.asarray(input)
+    axes = _check_axes(axes, input.ndim)
+    structure1 = generate_binary_structure(len(axes), 1) if structure1 is None else _nm.asarray(structure1)
+    if structure2 is None:
+        structure2 = _nm.logical_not(structure1)
+    origin1 = _normalize_sequence(origin1, len(axes))
+    origin2 = origin1 if origin2 is None else _normalize_sequence(origin2, len(axes))
+    if input.dtype.kind == "c":
+        raise TypeError("Complex type not supported")
+    hit = _binary(input, structure1, 1, None, None, 0, origin1, False, axes)
+    miss = _binary(_nm.logical_not(input), structure2, 1, None, None, 1, origin2, False, axes)
+    result = _nm.logical_and(hit, miss)
+    if _is_array(output):
+        output[...] = result
+        return None
+    return result
+
+
+def binary_propagation(input, structure=None, mask=None, output=None, border_value=0, origin=0, *, axes=None):
+    return binary_dilation(input, structure, -1, mask, output, border_value, origin, axes=axes)
+
+
+def binary_fill_holes(input, structure=None, output=None, origin=0, *, axes=None):
+    input = _nm.asarray(input)
+    mask = _nm.logical_not(input)
+    holes = binary_dilation(_nm.zeros(mask.shape, bool), structure, -1, mask, None, 1, origin, axes=axes)
+    result = _nm.logical_not(holes)
+    if _is_array(output):
+        output[...] = result
+        return None
+    return result
+
+
+# Grey morphology
+
+
+def grey_erosion(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0, origin=0, *,
+                 axes=None):
+    if size is None and footprint is None and structure is None:
+        raise ValueError("size, footprint, or structure must be specified")
+    return _min_or_max_filter(input, size, footprint, structure, output, mode, cval, origin, True, axes)
+
+
+def grey_dilation(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0, origin=0, *,
+                  axes=None):
+    if size is None and footprint is None and structure is None:
+        raise ValueError("size, footprint, or structure must be specified")
+    if structure is not None:
+        structure = _reverse(_nm.asarray(structure))
+    if footprint is not None:
+        footprint = _reverse(_nm.asarray(footprint))
+    input = _nm.asarray(input)
+    axes = _check_axes(axes, input.ndim)
+    origin = _normalize_sequence(origin, len(axes))
+    for i in range(len(origin)):
+        origin[i] = -origin[i]
+        if footprint is not None:
+            length = footprint.shape[i]
+        elif structure is not None:
+            length = structure.shape[i]
+        else:
+            length = size if _is_scalar(size) else size[i]
+        if not length & 1:
+            origin[i] -= 1
+    return _min_or_max_filter(input, size, footprint, structure, output, mode, cval, origin, False, axes)
+
+
+def _warn_size(size, footprint):
+    if size is not None and footprint is not None:
+        _warnings.warn("ignoring size because footprint is set", UserWarning, stacklevel=3)
+
+
+def _chain(first, second, input, size, footprint, structure, output, mode, cval, origin, axes):
+    input = _nm.asarray(input)
+    between = None
+    if input.dtype.kind == "b":
+        # SciPy adds the structure to the bytes of booleans and keeps what comes out between the two passes.
+        between = _nm.uint8
+        output = bool if output is None else output
+    tmp = first(input, size, footprint, structure, between, mode, cval, origin, axes=axes)
+    return second(tmp, size, footprint, structure, output, mode, cval, origin, axes=axes)
+
+
+def grey_opening(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0, origin=0, *,
+                 axes=None):
+    _warn_size(size, footprint)
+    return _chain(grey_erosion, grey_dilation, input, size, footprint, structure, output, mode, cval, origin, axes)
+
+
+def grey_closing(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0, origin=0, *,
+                 axes=None):
+    _warn_size(size, footprint)
+    return _chain(grey_dilation, grey_erosion, input, size, footprint, structure, output, mode, cval, origin, axes)
+
+
+def morphological_gradient(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0,
+                           origin=0, *, axes=None):
+    high = grey_dilation(input, size, footprint, structure, None, mode, cval, origin, axes=axes)
+    low = grey_erosion(input, size, footprint, structure, output, mode, cval, origin, axes=axes)
+    if _is_array(output):
+        low[...] = high - _nm.asarray(low)
+        return low
+    return high - low
+
+
+def morphological_laplace(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0,
+                          origin=0, *, axes=None):
+    input = _nm.asarray(input)
+    high = grey_dilation(input, size, footprint, structure, None, mode, cval, origin, axes=axes)
+    low = grey_erosion(input, size, footprint, structure, output, mode, cval, origin, axes=axes)
+    result = (high + _nm.asarray(low) - input - input).astype(low.dtype.name, casting="unsafe")
+    if _is_array(output):
+        output[...] = result
+        return output
+    return result
+
+
+def _tophat(input, size, footprint, structure, output, mode, cval, origin, axes, first, second, sign):
+    input = _nm.asarray(input)
+    _warn_size(size, footprint)
+    tmp = _chain(first, second, input, size, footprint, structure, output, mode, cval, origin, axes)
+    values = _nm.asarray(tmp)
+    if input.dtype.kind == "b" and values.dtype.kind == "b":
+        tmp[...] = input ^ values
+    else:
+        tmp[...] = input - values if sign > 0 else values - input
+    return tmp
+
+
+def white_tophat(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0, origin=0, *,
+                 axes=None):
+    return _tophat(input, size, footprint, structure, output, mode, cval, origin, axes, grey_erosion, grey_dilation, 1)
+
+
+def black_tophat(input, size=None, footprint=None, structure=None, output=None, mode="reflect", cval=0.0, origin=0, *,
+                 axes=None):
+    return _tophat(input, size, footprint, structure, output, mode, cval, origin, axes, grey_dilation, grey_erosion, -1)
+
+
+# Distance transforms
+
+
+def _check_distance_arguments(distances, indices, return_distances, return_indices):
+    errors = []
+    if not return_distances and not return_indices:
+        errors.append("at least one of return_distances/return_indices must be True")
+    if _is_array(distances) and not return_distances:
+        errors.append("return_distances must be True if distances is supplied")
+    if _is_array(indices) and not return_indices:
+        errors.append("return_indices must be True if indices is supplied")
+    if errors:
+        raise RuntimeError(", ".join(errors))
+
+
+def _check_array(array, dtype, shape, name, error=RuntimeError):
+    if _nm.dtype(array.dtype) != dtype:
+        raise error(f"{name} array must be {_nm.dtype(dtype).name}")
+    if tuple(array.shape) != tuple(shape):
+        raise error(f"{name} array has wrong shape")
+
+
+def _distance_results(found, wanted):
+    """What of ``(distances, indices)`` to return, having stored those that were given."""
+    out = []
+    for value, (asked, given) in zip(found, wanted, strict=True):
+        if _is_array(given):
+            given[...] = value
+        elif asked:
+            out.append(value)
+    if len(out) == 2:
+        return tuple(out)
+    return out[0] if out else None
+
+
+def distance_transform_bf(input, metric="euclidean", sampling=None, return_distances=True, return_indices=False,
+                          distances=None, indices=None):
+    _check_distance_arguments(distances, indices, return_distances, return_indices)
+    input = _nm.asarray(input)
+    metric = metric.lower()
+    if metric not in ("euclidean", "taxicab", "cityblock", "manhattan", "chessboard"):
+        raise RuntimeError("distance metric not supported")
+    if sampling is not None:
+        sampling = [float(s) for s in _normalize_sequence(sampling, input.ndim)]
+    if _is_array(distances):
+        _check_array(distances, _nm.float64 if metric == "euclidean" else _nm.uint32, input.shape, "distances")
+    if _is_array(indices):
+        _check_array(indices, _nm.int32, (input.ndim, *input.shape), "indices")
+    found = _ndimage.distance_transform_bf(input, metric, sampling)
+    return _distance_results(found, [(return_distances, distances), (return_indices, indices)])
+
+
+def distance_transform_cdt(input, metric="chessboard", return_distances=True, return_indices=False, distances=None,
+                           indices=None):
+    _check_distance_arguments(distances, indices, return_distances, return_indices)
+    input = _nm.asarray(input)
+    if isinstance(metric, str):
+        if metric in ["taxicab", "cityblock", "manhattan"]:
+            metric = generate_binary_structure(input.ndim, 1)
+        elif metric == "chessboard":
+            metric = generate_binary_structure(input.ndim, input.ndim)
+        else:
+            raise ValueError("invalid metric provided")
+    else:
+        try:
+            metric = _nm.asarray(metric)
+        except Exception as e:
+            raise ValueError("invalid metric provided") from e
+        if any(n != 3 for n in metric.shape):
+            raise ValueError("metric sizes must be equal to 3")
+        # As SciPy, which reads the bytes of the array as booleans, whatever its type: a metric of floating point ones
+        # joins nothing.
+        read = list(memoryview(metric.copy()).cast("B")[:metric.size])
+        metric = _nm.asarray(read, dtype=bool).reshape(metric.shape)
+    if _is_array(distances):
+        _check_array(distances, _nm.int32, input.shape, "distances", ValueError)
+    if _is_array(indices):
+        _check_array(indices, _nm.int32, (input.ndim, *input.shape), "indices", ValueError)
+    found = _ndimage.distance_transform_cdt(input, metric)
+    return _distance_results(found, [(return_distances, distances), (return_indices, indices)])
+
+
+def distance_transform_edt(input, sampling=None, return_distances=True, return_indices=False, distances=None,
+                           indices=None):
+    _check_distance_arguments(distances, indices, return_distances, return_indices)
+    input = _nm.atleast_1d(_nm.asarray(input) != 0)
+    if sampling is not None:
+        sampling = [float(s) for s in _normalize_sequence(sampling, input.ndim)]
+    if _is_array(indices):
+        _check_array(indices, _nm.int32, (input.ndim, *input.shape), "indices")
+    if _is_array(distances):
+        _check_array(distances, _nm.float64, input.shape, "distances")
+    found = _ndimage.distance_transform_edt(input, sampling)
+    return _distance_results(found, [(return_distances, distances), (return_indices, indices)])
+
+
+# Regions
+
+
+def label(input, structure=None, output=None):
+    input = _nm.asarray(input)
+    if input.dtype.kind == "c":
+        raise TypeError("Complex type not supported")
+    if structure is None:
+        structure = generate_binary_structure(input.ndim, 1)
+    structure = _nm.asarray(structure, dtype=bool)
+    if structure.ndim != input.ndim:
+        raise RuntimeError("structure and input must have equal rank")
+    if any(n != 3 for n in structure.shape):
+        raise ValueError("structure dimensions must be equal to 3")
+    given = _is_array(output)
+    if given and tuple(output.shape) != input.shape:
+        raise ValueError("output shape not correct")
+    if input.ndim == 0:
+        count = 1 if input != 0 else 0
+        labels = _nm.asarray(count, dtype=_nm.int32)
+    else:
+        labels, count = _ndimage.label(input, structure)
+    if given:
+        output[...] = labels
+        written = _nm.asarray(output)
+    elif output is not None:
+        written = output = labels.astype(_nm.dtype(output), casting="unsafe")
+    else:
+        written = output = labels
+    if written is not labels and not (written == labels).all():
+        raise RuntimeError("insufficient bit-depth in requested output type")
+    return count if given else (output, count)
+
+
+def find_objects(input, max_label=0):
+    input = _nm.asarray(input)
+    if input.dtype.kind == "c":
+        raise TypeError("Complex type not supported")
+    if max_label < 1:
+        max_label = input.max()
+        max_label = int(max_label) if input.dtype.kind == "b" else max_label
+    found = _ndimage.find_objects(input, max(_index(max_label), 0))
+    return [None if box is None else tuple(slice(*ends) for ends in box) for box in found]
+
+
+def value_indices(arr, *, ignore_value=None):
+    arr = _nm.asarray(arr)
+    if ignore_value is not None:
+        ignore_value = int(ignore_value)
+        if arr.dtype.kind in "iu":
+            limits = _nm.iinfo(arr.dtype)
+            if not limits.min <= ignore_value <= limits.max:
+                raise OverflowError(f"Python integer {ignore_value} out of bounds for {arr.dtype.name}")
+    values, indices = _ndimage.value_indices(arr, ignore_value)
+    return {values[i]: tuple(axes) for i, axes in enumerate(indices)}
+
+
+# Measurements
+
+
+def labeled_comprehension(input, labels, index, func, out_dtype, default, pass_positions=False):
+    as_scalar = _is_scalar(index)
+    input = _nm.asarray(input)
+    positions = _nm.arange(input.size).reshape(input.shape) if pass_positions else None
+    if labels is None:
+        if index is not None:
+            raise ValueError("index without defined labels")
+        if not pass_positions:
+            return func(input.ravel())
+        return func(input.ravel(), positions.ravel())
+    labels = _nm.asarray(labels)
+    try:
+        input, labels = _nm.broadcast_arrays(input, labels)
+    except ValueError as e:
+        raise ValueError("input and labels must have the same shape (excepting dimensions with width 1)") from e
+    if index is None:
+        mask = labels > 0
+        if not pass_positions:
+            return func(input[mask])
+        return func(input[mask], positions[mask])
+    index = _nm.atleast_1d(index)
+    if _nm.any(index.astype(labels.dtype).astype(index.dtype) != index):
+        raise ValueError(f"Cannot convert index values from <{index.dtype}> to <{labels.dtype}> (labels' type) "
+                         "without loss of precision")
+    index = index.astype(labels.dtype)
+    values = input.ravel()
+    wanted = index.ravel()
+    groups = _ndimage.label_positions(labels, wanted)
+    objects = out_dtype is object or out_dtype == "O"
+    if objects:
+        out = [default] * len(groups)
+    else:
+        out = _nm.empty(wanted.shape, out_dtype)
+        out[...] = _nm.nan if default is None and out.dtype.kind == "f" else default
+    # In the order of the labels, as SciPy calls the function.
+    for i in _nm.argsort(wanted, kind="stable").tolist():
+        where = groups[i]
+        if where.size:
+            out[i] = func(values[where], where) if pass_positions else func(values[where])
+    if not objects:
+        out = out.reshape(index.shape)
+    return out[0] if as_scalar else out
+
+
+def _by_label(labels, index, input):
+    """``input`` and ``labels`` of one shape, and what of them ``index`` picks; None for groups."""
+    labels = _nm.asarray(labels)
+    input, labels = _nm.broadcast_arrays(input, labels)
+    if index is None:
+        return input, labels, labels > 0
+    if _is_scalar(index):
+        return input, labels, labels == index
+    return input, labels, None
+
+
+def _stats(input, labels=None, index=None, centered=False):
+    def single(values):
+        if not centered:
+            return values.size, values.sum()
+        moved = values - values.mean()
+        return values.size, values.sum(), (moved * moved.conjugate()).sum()
+
+    input = _nm.asarray(input)
+    if labels is None:
+        return single(input)
+    input, labels, mask = _by_label(labels, index, input)
+    if mask is not None:
+        return single(input[mask])
+    index = _nm.asarray(index)
+    found = _ndimage.grouped_sums(input, labels, index.ravel())
+    return tuple(x.reshape(index.shape) for x in found[:3 if centered else 2])
+
+
+def sum_labels(input, labels=None, index=None):
+    return _stats(input, labels, index)[1]
+
+
+def sum(input, labels=None, index=None):
+    return sum_labels(input, labels, index)
+
+
+def mean(input, labels=None, index=None):
+    count, total = _stats(input, labels, index)
+    return total / _nm.asarray(count).astype(_nm.float64)
+
+
+def variance(input, labels=None, index=None):
+    count, _, squares = _stats(input, labels, index, centered=True)
+    return squares / _nm.asarray(count).astype(_nm.float64)
+
+
+def standard_deviation(input, labels=None, index=None):
+    return _nm.sqrt(variance(input, labels, index))
+
+
+def _select(input, labels, index, *what):
+    """For each of ``what``, "min", "min_position", "max", "max_position" or "median", that of the input or of its
+    labelled parts."""
+    input = _nm.asarray(input)
+    positions = _nm.arange(input.size).reshape(input.shape)
+
+    def single(values, positions):
+        result = []
+        for name in what:
+            if name == "median":
+                result.append(_nm.median(values))
+                continue
+            extreme = values.min() if name.startswith("min") else values.max()
+            result.append(positions[values == extreme][0] if name.endswith("position") else extreme)
+        return result
+
+    if labels is None:
+        return single(input, positions)
+    input, labels, mask = _by_label(labels, index, input)
+    if mask is not None:
+        return single(input[mask], positions.reshape(input.shape)[mask])
+    index = _nm.asarray(index)
+    found, first = _ndimage.grouped_order(input, labels, index.ravel())
+    found = dict(zip(("min", "max", "low", "high"), (x.reshape(index.shape) for x in found), strict=True))
+    values = input.ravel()
+
+    def at(where, missing):
+        out = _nm.asarray(values[_nm.where(where < 0, missing, where)])
+        return out
+
+    result = []
+    for name in what:
+        if name == "median":
+            # For a label that is not there SciPy gives the smallest element of the first one.
+            low, high = at(found["low"], first or 0), at(found["high"], first or 0)
+            if low.dtype.kind in "iub":
+                low, high = low.astype(_nm.float64), high.astype(_nm.float64)
+            result.append((low + high) / 2.0)
+        elif name.endswith("position"):
+            where = found[name[:3]]
+            result.append(_nm.where(where < 0, 0, where))
+        else:
+            where = found[name]
+            out = _nm.asarray(values[_nm.where(where < 0, 0, where)])
+            result.append(_nm.where(where < 0, _nm.zeros((), out.dtype), out))
+    return result
+
+
+def minimum(input, labels=None, index=None):
+    return _select(input, labels, index, "min")[0]
+
+
+def maximum(input, labels=None, index=None):
+    return _select(input, labels, index, "max")[0]
+
+
+def median(input, labels=None, index=None):
+    return _select(input, labels, index, "median")[0]
+
+
+def _coordinates(position, shape):
+    """The coordinates of the element at ``position``, or of each of an array of positions."""
+    steps = [_math.prod(shape[i + 1:]) for i in range(len(shape))]
+
+    def one(p):
+        return tuple((p // s) % n for s, n in zip(steps, shape, strict=True))
+
+    if _is_scalar(position) or position.ndim == 0:
+        return one(int(position))
+    return [one(p) for p in position.ravel().tolist()]
+
+
+def minimum_position(input, labels=None, index=None):
+    return _coordinates(_select(input, labels, index, "min_position")[0], _nm.asarray(input).shape)
+
+
+def maximum_position(input, labels=None, index=None):
+    return _coordinates(_select(input, labels, index, "max_position")[0], _nm.asarray(input).shape)
+
+
+def extrema(input, labels=None, index=None):
+    shape = _nm.asarray(input).shape
+    low, high, low_at, high_at = _select(input, labels, index, "min", "max", "min_position", "max_position")
+    return low, high, _coordinates(low_at, shape), _coordinates(high_at, shape)
+
+
+def center_of_mass(input, labels=None, index=None):
+    input = _nm.asarray(input)
+    total = sum_labels(input, labels, index)
+    grid = _nm.indices(input.shape)
+    results = [sum_labels(input * grid[d].astype(_nm.float64), labels, index) / total for d in range(input.ndim)]
+    if index is None or _is_scalar(index) or labels is None:
+        return tuple(results)
+    return [tuple(v) for v in _nm.stack(results).T]
+
+
+def histogram(input, min, max, bins, labels=None, index=None):
+    edges = _nm.linspace(min, max, bins + 1)
+
+    def count(values):
+        return _nm.histogram(values, edges)[0]
+
+    return labeled_comprehension(input, labels, index, count, object, None, pass_positions=False)
+
+
+def watershed_ift(input, markers, structure=None, output=None):
+    input = _nm.asarray(input)
+    if input.dtype.name not in ("uint8", "uint16"):
+        raise TypeError("only 8 and 16 unsigned inputs are supported")
+    if structure is None:
+        structure = generate_binary_structure(input.ndim, 1)
+    structure = _nm.asarray(structure, dtype=bool)
+    if structure.ndim != input.ndim:
+        raise RuntimeError("structure and input must have equal rank")
+    if any(n != 3 for n in structure.shape):
+        raise RuntimeError("structure dimensions must be equal to 3")
+    markers = _nm.asarray(markers)
+    if input.shape != markers.shape:
+        raise RuntimeError("input and markers must have equal shape")
+    if markers.dtype.kind != "i":
+        raise RuntimeError("marker should be of integer type")
+    target = output if _is_array(output) else None
+    if target is None:
+        dtype = markers.dtype
+    else:
+        dtype, _ = _get_output(target, input)
+        if dtype.kind != "i":
+            raise RuntimeError("output should be of integer type")
+    return _store(_ndimage.watershed_ift(input, markers, structure, dtype.name), target)

@@ -165,3 +165,124 @@ def test_errors():
         ours.generic_filter(x, lambda v: 1 / 0, 3)
     with pytest.raises(RuntimeError):
         ours.rank_filter(x, 9, 3)
+
+
+# Morphology
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"iterations": 3}, {"iterations": -1}, {"border_value": 1},
+                                    {"origin": 1, "iterations": 2}, {"brute_force": True, "iterations": 3},
+                                    {"structure": [[0, 1, 1], [1, 0, 0], [0, 1, 0]], "iterations": 3},
+                                    {"structure": np.ones((2, 4)), "origin": (-1, 1)}])
+@pytest.mark.parametrize("name", ["binary_erosion", "binary_dilation", "binary_opening", "binary_closing"])
+def test_binary_morphology(name, kwargs):
+    x = image((12, 13), bool)
+    check(name, x, **kwargs)
+    check(name, x, mask=image((12, 13), bool), **kwargs)
+
+
+def test_binary_others():
+    x = image((15, 15), bool)
+    for name in ["binary_hit_or_miss", "binary_propagation", "binary_fill_holes"]:
+        check(name, x)
+        check(name, x.astype(np.int16))
+    structure = theirs.generate_binary_structure(2, 1)
+    same(ours.generate_binary_structure(3, 2), theirs.generate_binary_structure(3, 2))
+    same(ours.iterate_structure(structure, 3, 1), theirs.iterate_structure(structure, 3, 1))
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.uint8, np.int16, bool])
+def test_grey_morphology(dtype):
+    x = image((8, 9), dtype)
+    structure = rng.uniform(-30, 30, (3, 3))
+    names = ["grey_erosion", "grey_dilation", "grey_opening", "grey_closing", "morphological_gradient",
+             "morphological_laplace", "white_tophat", "black_tophat"]
+    for name in names:
+        boolean_difference = dtype is bool and name in ["morphological_gradient", "morphological_laplace"]
+        if boolean_difference:
+            continue
+        check(name, x, size=3)
+        check(name, x, footprint=np.ones((2, 3), bool), mode="mirror")
+        if dtype is not bool:
+            check(name, x, structure=structure, mode="constant", cval=-3.0)
+
+
+@pytest.mark.parametrize("sampling", [None, (1.5, 0.5, 2.0)])
+def test_distance_transforms(sampling):
+    x = image((6, 7, 5), bool) | image((6, 7, 5), bool)
+    check("distance_transform_edt", x, sampling=sampling, return_indices=True)
+    check("distance_transform_bf", x, sampling=sampling, return_indices=True)
+    for metric in ["taxicab", "chessboard"]:
+        check("distance_transform_bf", x, metric, return_indices=True)
+        check("distance_transform_cdt", x, metric, return_indices=True)
+    d = np.zeros(x.shape)
+    assert ours.distance_transform_edt(x, distances=d) is None
+    same(d, theirs.distance_transform_edt(x))
+
+
+# Regions and measurements
+
+
+@pytest.mark.parametrize("structure", [None, np.ones((3, 3))])
+def test_label(structure):
+    x = image((20, 25), bool)
+    check("label", x, structure)
+    for name in ["find_objects"]:
+        labels = theirs.label(x, structure)[0]
+        assert ours.find_objects(labels) == theirs.find_objects(labels)
+        assert ours.find_objects(labels, 3) == theirs.find_objects(labels, 3)
+    out = np.zeros(x.shape, np.int8)
+    assert ours.label(x, output=out) == theirs.label(x)[1]
+    same(out, theirs.label(x, output=np.int8)[0])
+    with pytest.raises(RuntimeError, match="bit-depth"):
+        ours.label(x, output=bool)
+
+
+def test_value_indices():
+    x = rng.integers(-3, 4, (6, 7)).astype(np.int16)
+    for ignore in [None, 0]:
+        got, want = ours.value_indices(x, ignore_value=ignore), theirs.value_indices(x, ignore_value=ignore)
+        assert sorted(int(k) for k in got) == sorted(int(k) for k in want)
+        for key in want:
+            same(got[int(key)], want[key])
+
+
+MEASUREMENTS = ["sum_labels", "mean", "variance", "standard_deviation", "minimum", "maximum", "median",
+                "minimum_position", "maximum_position", "extrema", "center_of_mass"]
+
+
+@pytest.mark.parametrize("name", MEASUREMENTS)
+@pytest.mark.parametrize("dtype", [np.float64, np.uint8, np.int64])
+def test_measurements(name, dtype):
+    # Without ties: which of equal extremes SciPy gives depends on its unstable sort.
+    x = rng.permutation(30).reshape(5, 6).astype(dtype)
+    labels = rng.integers(0, 4, x.shape)
+    for args in [(), (labels,), (labels, 2), (labels, [3, 1, 7]), (labels.astype(float), np.array([2.0, 1.0]))]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            want = getattr(theirs, name)(x, *args)
+            got = getattr(ours, name)(x, *args)
+        for a, b in zip(got, want, strict=True) if name == "extrema" else [(got, want)]:
+            np.testing.assert_allclose(np.asarray(a, float), np.asarray(b, float), rtol=1e-14, err_msg=f"{args}")
+        if name in ["sum_labels", "minimum", "maximum", "median"]:
+            assert np.asarray(got).dtype == np.asarray(want).dtype
+
+
+def test_labeled_comprehension_and_histogram():
+    x, labels = image((5, 6)), rng.integers(0, 4, (5, 6))
+    for func, positions in [(np.max, False), (lambda v, p: v.sum() + p.sum(), True)]:
+        args = (x, labels, [3, 0, 9], func, float, -1.0, positions)
+        same(ours.labeled_comprehension(*args), theirs.labeled_comprehension(*args))
+    same(ours.histogram(x, 0, 100, 5), theirs.histogram(x, 0, 100, 5))
+    got, want = ours.histogram(x, 0, 100, 5, labels, [1, 2]), theirs.histogram(x, 0, 100, 5, labels, [1, 2])
+    for a, b in zip(got, want, strict=True):
+        same(a, b)
+
+
+@pytest.mark.parametrize("structure", [None, np.ones((3, 3))])
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+def test_watershed(dtype, structure):
+    x = rng.integers(0, 5, (9, 11)).astype(dtype)
+    markers = np.zeros(x.shape, np.int16)
+    markers[1, 1], markers[7, 8], markers[4, 5], markers[0, 10] = 1, 2, 3, -1
+    check("watershed_ift", x, markers, structure=structure)

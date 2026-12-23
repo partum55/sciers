@@ -14,9 +14,16 @@
 //! # Ok::<(), sciers::Error>(())
 //! ```
 
+mod distance;
 mod filters;
+mod measure;
+mod morphology;
 
+pub use distance::{Metric, distance_transform_bf, distance_transform_cdt, distance_transform_edt};
 pub use filters::*;
+pub use measure::*;
+pub(crate) use morphology::Neighbors;
+pub use morphology::{Morphology, binary_dilation, binary_erosion, generate_binary_structure};
 
 use numers::{Array, DType, Error, Result};
 

@@ -1,0 +1,381 @@
+//! Connected regions and measurements of labelled ones, after `ni_measure.c`, `_ni_label.pyx`
+//! and `_measurements.py` of SciPy.
+//!
+//! Positions are places in the array taken in row-major order.
+
+use numers::{Array, DType, Error, Result};
+
+use super::{Neighbors, invalid, load_bool, strides};
+
+/// Numbers the connected regions of the nonzero elements from 1, in the order of their first
+/// elements, and leaves 0 elsewhere. Two elements are connected where the `structure`, of side 3
+/// and symmetric, says so. Gives the numbers, as `int32` if they fit, and how many there are.
+pub fn label(input: &Array, structure: &Array) -> Result<(Array, usize)> {
+    let shape = input.shape();
+    let mut chosen = load_bool(structure)?;
+    if structure.ndim() != shape.len() {
+        return Err(invalid("structure and input must have equal rank"));
+    }
+    if structure.shape().iter().any(|&n| n != 3) {
+        return Err(invalid("structure dimensions must be equal to 3"));
+    }
+    if chosen.iter().zip(chosen.iter().rev()).any(|(a, b)| a != b) {
+        return Err(Error::Runtime(
+            "Structuring element is not symmetric".into(),
+        ));
+    }
+    let centre = chosen.len() / 2;
+    chosen[centre] = false;
+    let near = Neighbors::new(shape, structure.shape(), &chosen, &vec![0; shape.len()])?;
+    // Foreground that has no number yet.
+    let mut open = vec![false; near.len];
+    for (&p, x) in near.at.iter().zip(load_bool(input)?) {
+        open[p] = x;
+    }
+    let mut numbers = vec![0i64; near.len];
+    let mut count = 0;
+    let mut stack = Vec::new();
+    for &start in &near.at {
+        if !open[start] {
+            continue;
+        }
+        count += 1;
+        open[start] = false;
+        stack.push(start);
+        while let Some(p) = stack.pop() {
+            numbers[p] = count;
+            for &o in &near.offsets {
+                let q = near.of(p, o);
+                if open[q] {
+                    open[q] = false;
+                    stack.push(q);
+                }
+            }
+        }
+    }
+    let numbers: Vec<i64> = near.at.iter().map(|&p| numbers[p]).collect();
+    let out = Array::from_vec(numbers, shape)?;
+    let out = match i32::try_from(count) {
+        Ok(_) => out.astype(DType::I32)?,
+        Err(_) => out,
+    };
+    Ok((out, count as usize))
+}
+
+/// The elements of an array of integers or booleans as `i64`; those of `uint64` keep their bits.
+fn integers(a: &Array) -> Result<Vec<i64>> {
+    Ok(a.astype(DType::I64)?.to_vec::<i64>().expect("cast to i64"))
+}
+
+fn floats(a: &Array) -> Result<Vec<f64>> {
+    Ok(a.astype(DType::F64)?.to_vec::<f64>().expect("cast to f64"))
+}
+
+/// The bounding boxes of the labels `1 ..= max_label`, as the range of each axis; `None` for a
+/// label that no element has.
+#[allow(clippy::type_complexity)]
+pub fn find_objects(input: &Array, max_label: usize) -> Result<Vec<Option<Vec<(usize, usize)>>>> {
+    let shape = input.shape();
+    // Which label, from 0, each element has; negative or too large for none.
+    let labels: Vec<i64> = if input.dtype().is_float() {
+        floats(input)?
+            .into_iter()
+            .map(|x| (x - 1.0) as i64)
+            .collect()
+    } else {
+        integers(input)?
+            .into_iter()
+            .map(|x| x.wrapping_sub(1))
+            .collect()
+    };
+    let apart = strides(shape);
+    let mut boxes: Vec<Option<Vec<(usize, usize)>>> = vec![None; max_label];
+    for (i, &label) in labels.iter().enumerate() {
+        let Some(found) = usize::try_from(label).ok().and_then(|l| boxes.get_mut(l)) else {
+            continue;
+        };
+        let at = apart.iter().zip(shape).map(|(&a, &n)| i / a % n);
+        match found {
+            Some(ranges) => {
+                for ((low, high), c) in ranges.iter_mut().zip(at) {
+                    *low = (*low).min(c);
+                    *high = (*high).max(c + 1);
+                }
+            }
+            None => *found = Some(at.map(|c| (c, c + 1)).collect()),
+        }
+    }
+    Ok(boxes)
+}
+
+/// Numbers whose order is that of the elements, with NaNs last.
+fn keys(a: &Array) -> Result<Vec<i128>> {
+    Ok(if a.dtype().is_complex() {
+        return Err(Error::Type("Complex type not supported".into()));
+    } else if a.dtype().is_float() {
+        let key = |x: f64| {
+            if x.is_nan() {
+                return i128::MAX;
+            }
+            // Adding 0 turns -0 into 0.
+            let bits = (x + 0.0).to_bits() as i64;
+            i128::from(bits ^ ((bits >> 63) as u64 >> 1) as i64)
+        };
+        floats(a)?.into_iter().map(key).collect()
+    } else if a.dtype() == DType::U64 {
+        let values = integers(a)?.into_iter();
+        values.map(|x| i128::from(x as u64)).collect()
+    } else {
+        integers(a)?.into_iter().map(i128::from).collect()
+    })
+}
+
+/// The distinct values of the integers of `input`, without `ignore`, each with the coordinates of
+/// its elements: an array of `int64` per axis.
+pub fn value_indices(input: &Array, ignore: Option<i128>) -> Result<(Array, Vec<Vec<Array>>)> {
+    let dtype = input.dtype();
+    if !dtype.is_integer() {
+        return Err(invalid("Parameter 'arr' must be an integer array"));
+    }
+    let values = keys(input)?;
+    let mut order: Vec<usize> = (0..values.len())
+        .filter(|&i| Some(values[i]) != ignore)
+        .collect();
+    order.sort_by_key(|&i| values[i]);
+    let shape = input.shape();
+    let apart = strides(shape);
+    let mut found = Vec::new();
+    let mut indices = Vec::new();
+    for same in order.chunk_by(|&a, &b| values[a] == values[b]) {
+        found.push(values[same[0]] as i64);
+        let axes = apart.iter().zip(shape).map(|(&a, &n)| {
+            let c = same.iter().map(|&i| (i / a % n) as i64).collect();
+            Array::from_vec(c, &[same.len()])
+        });
+        indices.push(axes.collect::<Result<_>>()?);
+    }
+    let n = found.len();
+    let found = Array::from_vec(found, &[n])?.astype(dtype)?;
+    Ok((found, indices))
+}
+
+/// For each value of `index`, the positions of the elements that `labels` marks with it, in
+/// order.
+pub fn label_positions(labels: &Array, index: &Array) -> Result<Vec<Vec<usize>>> {
+    let float = labels.dtype().is_float() || index.dtype().is_float();
+    let read = |a: &Array| -> Result<Vec<i128>> {
+        if float {
+            keys(&a.astype(DType::F64)?)
+        } else {
+            keys(a)
+        }
+    };
+    let (labels, index) = (read(labels)?, read(index)?);
+    let mut distinct = index.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let mut positions = vec![Vec::new(); distinct.len()];
+    for (i, label) in labels.iter().enumerate() {
+        if let Ok(k) = distinct.binary_search(label) {
+            positions[k].push(i);
+        }
+    }
+    Ok(index
+        .iter()
+        .map(|x| positions[distinct.binary_search(x).expect("its own value")].clone())
+        .collect())
+}
+
+/// The number, the sum and the sum of squared distances from the mean of the elements of each
+/// group of positions.
+pub fn grouped_sums(
+    input: &Array,
+    groups: &[Vec<usize>],
+) -> Result<(Vec<usize>, Vec<f64>, Vec<f64>)> {
+    if input.dtype().is_complex() {
+        return Err(Error::Type("Complex type not supported".into()));
+    }
+    let x = floats(input)?;
+    let count: Vec<usize> = groups.iter().map(Vec::len).collect();
+    let sum: Vec<f64> = groups
+        .iter()
+        .map(|g| g.iter().fold(0.0, |s, &i| s + x[i]))
+        .collect();
+    let squares = groups.iter().zip(&sum).map(|(g, &s)| {
+        let mean = s / g.len() as f64;
+        g.iter()
+            .fold(0.0, |t, &i| t + (x[i] - mean) * (x[i] - mean))
+    });
+    let squares = squares.collect();
+    Ok((count, sum, squares))
+}
+
+/// Where the extremes of a group of elements are, and the two in the middle of their order,
+/// which are the same element for an odd number.
+#[derive(Clone, Copy, Debug)]
+pub struct Order {
+    /// The first of the smallest.
+    pub min: usize,
+    /// The last of the largest.
+    pub max: usize,
+    /// The elements in the middle.
+    pub median: (usize, usize),
+}
+
+/// [`Order`] of each group of positions; `None` for an empty one.
+pub fn grouped_order(input: &Array, groups: &[Vec<usize>]) -> Result<Vec<Option<Order>>> {
+    let key = keys(input)?;
+    Ok(groups
+        .iter()
+        .map(|group| {
+            let mut sorted = group.clone();
+            sorted.sort_by_key(|&i| key[i]);
+            let n = sorted.len();
+            (n > 0).then(|| Order {
+                min: sorted[0],
+                max: sorted[n - 1],
+                median: (sorted[(n - 1) / 2], sorted[n / 2]),
+            })
+        })
+        .collect())
+}
+
+/// The position of the smallest element of the smallest label.
+pub fn first_of_labels(input: &Array, labels: &Array) -> Result<Option<usize>> {
+    let (x, labels) = (keys(input)?, keys(labels)?);
+    Ok((0..x.len()).min_by_key(|&i| (labels[i], x[i])))
+}
+
+/// Grows the regions of the nonzero `markers` over the `input`, of `uint8` or `uint16`, along
+/// the paths whose largest step is smallest: the image foresting transform. Gives the labels in
+/// `output`, a type of signed integers.
+///
+/// As SciPy, it takes the element after the end of a row to be a neighbour of its last one.
+pub fn watershed_ift(
+    input: &Array,
+    markers: &Array,
+    structure: &Array,
+    output: DType,
+) -> Result<Array> {
+    const NONE: usize = usize::MAX;
+    let shape = input.shape();
+    if !matches!(input.dtype(), DType::U8 | DType::U16) {
+        return Err(Error::Type(
+            "only 8 and 16 unsigned inputs are supported".into(),
+        ));
+    }
+    if markers.shape() != shape {
+        return Err(invalid("input and markers must have equal shape"));
+    }
+    if structure.ndim() != shape.len() || structure.shape().iter().any(|&n| n != 3) {
+        return Err(invalid("structure dimensions must be equal to 3"));
+    }
+    let values = integers(input)?;
+    let size = values.len();
+    let highest = values.iter().copied().max().unwrap_or(0) as usize;
+    // The labels are held as the output type holds them.
+    let mut labels = integers(&markers.astype(output)?)?;
+    let marked = integers(markers)?;
+
+    let chosen = load_bool(structure)?;
+    let apart = strides(shape);
+    let mut index = vec![0; shape.len()];
+    let mut steps = Vec::new();
+    for (k, &on) in chosen.iter().enumerate() {
+        if on && k != chosen.len() / 2 {
+            let offset: isize = index
+                .iter()
+                .zip(&apart)
+                .map(|(&i, &a): (&usize, &usize)| (i as isize - 1) * a as isize)
+                .sum();
+            steps.push(offset);
+        }
+        super::step(&mut index, structure.shape());
+    }
+
+    // A queue for each cost, linked through the elements.
+    let mut cost = vec![0; size];
+    let mut done = vec![false; size];
+    let (mut next, mut prev) = (vec![NONE; size], vec![NONE; size]);
+    let (mut first, mut last) = (vec![NONE; highest + 1], vec![NONE; highest + 1]);
+    for i in 0..size {
+        if marked[i] == 0 {
+            cost[i] = highest + 1;
+        } else if first[0] == NONE {
+            first[0] = i;
+            last[0] = i;
+        } else if marked[i] as i32 > 0 {
+            // Objects go in front, so that they are grown before the background.
+            next[i] = first[0];
+            prev[first[0]] = i;
+            first[0] = i;
+        } else {
+            prev[i] = last[0];
+            next[last[0]] = i;
+            last[0] = i;
+        }
+    }
+    for level in 0..=highest {
+        while first[level] != NONE {
+            let v = first[level];
+            first[level] = next[v];
+            if first[level] != NONE {
+                prev[first[level]] = NONE;
+            }
+            next[v] = NONE;
+            prev[v] = NONE;
+            done[v] = true;
+            for &step in &steps {
+                let Some(p) = v.checked_add_signed(step).filter(|&p| p < size) else {
+                    continue;
+                };
+                if done[p] {
+                    continue;
+                }
+                let worst = cost[v].max(values[p].abs_diff(values[v]) as usize);
+                let old = cost[p];
+                if worst >= old {
+                    continue;
+                }
+                cost[p] = worst;
+                labels[p] = labels[v];
+                if next[p] != NONE || prev[p] != NONE {
+                    if first[old] == p {
+                        first[old] = next[p];
+                    }
+                    if last[old] == p {
+                        last[old] = prev[p];
+                    }
+                    if prev[p] != NONE {
+                        next[prev[p]] = next[p];
+                    }
+                    if next[p] != NONE {
+                        prev[next[p]] = prev[p];
+                    }
+                }
+                if (labels[v] as i32) < 0 {
+                    prev[p] = last[worst];
+                    next[p] = NONE;
+                    if last[worst] != NONE {
+                        next[last[worst]] = p;
+                    }
+                    last[worst] = p;
+                    if first[worst] == NONE {
+                        first[worst] = p;
+                    }
+                } else {
+                    next[p] = first[worst];
+                    prev[p] = NONE;
+                    if first[worst] != NONE {
+                        prev[first[worst]] = p;
+                    }
+                    first[worst] = p;
+                    if last[worst] == NONE {
+                        last[worst] = p;
+                    }
+                }
+            }
+        }
+    }
+    Array::from_vec(labels, shape)?.astype(output)
+}
