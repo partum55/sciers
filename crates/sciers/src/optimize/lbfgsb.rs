@@ -1,6 +1,8 @@
 //! L-BFGS-B: minimization of many variables in a box, after Byrd, Lu, Nocedal and Zhu (1995) and
 //! the changes of Morales and Nocedal (2011).
 
+use std::borrow::Cow;
+
 use faer::Mat;
 use numers::{Array, Result};
 
@@ -49,9 +51,47 @@ struct Memory {
     most: usize,
     s: Vec<Vec<f64>>,
     y: Vec<Vec<f64>>,
+    /// `S'S`, `S'Y` and `Y'Y`, in rows.
+    ss: Vec<Vec<f64>>,
+    sy: Vec<Vec<f64>>,
+    yy: Vec<Vec<f64>>,
     theta: f64,
     /// Factors of the inverse of `M`.
     inverse: Option<Lu<f64>>,
+}
+
+/// The sum of products in eight sums, which a processor adds at once.
+fn fast_dot(x: &[f64], y: &[f64]) -> f64 {
+    let (a, b) = (x.chunks_exact(8), y.chunks_exact(8));
+    let rest = dot(a.remainder(), b.remainder());
+    let mut sums = [0.0; 8];
+    for (a, b) in a.zip(b) {
+        for i in 0..8 {
+            sums[i] += a[i] * b[i];
+        }
+    }
+    sums.iter().sum::<f64>() + rest
+}
+
+/// `x += a * y`
+fn add_to(x: &mut [f64], a: f64, y: &[f64]) {
+    for (x, y) in x.iter_mut().zip(y) {
+        *x += a * y;
+    }
+}
+
+/// A matrix of products with a row and a column more, without the first ones if it is full.
+fn grow(m: &mut Vec<Vec<f64>>, full: bool, column: Vec<f64>, row: Vec<f64>) {
+    if full {
+        m.remove(0);
+        m.iter_mut().for_each(|r| {
+            r.remove(0);
+        });
+    }
+    for (r, x) in m.iter_mut().zip(column) {
+        r.push(x);
+    }
+    m.push(row);
 }
 
 impl Memory {
@@ -60,6 +100,9 @@ impl Memory {
             most,
             s: Vec::new(),
             y: Vec::new(),
+            ss: Vec::new(),
+            sy: Vec::new(),
+            yy: Vec::new(),
             theta: 1.0,
             inverse: None,
         }
@@ -76,46 +119,49 @@ impl Memory {
     /// Remembers a step and the change of the gradient over it. False if the numbers no longer
     /// allow for an approximation.
     fn add(&mut self, s: Vec<f64>, y: Vec<f64>) -> bool {
-        self.theta = dot(&y, &y) / dot(&s, &y);
-        if self.len() == self.most {
+        let full = self.len() == self.most;
+        if full {
             self.s.remove(0);
             self.y.remove(0);
         }
         self.s.push(s);
         self.y.push(y);
         let k = self.len();
+        let (s, y) = (&self.s[k - 1], &self.y[k - 1]);
+        // Only the products with the new step are new.
+        let with =
+            |v: &[Vec<f64>], x: &[f64]| -> Vec<f64> { v.iter().map(|v| fast_dot(v, x)).collect() };
+        let (ss, yy, sy) = (with(&self.s, s), with(&self.y, y), with(&self.y, s));
+        let ys = with(&self.s[..k - 1], y);
+        self.theta = yy[k - 1] / sy[k - 1];
+        grow(&mut self.ss, full, ss.clone(), ss);
+        grow(&mut self.yy, full, yy.clone(), yy);
+        grow(&mut self.sy, full, ys, sy);
         // [[-D, L'], [L, theta S'S]] with S'Y = L + D + R
-        // ponytail: O(n k^2) a step; keeping S'Y and S'S would make it O(n k).
-        let sy = Mat::from_fn(k, k, |i, j| {
-            if i >= j {
-                dot(&self.s[i], &self.y[j])
-            } else {
-                0.0
-            }
-        });
+        let sy = |i: usize, j: usize| self.sy[i][j];
         let m = Mat::from_fn(2 * k, 2 * k, |i, j| match (i < k, j < k) {
             (true, true) => {
                 if i == j {
-                    -sy[(i, i)]
+                    -sy(i, i)
                 } else {
                     0.0
                 }
             }
             (false, true) => {
                 if i - k > j {
-                    sy[(i - k, j)]
+                    sy(i - k, j)
                 } else {
                     0.0
                 }
             }
             (true, false) => {
                 if j - k > i {
-                    sy[(j - k, i)]
+                    sy(j - k, i)
                 } else {
                     0.0
                 }
             }
-            (false, false) => self.theta * dot(&self.s[i - k], &self.s[j - k]),
+            (false, false) => self.theta * self.ss[i - k][j - k],
         });
         let lu = Lu::new(m.as_ref(), faer::Par::Seq);
         let good = lu.zero_pivot().is_none() && (0..2 * k).all(|i| lu.lu[(i, i)].is_finite());
@@ -131,9 +177,40 @@ impl Memory {
 
     /// `W' v`
     fn project(&self, v: &[f64]) -> Vec<f64> {
-        let y = self.y.iter().map(|y| dot(y, v));
-        y.chain(self.s.iter().map(|s| self.theta * dot(s, v)))
+        let y = self.y.iter().map(|y| fast_dot(y, v));
+        y.chain(self.s.iter().map(|s| self.theta * fast_dot(s, v)))
             .collect()
+    }
+
+    /// The rows `at` of the columns of `W`, but those of `S` without `theta`.
+    fn columns(&self, at: &[usize]) -> Vec<Cow<'_, [f64]>> {
+        let all = self.y.iter().chain(&self.s);
+        all.map(|c| match at.len() == c.len() {
+            true => Cow::Borrowed(&c[..]),
+            false => Cow::Owned(at.iter().map(|&i| c[i]).collect()),
+        })
+        .collect()
+    }
+
+    /// `W'ZZ'W`, from these columns of `Z'W`.
+    fn products(&self, columns: &[Cow<'_, [f64]>]) -> Mat<f64> {
+        let k = self.len();
+        let whole = columns.first().is_some_and(|c| c.len() == self.s[0].len());
+        let scale = |i: usize| if i < k { 1.0 } else { self.theta };
+        let mut out = Mat::zeros(2 * k, 2 * k);
+        for j in 0..2 * k {
+            for i in 0..=j {
+                let product = match (whole, i < k, j < k) {
+                    (false, ..) => fast_dot(&columns[i], &columns[j]),
+                    (true, true, true) => self.yy[i][j],
+                    (true, true, false) => self.sy[j - k][i],
+                    (true, false, _) => self.ss[i - k][j - k],
+                };
+                out[(i, j)] = scale(i) * scale(j) * product;
+                out[(j, i)] = out[(i, j)];
+            }
+        }
+        out
     }
 
     /// `M v`
@@ -228,35 +305,33 @@ fn subspace_minimum(
         return xc;
     }
     let k = 2 * m.len();
-    let mc = m.middle(&c);
-    let rows: Vec<Vec<f64>> = at.iter().map(|&i| m.row(i)).collect();
-    let r: Vec<f64> = at
+    let scale = |j: usize| if j < k / 2 { 1.0 } else { m.theta };
+    let columns = m.columns(&at);
+    let mut r: Vec<f64> = at
         .iter()
-        .zip(&rows)
-        .map(|(&i, w)| g[i] + m.theta * (xc[i] - x[i]) - dot(w, &mc))
+        .map(|&i| g[i] + m.theta * (xc[i] - x[i]))
         .collect();
-    // (I - M W'ZZ'W / theta)^-1 M W'Z r
-    let mut wr = vec![0.0; k];
-    let mut ww = Mat::<f64>::zeros(k, k);
-    for (w, &r) in rows.iter().zip(&r) {
-        for (j, &wj) in w.iter().enumerate() {
-            wr[j] += wj * r;
-            for (o, &wi) in ww.col_as_slice_mut(j).iter_mut().zip(w) {
-                *o += wi * wj / m.theta;
-            }
+    if c.iter().any(|&c| c != 0.0) {
+        for (j, mc) in m.middle(&c).into_iter().enumerate() {
+            add_to(&mut r, -mc * scale(j), &columns[j]);
         }
     }
+    // (I - M W'ZZ'W / theta)^-1 M W'Z r
+    let wr: Vec<f64> = (0..k)
+        .map(|j| scale(j) * fast_dot(&columns[j], &r))
+        .collect();
+    let ww = m.products(&columns);
     let mv = m.middle(&wr);
-    let columns: Vec<Vec<f64>> = (0..k).map(|j| m.middle(ww.col_as_slice(j))).collect();
-    let system = Mat::from_fn(k, k, |i, j| f64::from(u8::from(i == j)) - columns[j][i]);
+    let mw: Vec<Vec<f64>> = (0..k).map(|j| m.middle(ww.col_as_slice(j))).collect();
+    let system = Mat::from_fn(k, k, |i, j| {
+        f64::from(u8::from(i == j)) - mw[j][i] / m.theta
+    });
     let mut v = Mat::from_fn(k, 1, |i, _| mv[i]);
     Lu::new(system.as_ref(), faer::Par::Seq).solve(Trans::No, v.as_mut(), faer::Par::Seq);
-    let v = v.col_as_slice(0);
-    let d: Vec<f64> = rows
-        .iter()
-        .zip(&r)
-        .map(|(w, r)| -r / m.theta - dot(w, v) / (m.theta * m.theta))
-        .collect();
+    let mut d: Vec<f64> = r.iter().map(|r| -r / m.theta).collect();
+    for (j, column) in columns.iter().enumerate() {
+        add_to(&mut d, -v[(j, 0)] * scale(j) / (m.theta * m.theta), column);
+    }
     if d.iter().any(|d| !d.is_finite()) {
         return xc;
     }
@@ -428,9 +503,11 @@ pub fn lbfgsb(
         hess_inv: None,
         corrections: Some((rows(&m.s)?, rows(&m.y)?)),
         simplex: None,
+        directions: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,
+        nhev: 0,
         status: status.expect("the loop ends with one"),
     })
 }

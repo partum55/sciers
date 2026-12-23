@@ -173,7 +173,7 @@ fn weigh(f: &mut [f64], j: &mut Mat<f64>, rho: &[Vec<f64>; 3]) {
 }
 
 /// Which bounds `x` is at, to a relative `rtol`.
-fn active(x: &[f64], b: &Bounds, rtol: f64) -> Vec<i64> {
+pub(super) fn active(x: &[f64], b: &Bounds, rtol: f64) -> Vec<i64> {
     let at = |i: usize| {
         let (x, l, u) = (x[i], b.lower[i], b.upper[i]);
         if rtol == 0.0 {
@@ -198,7 +198,7 @@ fn active(x: &[f64], b: &Bounds, rtol: f64) -> Vec<i64> {
 }
 
 /// `x` moved off the bounds it is at, by a relative `rstep` or to the next number.
-fn strictly_inside(x: &[f64], b: &Bounds, rstep: f64) -> Vec<f64> {
+pub(super) fn strictly_inside(x: &[f64], b: &Bounds, rstep: f64) -> Vec<f64> {
     let mut out = x.to_vec();
     for (i, side) in active(x, b, rstep).into_iter().enumerate() {
         let (l, u) = (b.lower[i], b.upper[i]);
@@ -217,7 +217,7 @@ fn strictly_inside(x: &[f64], b: &Bounds, rstep: f64) -> Vec<f64> {
 }
 
 /// How far along `s` the first bound is, and on which side of the variables that meet it.
-fn to_bound(x: &[f64], s: &[f64], b: &Bounds) -> (f64, Vec<bool>) {
+pub(super) fn to_bound(x: &[f64], s: &[f64], b: &Bounds) -> (f64, Vec<bool>) {
     let steps: Vec<f64> = (0..x.len())
         .map(|i| match s[i] == 0.0 {
             true => f64::INFINITY,
@@ -234,11 +234,11 @@ fn to_bound(x: &[f64], s: &[f64], b: &Bounds) -> (f64, Vec<bool>) {
 }
 
 /// The quadratic model of the cost in scaled variables.
-struct Model<'m> {
-    j: &'m Mat<f64>,
-    g: &'m [f64],
+pub(super) struct Model<'m> {
+    pub j: &'m Mat<f64>,
+    pub g: &'m [f64],
     /// The part of the Hessian that comes from the bounds.
-    diag: Option<&'m [f64]>,
+    pub diag: Option<&'m [f64]>,
 }
 
 impl Model<'_> {
@@ -247,13 +247,13 @@ impl Model<'_> {
             .map_or(0.0, |d| (0..x.len()).map(|i| x[i] * d[i] * y[i]).sum())
     }
 
-    fn value(&self, s: &[f64]) -> f64 {
+    pub fn value(&self, s: &[f64]) -> f64 {
         let js = apply(self.j, s);
         0.5 * (dot(&js, &js) + self.weighted(s, s)) + dot(s, self.g)
     }
 
     /// `(a, b)` of `a t^2 + b t`, the model along `s`; with `c` too from `s0` on.
-    fn along(&self, s: &[f64], s0: Option<&[f64]>) -> (f64, f64, f64) {
+    pub fn along(&self, s: &[f64], s0: Option<&[f64]>) -> (f64, f64, f64) {
         let v = apply(self.j, s);
         let a = 0.5 * (dot(&v, &v) + self.weighted(s, s));
         let b = dot(self.g, s);
@@ -269,7 +269,7 @@ impl Model<'_> {
 }
 
 /// The least value of `a t^2 + b t + c` between two points, and where it is.
-fn least((a, b, c): (f64, f64, f64), from: f64, to: f64) -> (f64, f64) {
+pub(super) fn least((a, b, c): (f64, f64, f64), from: f64, to: f64) -> (f64, f64) {
     let y = |t: f64| t * (a * t + b) + c;
     let mut best = (from, y(from));
     let middle = -0.5 * b / a;

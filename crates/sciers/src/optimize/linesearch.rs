@@ -230,10 +230,12 @@ pub(super) struct Line<'l> {
     /// The gradient at `x`.
     pub g: &'l [f64],
     pub f: f64,
-    /// The function at the point before `x`, or a guess.
+    /// The function at the point before `x`, or a guess; if it is NaN, the first step is 1.
     pub before: f64,
     pub c1: f64,
     pub c2: f64,
+    /// The least and the greatest step for Moré and Thuente.
+    pub steps: [f64; 2],
 }
 
 /// A step along a line.
@@ -276,13 +278,7 @@ fn first(line: &Line<'_>, slope: f64) -> f64 {
 fn more_thuente(o: &mut Objective<'_, '_>, line: &Line<'_>) -> Result<Option<Step>> {
     let slope = dot(line.g, line.p);
     let mut stp = first(line, slope);
-    let (mut s, mut task) = Search::new(
-        [line.c1, line.c2, 1e-14],
-        [1e-100, 1e100],
-        stp,
-        line.f,
-        slope,
-    );
+    let (mut s, mut task) = Search::new([line.c1, line.c2, 1e-14], line.steps, stp, line.f, slope);
     let (mut f, mut g) = (line.f, line.g.to_vec());
     // The start counts as one of 100 iterations.
     for _ in 1..100 {

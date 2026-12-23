@@ -22,8 +22,8 @@ import scipy
 MODULES = [
     "linalg/test_basic", "linalg/test_batch", "linalg/test_decomp", "linalg/test_decomp_cholesky",
     "linalg/test_decomp_lu", "linalg/test_matfuncs", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
-    "optimize/test_minpack", "optimize/test_optimize", "optimize/test_regression", "optimize/test__root",
-    "optimize/test_zeros",
+    "optimize/test_lsq_linear", "optimize/test_minpack", "optimize/test_nnls", "optimize/test_optimize",
+    "optimize/test_regression", "optimize/test__root", "optimize/test_slsqp", "optimize/test_zeros",
 ]
 HERE = pathlib.Path(__file__).parent
 KNOWN = HERE / "scipy_suite_known.txt"

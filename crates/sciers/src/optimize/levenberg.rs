@@ -94,6 +94,13 @@ impl Reflectors {
         }
     }
 
+    /// `q @ x`
+    pub fn turn_back(&self, x: &mut [f64]) {
+        for j in (0..self.a.nrows().min(self.a.ncols())).rev() {
+            self.reflect(j, x);
+        }
+    }
+
     fn reflect(&self, j: usize, x: &mut [f64]) {
         let v = &self.a.col_as_slice(j)[j..];
         if v[0] != 0.0 {

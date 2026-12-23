@@ -188,16 +188,16 @@ def test_quasi_newton(method, x0):
                {"jac": rosen_der, "options": {"maxiter": 5}}, {"jac": rosen_der, "options": {"norm": 2, "gtol": 1e-3}},
                {"jac": rosen_der, "tol": 1e-8}):
         r, r2 = so.minimize(rosen, x0, method=method, **kw), sp.minimize(rosen, x0, method=method, **kw)
-        if method == "CG" and not callable(kw.get("jac")):
-            # Rounding in the differences leads down other ways in the valley.
-            np.testing.assert_allclose(np.asarray(r.x), r2.x, atol=1e-3)
+        if not callable(kw.get("jac")):
+            # Rounding in the differences decides on the way of CG down the valley, and for both methods on whether
+            # the end counts as success: with SciPy, a quarter of all starts end with a loss of precision.
+            np.testing.assert_allclose(np.asarray(r.x), r2.x, atol=1e-3 if method == "CG" else 1e-4)
             continue
         agree(r, r2)
         assert r.message == r2.message
-        if callable(kw.get("jac")):
-            assert (r.nit, r.nfev, r.njev) == (r2.nit, r2.nfev, r2.njev)
-            if method == "BFGS":
-                np.testing.assert_allclose(np.asarray(r.hess_inv), r2.hess_inv, rtol=1e-3, atol=1e-6)
+        assert (r.nit, r.nfev, r.njev) == (r2.nit, r2.nfev, r2.njev)
+        if method == "BFGS":
+            np.testing.assert_allclose(np.asarray(r.hess_inv), r2.hess_inv, rtol=1e-3, atol=1e-6)
 
 
 def test_bfgs_options():
@@ -270,7 +270,7 @@ def test_minimize_interface():
         assert intermediate_result.fun == pytest.approx(rosen(intermediate_result.x))
         raise StopIteration
 
-    for method in ("BFGS", "CG", "L-BFGS-B", "Nelder-Mead"):
+    for method in ("BFGS", "CG", "L-BFGS-B", "Nelder-Mead", "Powell", "SLSQP"):
         r = so.minimize(rosen, [0.0, 0.0], method=method, callback=stop)
         assert (r.status, r.success) == (99, False)
         with pytest.raises(ZeroDivisionError):
@@ -287,9 +287,7 @@ def test_minimize_interface():
     b = so.Bounds([0, 0], [0.5, 2])
     assert so.minimize(rosen, [0.1, 0.1], bounds=b).x.tolist() == pytest.approx([0.5, 0.25], abs=1e-4)
     with pytest.raises(NotImplementedError):
-        so.minimize(rosen, [0.0, 0.0], method="SLSQP")
-    with pytest.raises(NotImplementedError):
-        so.minimize(rosen, [0.0, 0.0], constraints={"type": "eq", "fun": lambda x: x[0]})
+        so.minimize(rosen, [0.0, 0.0], method="TNC")
     for call in (lambda f: f.minimize(rosen, [[1.0, 2.0]]), lambda f: f.minimize(rosen, [1.0, 2.0], method="x"),
                  lambda f: f.minimize(rosen, [1.0, 2.0], bounds=[(0, 1)] * 3),
                  lambda f: f.minimize(rosen, [1.0, 2.0], bounds=[(1, 0), (0, 1)])):

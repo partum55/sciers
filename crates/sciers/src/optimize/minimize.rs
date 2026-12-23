@@ -24,6 +24,10 @@ pub enum Status {
     Stopped,
     /// [`lbfgsb`](super::lbfgsb): the function decreased by less than `ftol`.
     SmallDecrease,
+    /// [`powell`](super::powell): the lowest point is not within the bounds.
+    OutOfBounds,
+    /// [`newton_cg`](super::newton_cg): the equations for a step could not be solved.
+    NotConvex,
 }
 
 /// The lowest point that a minimization found.
@@ -42,12 +46,16 @@ pub struct Minimum {
     pub corrections: Option<(Array, Array)>,
     /// The corners of the last simplex of [`nelder_mead`], and the function there.
     pub simplex: Option<(Array, Array)>,
+    /// The last directions of [`powell`](super::powell), in rows.
+    pub directions: Option<Array>,
     /// Iterations done.
     pub nit: usize,
     /// Calls of the function, those for finite differences included.
     pub nfev: usize,
     /// How often the gradient was computed.
     pub njev: usize,
+    /// How often [`newton_cg`](super::newton_cg) computed the Hessian, or a product with it.
+    pub nhev: usize,
     /// How it ended.
     pub status: Status,
 }
@@ -85,15 +93,16 @@ impl Default for NelderMead {
     }
 }
 
-/// The function of a simplex search, which gives `None` once it was called often enough.
-struct Limited<'a> {
-    f: ScalarFn<'a>,
-    calls: usize,
-    most: usize,
+/// The function of a search without derivatives, which gives `None` once it was called often
+/// enough.
+pub(super) struct Limited<'a> {
+    pub f: ScalarFn<'a>,
+    pub calls: usize,
+    pub most: usize,
 }
 
 impl Limited<'_> {
-    fn at(&mut self, x: &[f64]) -> Result<Option<f64>> {
+    pub fn at(&mut self, x: &[f64]) -> Result<Option<f64>> {
         if self.calls >= self.most {
             return Ok(None);
         }
@@ -231,9 +240,11 @@ pub fn nelder_mead(
         hess_inv: None,
         corrections: None,
         simplex: Some((Array::from_vec(points, &[n + 1, n])?, array(&values))),
+        directions: None,
         nit: iterations,
         nfev: f.calls,
         njev: 0,
+        nhev: 0,
         status,
     })
 }
@@ -393,6 +404,7 @@ pub fn bfgs(
             before,
             c1,
             c2,
+            steps: [1e-100, 1e100],
         };
         let Some(s) = search(&mut o, &line, &mut |_, _, _| true)? else {
             status = Some(Status::PrecisionLoss);
@@ -425,12 +437,24 @@ pub fn bfgs(
         }
         let ys = dot(&yk, &sk);
         let rho = if ys == 0.0 { 1000.0 } else { 1.0 / ys };
-        // (I - rho s y') H (I - rho y s') + rho s s'
-        let hy: Vec<f64> = h.chunks_exact(n).map(|row| dot(row, &yk)).collect();
-        let k = rho * rho * dot(&yk, &hy) + rho;
-        for (i, row) in h.chunks_exact_mut(n).enumerate() {
-            for (j, h) in row.iter_mut().enumerate() {
-                *h += k * sk[i] * sk[j] - rho * (sk[i] * hy[j] + hy[i] * sk[j]);
+        // (I - rho s y') H (I - rho y s') + rho s s', one factor at a time: multiplied out, the terms
+        // cancel, and nothing right is left if the new matrix is much smaller than the old one.
+        let mut yh = vec![0.0; n];
+        for (row, y) in h.chunks_exact_mut(n).zip(&yk) {
+            let hy = dot(row, &yk);
+            for ((h, s), yh) in row.iter_mut().zip(&sk).zip(&mut yh) {
+                *h -= hy * s * rho;
+                *yh += y * *h;
+            }
+        }
+        for (row, s) in h.chunks_exact_mut(n).zip(&sk) {
+            for ((h, t), yh) in row.iter_mut().zip(&sk).zip(&yh) {
+                *h += rho * s * t - s * yh * rho;
+            }
+        }
+        for i in 0..n {
+            for j in 0..i {
+                h[i * n + j] = h[j * n + i]; // rounding is not symmetric
             }
         }
     }
@@ -442,9 +466,11 @@ pub fn bfgs(
         hess_inv: Some(Array::from_vec(h, &[n, n])?),
         corrections: None,
         simplex: None,
+        directions: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,
+        nhev: 0,
         status,
     })
 }
@@ -497,6 +523,7 @@ pub fn cg(
             before,
             c1,
             c2,
+            steps: [1e-100, 1e100],
         };
         let Some(s) = search(&mut o, &line, &mut accept)? else {
             status = Some(Status::PrecisionLoss);
@@ -527,9 +554,11 @@ pub fn cg(
         hess_inv: None,
         corrections: None,
         simplex: None,
+        directions: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,
+        nhev: 0,
         status,
     })
 }

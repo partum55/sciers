@@ -9,9 +9,10 @@ type _Function = Callable[..., Any]
 type _Differences = Literal["2-point", "3-point"]
 type _Loss = Literal["linear", "soft_l1", "huber", "cauchy", "arctan"]
 
-__all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "OptimizeResult", "OptimizeWarning", "RootResults", "approx_fprime", "bisect",
-           "bracket", "brenth", "brentq", "check_grad", "curve_fit", "fsolve", "least_squares", "leastsq", "minimize",
-           "minimize_scalar", "newton", "ridder", "root", "root_scalar", "rosen", "rosen_der"]
+__all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
+           "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
+           "curve_fit", "fsolve", "least_squares", "leastsq", "lsq_linear", "minimize", "minimize_scalar", "newton",
+           "nnls", "ridder", "root", "root_scalar", "rosen", "rosen_der"]
 
 class OptimizeWarning(UserWarning): ...
 
@@ -37,6 +38,28 @@ class Bounds:
     keep_feasible: bool
     def __init__(self, lb: _ArrayLike = ..., ub: _ArrayLike = ..., keep_feasible: bool = False) -> None: ...
 
+class LinearConstraint:
+    A: Array
+    lb: Array
+    ub: Array
+    keep_feasible: Array
+    def __init__(self, A: _ArrayLike, lb: _ArrayLike = ..., ub: _ArrayLike = ...,
+                 keep_feasible: _ArrayLike = False) -> None: ...
+    def residual(self, x: _ArrayLike) -> tuple[Array, Array]: ...
+
+class NonlinearConstraint:
+    fun: _Function
+    lb: _ArrayLike
+    ub: _ArrayLike
+    jac: _Function | _Differences
+    hess: Any
+    keep_feasible: _ArrayLike
+    finite_diff_rel_step: _ArrayLike | None
+    finite_diff_jac_sparsity: Any
+    def __init__(self, fun: _Function, lb: _ArrayLike, ub: _ArrayLike, jac: _Function | _Differences = "2-point",
+                 hess: Any = None, keep_feasible: _ArrayLike = False, finite_diff_rel_step: _ArrayLike | None = None,
+                 finite_diff_jac_sparsity: Any = None) -> None: ...
+
 class LbfgsInvHessProduct:
     sk: Array
     yk: Array
@@ -53,6 +76,7 @@ class LbfgsInvHessProduct:
     def todense(self) -> Array: ...
 
 type _Bounds = Bounds | Sequence[tuple[float | None, float | None]]
+type _Constraint = LinearConstraint | NonlinearConstraint | Mapping[str, Any]
 
 def brentq(f: _Function, a: float, b: float, args: _Args = (), xtol: float = 2e-12, rtol: float = ...,
            maxiter: int = 100, full_output: bool = False, disp: bool = True) -> Any: ...
@@ -77,8 +101,14 @@ def minimize_scalar(fun: _Function, bracket: Sequence[float] | None = None, boun
                     options: Mapping[str, Any] | None = None) -> OptimizeResult: ...
 def minimize(fun: _Function, x0: _ArrayLike, args: _Args = (), method: str | _Function | None = None,
              jac: _Function | bool | _Differences | None = None, hess: Any = None, hessp: Any = None,
-             bounds: _Bounds | None = None, constraints: Any = (), tol: float | None = None,
-             callback: _Function | None = None, options: Mapping[str, Any] | None = None) -> OptimizeResult: ...
+             bounds: _Bounds | None = None, constraints: _Constraint | Sequence[_Constraint] = (),
+             tol: float | None = None, callback: _Function | None = None,
+             options: Mapping[str, Any] | None = None) -> OptimizeResult: ...
+def nnls(A: _ArrayLike, b: _ArrayLike, *, maxiter: int | None = None) -> tuple[Array, float]: ...
+def lsq_linear(A: _ArrayLike, b: _ArrayLike, bounds: Bounds | tuple[_ArrayLike, _ArrayLike] = ...,
+               method: Literal["trf", "bvls"] = "trf", tol: float = 1e-10, lsq_solver: Literal["exact"] | None = None,
+               lsmr_tol: float | Literal["auto"] | None = None, max_iter: int | None = None,
+               verbose: Literal[0, 1, 2] = 0, *, lsmr_maxiter: int | None = None) -> OptimizeResult: ...
 def approx_fprime(xk: _ArrayLike, f: _Function, epsilon: _ArrayLike = ..., *args: Any) -> Array: ...
 def check_grad(func: _Function, grad: _Function, x0: _ArrayLike, *args: Any, epsilon: float = ...,
                direction: Literal["all", "random"] = "all", rng: Any = None) -> float: ...

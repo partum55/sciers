@@ -14,9 +14,10 @@ import numers as _nm
 from . import linalg as _la
 from ._sciers import _optimize
 
-__all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "OptimizeResult", "OptimizeWarning", "RootResults", "approx_fprime", "bisect",
-           "bracket", "brenth", "brentq", "check_grad", "curve_fit", "fsolve", "least_squares", "leastsq", "minimize",
-           "minimize_scalar", "newton", "ridder", "root", "root_scalar", "rosen", "rosen_der"]
+__all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
+           "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
+           "curve_fit", "fsolve", "least_squares", "leastsq", "lsq_linear", "minimize", "minimize_scalar", "newton",
+           "nnls", "ridder", "root", "root_scalar", "rosen", "rosen_der"]
 
 _EPS = 2.0**-52
 _STEP = _EPS**0.5
@@ -74,6 +75,40 @@ class Bounds:
 
     def __repr__(self):
         return f"Bounds({self.lb!r}, {self.ub!r})"
+
+
+class LinearConstraint:
+    """``lb <= A @ x <= ub``, for one row of ``A`` or several. Where both limits are the same, it is an equality."""
+
+    def __init__(self, A, lb=-_math.inf, ub=_math.inf, keep_feasible=False):
+        if hasattr(A, "tocsr"):
+            raise NotImplementedError("sparse constraints are not implemented")
+        self.A = _nm.atleast_2d(_nm.asarray(A, dtype=float))
+        if self.A.ndim != 2:
+            raise ValueError("`A` must have exactly two dimensions.")
+        try:
+            self.lb, self.ub, self.keep_feasible = (
+                _nm.broadcast_to(_nm.atleast_1d(_nm.asarray(v, dtype=t)), self.A.shape[:1])
+                for v, t in ((lb, float), (ub, float), (keep_feasible, bool)))
+        except ValueError:
+            raise ValueError("`lb`, `ub`, and `keep_feasible` must be broadcastable to shape `A.shape[0:1]`") from None
+
+    def residual(self, x):
+        """How far ``A @ x`` is above ``lb`` and below ``ub``."""
+        y = self.A @ _nm.asarray(x)
+        return y - self.lb, self.ub - y
+
+
+class NonlinearConstraint:
+    """``lb <= fun(x) <= ub``, for a function with one value or several. Where both limits are the same, it is an
+    equality. ``jac`` is the Jacobian, or it is taken from finite differences.
+    """
+
+    def __init__(self, fun, lb, ub, jac="2-point", hess=None, keep_feasible=False, finite_diff_rel_step=None,
+                 finite_diff_jac_sparsity=None):
+        self.fun, self.lb, self.ub, self.jac, self.hess = fun, lb, ub, jac, hess
+        self.keep_feasible, self.finite_diff_rel_step = keep_feasible, finite_diff_rel_step
+        self.finite_diff_jac_sparsity = finite_diff_jac_sparsity
 
 
 def _tuple(args):
@@ -421,6 +456,18 @@ _MESSAGES = {
     "maxiter": "Maximum number of iterations has been exceeded.",
     "precision": "Desired error not necessarily achieved due to precision loss.",
     "nan": "NaN result encountered.",
+    "out of bounds": "The result is outside of the provided bounds.",
+    "not convex": "CG iterations didn't converge. The Hessian is not positive definite.",
+}
+_SLSQP_MESSAGES = {
+    0: "Optimization terminated successfully",
+    2: "More equality constraints than independent variables",
+    3: "More than 3*n iterations in LSQ subproblem",
+    4: "Inequality constraints incompatible",
+    5: "Singular matrix E in LSQ subproblem",
+    6: "Singular matrix C in LSQ subproblem",
+    8: "Positive directional derivative for linesearch",
+    9: "Iteration limit reached",
 }
 _LBFGSB_MESSAGES = {
     "converged": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
@@ -434,20 +481,168 @@ _CODES = {
     "bfgs": {"maxiter": 1, "precision": 2, "nan": 3},
     "cg": {"maxiter": 1, "precision": 2, "nan": 3},
     "l-bfgs-b": {"small decrease": 0, "maxiter": 1, "maxfev": 1, "precision": 2},
+    "powell": {"maxfev": 1, "maxiter": 2, "nan": 3, "out of bounds": 4},
+    "newton-cg": {"maxiter": 1, "precision": 2, "nan": 3, "not convex": 3},
+    "slsqp": {},
 }
-_MISSING_METHODS = ("powell", "newton-cg", "tnc", "cobyla", "cobyqa", "slsqp", "trust-constr", "dogleg", "trust-ncg",
-                    "trust-exact", "trust-krylov")
+_MISSING_METHODS = ("tnc", "cobyla", "cobyqa", "trust-constr", "dogleg", "trust-ncg", "trust-exact", "trust-krylov")
 
 
-def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bounds=None, constraints=(), tol=None,
+def _split_constraint(con, x0):
+    """The dicts for the equalities and the inequalities of a ``LinearConstraint`` or ``NonlinearConstraint``."""
+    if isinstance(con, LinearConstraint):
+        if con.keep_feasible.any():
+            _warnings.warn("Constraint option `keep_feasible` is ignored by this method.", OptimizeWarning,
+                           stacklevel=4)
+
+        def fun(x):
+            return con.A @ x
+
+        def jac(x):
+            return con.A
+    else:
+        if (con.finite_diff_jac_sparsity is not None or con.finite_diff_rel_step is not None or con.hess is not None
+                or con.keep_feasible):
+            _warnings.warn("Constraint options `finite_diff_jac_sparsity`, `finite_diff_rel_step`, `keep_feasible`, "
+                           "and `hess`are ignored by this method.", OptimizeWarning, stacklevel=4)
+        fun, jac = con.fun, con.jac if callable(con.jac) else None
+    m = len(con.lb) if isinstance(con, LinearConstraint) else _nm.atleast_1d(_nm.asarray(fun(x0))).size
+    low, high = _floats(con.lb, m, "`lb`"), _floats(con.ub, m, "`ub`")
+    pairs = list(enumerate(zip(low, high, strict=True)))
+    if any(a == -_math.inf and b == _math.inf for _, (a, b) in pairs):
+        _warnings.warn("At least one constraint is unbounded above and below. Such constraints are ignored.",
+                       OptimizeWarning, stacklevel=4)
+    # Which values, with which sign, less which limit.
+    equal = [(i, 1.0, a) for i, (a, b) in pairs if a == b]
+    unequal = [(i, 1.0, a) for i, (a, b) in pairs if a != b and a != -_math.inf]
+    unequal += [(i, -1.0, b) for i, (a, b) in pairs if a != b and b != _math.inf]
+
+    def part(kind, rows):
+        at = [i for i, _, _ in rows]
+        sign, limit = _nm.asarray([s for _, s, _ in rows]), _nm.asarray([v for _, _, v in rows])
+        out = {"type": kind, "fun": lambda x: sign * (_nm.asarray(fun(x)).ravel()[at] - limit)}
+        if jac is not None:
+            out["jac"] = lambda x: sign[:, None] * _nm.atleast_2d(_nm.asarray(jac(x)))[at]
+        return out
+
+    if equal and unequal:
+        _warnings.warn("Equality and inequality constraints are specified in the same element of the constraint list. "
+                       "For efficient use with this method, equality and inequality constraints should be specified in "
+                       "separate elements of the constraint list. ", OptimizeWarning, stacklevel=4)
+    return [part(kind, rows) for kind, rows in (("eq", equal), ("ineq", unequal)) if rows]
+
+
+def _constraint_functions(constraints, x0):
+    """``(is an equality, function, Jacobian or None)`` for each constraint."""
+    kinds = (LinearConstraint, NonlinearConstraint)
+    constraints = [constraints] if isinstance(constraints, (*kinds, dict)) else list(constraints)
+    extra = []
+    for i, con in enumerate(constraints):
+        if isinstance(con, kinds):
+            first, *rest = _split_constraint(con, x0) or [None]
+            constraints[i] = first
+            extra += rest
+    out = []
+    for i, con in enumerate(c for c in [*constraints, *extra] if c is not None):
+        try:
+            kind = con["type"].lower()
+        except KeyError as e:
+            raise KeyError(f"Constraint {i} has no type defined.") from e
+        except TypeError as e:
+            raise TypeError("Constraints must be defined using a dictionary.") from e
+        except AttributeError as e:
+            raise TypeError("Constraint's type must be a string.") from e
+        if kind not in ("eq", "ineq"):
+            raise ValueError(f"Unknown constraint type '{con['type']}'.")
+        if "fun" not in con:
+            raise ValueError(f"Constraint {i} has no function defined.")
+        args, jac = _tuple(con.get("args", ())), con.get("jac")
+        out.append((kind == "eq", _with(con["fun"], args), _with(jac, args) if callable(jac) else None))
+    return out
+
+
+def _all_fixed(f, x, constraints=()):
+    """The result of ``minimize`` if there is only one point in the bounds."""
+    x = _nm.asarray(x)
+    message, worst = "All independent variables were fixed by bounds.", 0.0
+    if constraints:
+        message = "All independent variables were fixed by bounds at values that satisfy the constraints."
+        for equal, fun, _ in constraints:
+            y = _nm.atleast_1d(_nm.asarray(fun(x), dtype=float)).ravel().tolist()
+            worst = max([worst, *(abs(v) if equal else -v for v in y)])
+        if worst > 0:
+            message = ("All independent variables were fixed by bounds, but the independent variables do not satisfy "
+                       f"the constraints exactly. (Maximum violation: {worst}).")
+    return OptimizeResult(x=x, fun=f(x), success=worst == 0, message=message, nfev=1, njev=0, nhev=0)
+
+
+def _slsqp(f, x0, exact, steps, constraints, limits, call, ftol, maxiter, disp):
+    """``_optimize.slsqp`` without the variables that the bounds fix, if there are finite differences."""
+    fixed = [a == b for a, b in zip(*limits, strict=True)] if limits else []
+    remove = any(fixed) and (exact is None or any(jac is None for _, _, jac in constraints))
+    if remove:
+        free = [i for i, held in enumerate(fixed) if not held]
+        base = _nm.asarray(limits[0])
+
+        def whole(x):
+            y = base.copy()
+            y[free] = x
+            return y
+
+        def reduced(function, columns=False):
+            if function is None:
+                return None
+            if columns:
+                return lambda x: _nm.asarray(function(whole(x)))[..., free]
+            return lambda x, *more: function(whole(x), *more)
+
+        f, exact, call, x0 = reduced(f), reduced(exact, True), reduced(call), x0[free]
+        constraints = [(equal, reduced(fun), reduced(jac, True)) for equal, fun, jac in constraints]
+        limits = tuple([side[i] for i in free] for side in limits)
+    d = _optimize.slsqp(f, x0, exact, steps, constraints, limits, call, ftol, maxiter)
+    if remove:
+        jac = _nm.full(len(fixed), _math.nan)
+        jac[free] = d["jac"]
+        d["x"], d["jac"] = whole(d["x"]), jac
+    if disp:
+        print(f"{_SLSQP_MESSAGES.get(d['status'], '')}    (Exit mode {d['status']})")
+        print("            Current function value:", d["fun"])
+        print("            Iterations:", d["nit"])
+        print("            Function evaluations:", d["nfev"])
+        print("            Gradient evaluations:", d["njev"])
+    return d
+
+
+def _hessian(hess, hessp, args):
+    """What ``_optimize.newton_cg`` takes for these arguments of ``minimize``: a kind and a function."""
+    if callable(hess):
+        def matrix(x):
+            h = hess(x, *args)
+            return h.toarray() if hasattr(h, "toarray") else h
+
+        return "matrix", matrix
+    if hess is not None:
+        if hess not in _FD_METHODS:
+            raise NotImplementedError("hess= must be a function, '2-point' or '3-point'; others are not implemented")
+        return hess, None
+    if hessp is not None:
+        return "product", (lambda x, p: hessp(x, p, *args))
+    return "forward", None
+
+
+def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, bounds=None, constraints=(), tol=None,
              callback=None, options=None):
     """The minimum of a function of many variables near ``x0``, as ``OptimizeResult``.
 
-    ``method`` is ``'BFGS'`` (the default), ``'L-BFGS-B'`` (the default with ``bounds``), ``'CG'`` or
-    ``'Nelder-Mead'``. ``jac`` is the gradient, ``True`` if ``fun`` gives ``(value, gradient)``, or ``'2-point'`` or
-    ``'3-point'`` for finite differences. ``bounds`` is a ``Bounds`` or a ``(low, high)`` for each variable, with
-    ``None`` where there is none. ``callback(x)`` or ``callback(intermediate_result)`` is called after each iteration,
-    and stops by raising ``StopIteration``. ``options`` are those of SciPy.
+    ``method`` is ``'BFGS'`` (the default), ``'L-BFGS-B'`` (the default with ``bounds``), ``'SLSQP'`` (the default
+    with ``constraints``), ``'CG'``, ``'Newton-CG'``, ``'Nelder-Mead'`` or ``'Powell'``. ``jac`` is the gradient,
+    ``True`` if ``fun`` gives ``(value, gradient)``, or ``'2-point'`` or ``'3-point'`` for finite differences.
+    ``hess(x)`` or ``hessp(x, p)`` give the Hessian or its product with ``p`` to ``'Newton-CG'``. ``bounds`` is a
+    ``Bounds`` or a ``(low, high)`` for each variable, with ``None`` where there is none. ``constraints`` are
+    ``LinearConstraint``, ``NonlinearConstraint`` or a dict ``{'type': 'eq' or 'ineq', 'fun': f, 'jac': j,
+    'args': ()}`` for ``f(x) == 0`` or ``f(x) >= 0``: one or a sequence of them. ``callback(x)`` or
+    ``callback(intermediate_result)`` is called after each iteration, and stops by raising ``StopIteration``.
+    ``options`` are those of SciPy.
     """
     args = _tuple(args)
     if callable(method):
@@ -456,22 +651,22 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bou
     name = ("SLSQP" if constraints else "BFGS" if bounds is None else "L-BFGS-B") if method is None else method
     key = name.lower()
     if key in _MISSING_METHODS:
-        raise NotImplementedError(f"minimize(method={name!r}) is not implemented; there are 'BFGS', 'L-BFGS-B', 'CG' "
-                                  "and 'Nelder-Mead'")
+        raise NotImplementedError(f"minimize(method={name!r}) is not implemented; there are 'BFGS', 'L-BFGS-B', "
+                                  "'SLSQP', 'CG', 'Newton-CG', 'Nelder-Mead' and 'Powell'")
     if key not in _CODES:
         raise ValueError(f"Unknown solver {method}")
     x0 = _nm.atleast_1d(_nm.asarray(x0))
     if x0.ndim != 1:
         raise ValueError("'x0' must only have one dimension.")
     x0 = x0.astype(float) if x0.dtype.kind != "c" else x0
-    for what, given in (("use gradient information (jac)", key == "nelder-mead" and bool(jac)),
-                        ("use Hessian information (hess)", hess is not None),
-                        ("use Hessian-vector product information (hessp)", hessp is not None)):
+    for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell") and bool(jac)),
+                        ("use Hessian information (hess)", key != "newton-cg" and hess is not None),
+                        ("use Hessian-vector product information (hessp)", key != "newton-cg" and hessp is not None)):
         if given:
             _warnings.warn(f"Method {name} does not {what}.", RuntimeWarning, stacklevel=2)
-    if constraints:
+    if constraints and key != "slsqp":
         _warnings.warn(f"Method {name} cannot handle constraints.", RuntimeWarning, stacklevel=2)
-    if bounds is not None and key in ("bfgs", "cg"):
+    if bounds is not None and key in ("bfgs", "cg", "newton-cg"):
         _warnings.warn(f"Method {name} cannot handle bounds.", RuntimeWarning, stacklevel=2)
     if jac is True:
         memo = _Memo(fun)
@@ -480,10 +675,9 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bou
     options = dict(options or {})
     disp, all_points = options.pop("disp", False), options.pop("return_all", False)
     fixed = [i for i, (a, b) in enumerate(zip(*limits, strict=True)) if a == b] if limits else []
-    if key == "l-bfgs-b" and fixed and len(fixed) == x0.size:
-        x = _nm.asarray(limits[0])
-        return OptimizeResult(x=x, fun=f(x), success=True, nfev=1, njev=0, nhev=0,
-                              message="All independent variables were fixed by bounds.")
+    cons = _constraint_functions(constraints, x0) if key == "slsqp" and constraints else []
+    if key in ("l-bfgs-b", "slsqp") and fixed and len(fixed) == x0.size:
+        return _all_fixed(f, limits[0], cons)
     points = [x0.copy()]
     stop = None if callback is None else _Stop(callback)
     call = stop
@@ -492,10 +686,26 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bou
             points.append(x.copy())
             return stop(x, value) if stop else False
 
-    if key == "nelder-mead":
+    if key in ("nelder-mead", "powell"):
         tol = 1e-4 if tol is None else tol
         if limits and any(not a <= x <= b for x, a, b in zip(x0.tolist(), *limits, strict=True)):
             _warnings.warn("Initial guess is not within the specified bounds", OptimizeWarning, stacklevel=2)
+    if key == "powell":
+        maxiter, maxfev = options.pop("maxiter", None), options.pop("maxfev", None)
+        # What is not given is limited too, unless the other limit is finite.
+        maxiter, maxfev = (1000 * x0.size if a is None and b in (None, _math.inf) else a
+                           for a, b in ((maxiter, maxfev), (maxfev, maxiter)))
+        direc = options.pop("direc", None)
+        if direc is not None:
+            direc = _nm.asarray(direc, dtype=float)
+            if int(_nm.linalg.matrix_rank(direc)) != direc.shape[0]:
+                _warnings.warn("direc input is not full rank, some parameters may not be optimized", OptimizeWarning,
+                               stacklevel=2)
+        arguments = [options.pop("xtol", tol), options.pop("ftol", tol), _limit(maxiter), _limit(maxfev), direc]
+        _unknown(options)
+        d = _optimize.powell(f, x0, limits, call, *arguments)
+        del d["njev"]
+    elif key == "nelder-mead":
         arguments = [options.pop("xatol", tol), options.pop("fatol", tol), _limit(options.pop("maxiter", None)),
                      _limit(options.pop("maxfev", None)), options.pop("adaptive", False),
                      options.pop("initial_simplex", None)]
@@ -507,8 +717,23 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bou
         options.pop("workers", None)
         exact = _with(jac, args) if callable(jac) else None
         steps = _steps(jac, rel_step=rel_step) if isinstance(jac, str) else _steps("2-point", eps, rel_step)
-        gtol = options.pop("gtol", 1e-5 if tol is None else tol)
-        if key == "l-bfgs-b":
+        gtol = 1e-5 if tol is None else tol
+        if key == "slsqp":
+            arguments = [options.pop("ftol", 1e-6 if tol is None else tol), max(int(options.pop("maxiter", 100)), 0)]
+            options.pop("iprint", None)
+            _unknown(options)
+            d = _slsqp(f, x0, exact, steps, cons, limits, call, *arguments, disp)
+        elif key == "newton-cg":
+            if not jac:
+                raise ValueError("Jacobian is required for Newton-CG method")
+            maxiter = _limit(options.pop("maxiter", None))
+            arguments = [options.pop("xtol", gtol), None if maxiter is None else max(maxiter, 0),
+                         options.pop("c1", 1e-4), options.pop("c2", 0.9)]
+            _unknown(options)
+            d = _optimize.newton_cg(f, x0, exact, steps, _hessian(hess, hessp, args), eps, call, *arguments)
+            d = {"jac": None} | d
+        elif key == "l-bfgs-b":
+            gtol = options.pop("gtol", gtol)
             arguments = [options.pop("maxcor", 10), options.pop("ftol", 2.220446049250313e-09 if tol is None else tol),
                          gtol, _limit(options.pop("maxfun", 15000)), _limit(options.pop("maxiter", 15000)),
                          options.pop("maxls", 20)]
@@ -518,7 +743,7 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bou
             if fixed and not exact:
                 d["jac"][fixed] = _math.nan  # there is no room for a difference
         else:
-            arguments = [gtol, float(options.pop("norm", _math.inf)), _limit(options.pop("maxiter", None)),
+            arguments = [options.pop("gtol", gtol), float(options.pop("norm", _math.inf)), _limit(options.pop("maxiter", None)),
                          options.pop("c1", 1e-4), options.pop("c2", 0.4 if key == "cg" else 0.9)]
             arguments += [options.pop("xrtol", 0.0), options.pop("hess_inv0", None)] if key == "bfgs" else [0.0, None]
             _unknown(options)
@@ -526,14 +751,18 @@ def minimize(fun, x0, args=(), method=None, jac=None, hess=None, hessp=None, bou
     how = d.pop("status")
     if stop and stop.stopped:
         status, message = 99, "`callback` raised `StopIteration`."
+    elif key == "slsqp":
+        status, message = how, _SLSQP_MESSAGES[how]
     else:
         status = _CODES[key].get(how, 0)
         message = (_LBFGSB_MESSAGES if key == "l-bfgs-b" else _MESSAGES)[how]
+        if key == "newton-cg" and how in ("maxiter", "precision", "not convex"):
+            message = "Warning: " + message
     result = OptimizeResult(d, message=message, success=status == 0, status=status)
     if all_points:
         result.allvecs = points
-    if disp:
-        warning = {"nelder-mead": RuntimeWarning, "l-bfgs-b": None}.get(key, OptimizeWarning)
+    if disp and key != "slsqp":
+        warning = {"nelder-mead": RuntimeWarning, "powell": RuntimeWarning, "l-bfgs-b": None}.get(key, OptimizeWarning)
         _say(message, None if result.success else warning)
     return result
 
@@ -765,6 +994,90 @@ def _pair_limits(bounds, n):
 
 def _finite_limits(limits):
     return any(b not in (-_math.inf, _math.inf) for side in limits for b in side)
+
+
+def _finite(x):
+    x = _nm.asarray(x, dtype=float)
+    if not _nm.isfinite(x).all():
+        raise ValueError("array must not contain infs or NaNs")
+    return x
+
+
+def nnls(A, b, *, maxiter=None):
+    """``(x, rnorm)``: the ``x`` without negative elements that minimizes the norm of ``A @ x - b``, and that norm.
+
+    ``maxiter`` is the greatest number of iterations, by default 3 for each column.
+    """
+    A, b = _finite(A), _finite(b)
+    if A.ndim != 2:
+        raise ValueError(f"Expected a 2D array, but the shape of A is {A.shape}")
+    if b.ndim > 2 or b.ndim == 2 and b.shape[1] != 1:
+        raise ValueError("Expected a 1D array,(or 2D with one column), but the, "
+                         f"shape of b is {b.shape}")
+    b = b.ravel()
+    if A.shape[0] != b.size:
+        raise ValueError("Incompatible dimensions. The first dimension of "
+                         f"A is {A.shape[0]}, while the shape of b is {b.shape}")
+    return _optimize.nnls(A, b, None if maxiter is None else _index(maxiter))
+
+
+_LINEAR_MESSAGES = {
+    -1: "The algorithm was not able to make progress on the last iteration.",
+    0: "The maximum number of iterations is exceeded.",
+    1: "The first-order optimality measure is less than `tol`.",
+    2: "The relative change of the cost function is less than `tol`.",
+    3: "The unconstrained solution is optimal.",
+}
+
+
+def lsq_linear(A, b, bounds=(-_math.inf, _math.inf), method="trf", tol=1e-10, lsq_solver=None, lsmr_tol=None,
+               max_iter=None, verbose=0, *, lsmr_maxiter=None):
+    """The minimum of half the square of the norm of ``A @ x - b`` inside ``bounds``, as ``OptimizeResult``.
+
+    ``method`` is ``'trf'``, which takes steps inside the bounds, or ``'bvls'``, which finds the variables at their
+    bounds one by one and is exact, but slow for many variables. ``unbounded_sol`` is what ``numpy.linalg.lstsq``
+    gives.
+    """
+    if method not in ("trf", "bvls"):
+        raise ValueError("`method` must be 'trf' or 'bvls'")
+    if lsq_solver not in (None, "exact", "lsmr"):
+        raise ValueError("`solver` must be None, 'exact' or 'lsmr'.")
+    if verbose not in (0, 1, 2):
+        raise ValueError("`verbose` must be in [0, 1, 2].")
+    sparse = hasattr(A, "tocsr") or hasattr(A, "rmatvec")
+    if method == "bvls" and lsq_solver == "lsmr":
+        raise ValueError("method='bvls' can't be used with lsq_solver='lsmr'")
+    if method == "bvls" and sparse:
+        raise ValueError("method='bvls' can't be used with `A` being sparse or LinearOperator.")
+    if lsq_solver == "exact" and sparse:
+        raise ValueError("`exact` solver can't be used when `A` is sparse or LinearOperator.")
+    if sparse or lsq_solver == "lsmr":
+        raise NotImplementedError("sparse matrices, linear operators and lsq_solver='lsmr' are not implemented")
+    A, b = _nm.atleast_2d(_nm.asarray(A, dtype=float)), _nm.atleast_1d(_nm.asarray(b, dtype=float))
+    if A.ndim != 2:
+        raise ValueError("`A` must have at most 2 dimensions.")
+    if max_iter is not None and max_iter <= 0:
+        raise ValueError("`max_iter` must be None or positive integer.")
+    if b.ndim != 1:
+        raise ValueError("`b` must have at most 1 dimension.")
+    if b.size != A.shape[0]:
+        raise ValueError("Inconsistent shapes between `A` and `b`.")
+    if lsmr_maxiter is not None and lsmr_maxiter < 1:
+        raise ValueError("`lsmr_maxiter` must be None or positive integer.")
+    if not (isinstance(lsmr_tol, float) and lsmr_tol > 0 or lsmr_tol in ("auto", None)):
+        raise ValueError("`lsmr_tol` must be None, 'auto', or positive float.")
+    low, high = _pair_limits(bounds, A.shape[1])
+    result = OptimizeResult(_optimize.lsq_linear(A, b, low, high, method == "bvls", tol, max_iter))
+    initial_cost = result.pop("initial_cost")
+    result.message, result.success = _LINEAR_MESSAGES[result.status], result.status > 0
+    if verbose:
+        print(result.message)
+        if result.status == 3:
+            print(f"Final cost {result.cost:.4e}, first-order optimality {result.optimality:.2e}")
+        else:
+            print(f"Number of iterations {result.nit}, initial cost {initial_cost:.4e}, final cost {result.cost:.4e}, "
+                  f"first-order optimality {result.optimality:.2e}.")
+    return result
 
 
 def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method="trf", ftol=1e-8, xtol=1e-8,

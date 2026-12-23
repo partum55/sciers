@@ -44,10 +44,23 @@ def out(x):
     return x
 
 
+CONSTRAINTS = dict, scipy.optimize.LinearConstraint, scipy.optimize.NonlinearConstraint
+
+
 def into(x):
     """An argument of a test as sciers takes it."""
     if isinstance(x, scipy.optimize.Bounds):
         return sciers.optimize.Bounds(x.lb, x.ub, x.keep_feasible)
+    if isinstance(x, scipy.optimize.LinearConstraint):
+        return sciers.optimize.LinearConstraint(x.A, x.lb, x.ub, x.keep_feasible)
+    if isinstance(x, scipy.optimize.NonlinearConstraint):
+        hess = None if isinstance(x.hess, scipy.optimize.BFGS) else x.hess
+        return sciers.optimize.NonlinearConstraint(into(x.fun), x.lb, x.ub, into(x.jac), hess, x.keep_feasible,
+                                                   x.finite_diff_rel_step, x.finite_diff_jac_sparsity)
+    if type(x) is dict:
+        return {k: into(v) for k, v in x.items()}
+    if type(x) in (tuple, list) and any(isinstance(v, CONSTRAINTS) for v in x):
+        return type(x)(map(into, x))
     if inspect.isclass(x) or not callable(x):
         return x
 

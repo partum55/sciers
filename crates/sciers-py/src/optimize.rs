@@ -7,9 +7,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::optimize::{
-    self, Bounds, Bracket, Derivative, Differences, HybridOptions, LevenbergOptions, LimitedMemory,
-    Loss, Minimum, NelderMead, QuasiNewton, Root, RootOptions, RootStatus, ScalarMinimum, Scale,
-    Scheme, Status, TrustOptions,
+    self, Bounds, Bracket, Constraint, Derivative, Differences, Hessian, HybridOptions,
+    LevenbergOptions, LimitedMemory, LinearMethod, LinearOptions, Loss, Minimum, NelderMead,
+    NewtonCg, PowellOptions, QuasiNewton, Root, RootOptions, RootStatus, ScalarMinimum, Scale,
+    Scheme, SequentialOptions, Status, TrustOptions,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -54,6 +55,16 @@ impl<'py> Caller<'py> {
     fn vector(&self, f: &Bound<'py, PyAny>, x: &Array) -> numers::Result<Array> {
         let call = || {
             let y = f.call1((to_python(self.py, x.clone())?,))?;
+            Ok(y.extract::<Arg>()?.0)
+        };
+        self.keep(call())
+    }
+
+    /// The product of the Hessian at `x` with `p`.
+    fn product(&self, f: &Bound<'py, PyAny>, x: &Array, p: &Array) -> numers::Result<Array> {
+        let call = || {
+            let (x, p) = (x.clone(), p.clone());
+            let y = f.call1((to_python(self.py, x)?, to_python(self.py, p)?))?;
             Ok(y.extract::<Arg>()?.0)
         };
         self.keep(call())
@@ -153,6 +164,8 @@ fn minimum(py: Python<'_>, m: Minimum) -> Dict<'_> {
         Status::PrecisionLoss => "precision",
         Status::NotANumber => "nan",
         Status::Stopped => "stopped",
+        Status::OutOfBounds => "out of bounds",
+        Status::NotConvex => "not convex",
     };
     d.set_item("status", status)?;
     d.set_item("x", to_python(py, m.x)?)?;
@@ -172,6 +185,207 @@ fn minimum(py: Python<'_>, m: Minimum) -> Dict<'_> {
     if let Some((x, f)) = m.simplex {
         d.set_item("final_simplex", (to_python(py, x)?, to_python(py, f)?))?;
     }
+    if let Some(directions) = m.directions {
+        d.set_item("direc", to_python(py, directions)?)?;
+    }
+    Ok(d)
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn powell<'py>(
+    py: Python<'py>,
+    f: Bound<'py, PyAny>,
+    x0: Arg,
+    limits: Limits,
+    callback: Option<Bound<'py, PyAny>>,
+    xtol: f64,
+    ftol: f64,
+    maxiter: Option<usize>,
+    maxfev: Option<usize>,
+    directions: Option<Arg>,
+) -> Dict<'py> {
+    let caller = Caller::new(py);
+    let options = PowellOptions {
+        xtol,
+        ftol,
+        maxiter,
+        maxfev,
+        directions: directions.map(|d| d.0),
+        bounds: bounds(limits),
+    };
+    let mut f = |x: &Array| caller.scalar(&f, x);
+    let r = with_callback!(caller, callback, c => {
+        optimize::powell(&mut f, &x0.0, options, c)
+    });
+    minimum(py, caller.finish(r)?)
+}
+
+/// `hessian` is a kind, and the function for the kinds `matrix` and `product`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn newton_cg<'py>(
+    py: Python<'py>,
+    f: Bound<'py, PyAny>,
+    x0: Arg,
+    jac: Option<Bound<'py, PyAny>>,
+    steps: Steps,
+    hessian: (String, Option<Bound<'py, PyAny>>),
+    eps: f64,
+    callback: Option<Bound<'py, PyAny>>,
+    xtol: f64,
+    maxiter: Option<usize>,
+    c1: f64,
+    c2: f64,
+) -> Dict<'py> {
+    let caller = Caller::new(py);
+    let options = NewtonCg {
+        xtol,
+        maxiter,
+        c1,
+        c2,
+    };
+    let (kind, h) = hessian;
+    // The kinds without a function never call this.
+    let h = h.unwrap_or_else(|| py.None().into_bound(py));
+    let mut matrix = |x: &Array| caller.vector(&h, x);
+    let mut product = |x: &Array, p: &Array| caller.product(&h, x, p);
+    let hessian = match kind.as_str() {
+        "matrix" => Hessian::Matrix(&mut matrix),
+        "product" => Hessian::Product(&mut product),
+        "forward" => Hessian::Forward(eps),
+        _ => Hessian::Along(differences((kind, None, None))?.scheme),
+    };
+    let mut f = |x: &Array| caller.scalar(&f, x);
+    let r = with_callback!(caller, callback, c => {
+        with_derivative!(caller, jac, steps, d => {
+            optimize::newton_cg(&mut f, &x0.0, d, hessian, options, c)
+        })
+    });
+    let m = caller.finish(r)?;
+    let nhev = m.nhev;
+    let d = minimum(py, m)?;
+    d.set_item("nhev", nhev)?;
+    Ok(d)
+}
+
+/// Whether the values must be 0, the function and its Jacobian.
+type ConstraintArg<'py> = (bool, Bound<'py, PyAny>, Option<Bound<'py, PyAny>>);
+
+/// A function of a point as the core takes it.
+type Values<'a> = Box<dyn FnMut(&Array) -> numers::Result<Array> + 'a>;
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn slsqp<'py>(
+    py: Python<'py>,
+    f: Bound<'py, PyAny>,
+    x0: Arg,
+    jac: Option<Bound<'py, PyAny>>,
+    steps: Steps,
+    constraints: Vec<ConstraintArg<'py>>,
+    limits: Limits,
+    callback: Option<Bound<'py, PyAny>>,
+    ftol: f64,
+    maxiter: usize,
+) -> Dict<'py> {
+    let caller = Caller::new(py);
+    let options = SequentialOptions {
+        ftol,
+        maxiter,
+        bounds: bounds(limits),
+    };
+    let how = differences(steps.clone())?;
+    let call = |f: Bound<'py, PyAny>| -> Values<'_> {
+        let caller = &caller;
+        Box::new(move |x| caller.vector(&f, x))
+    };
+    let mut functions: Vec<(bool, Values<'_>, Option<Values<'_>>)> = constraints
+        .into_iter()
+        .map(|(equality, f, jac)| (equality, call(f), jac.map(call)))
+        .collect();
+    let constraints = functions
+        .iter_mut()
+        .map(|(equality, f, jac)| Constraint {
+            equality: *equality,
+            fun: f.as_mut(),
+            jacobian: match jac {
+                Some(jac) => Derivative::Exact(jac.as_mut()),
+                None => Derivative::Approx(how.clone()),
+            },
+        })
+        .collect();
+    let mut f = |x: &Array| caller.scalar(&f, x);
+    let r = with_callback!(caller, callback, c => {
+        with_derivative!(caller, jac, steps, d => {
+            optimize::slsqp(&mut f, &x0.0, d, constraints, options, c)
+        })
+    });
+    drop(functions);
+    let m = caller.finish(r)?;
+    let d = PyDict::new(py);
+    d.set_item("x", to_python(py, m.x)?)?;
+    d.set_item("fun", m.fun)?;
+    d.set_item("jac", to_python(py, m.jac)?)?;
+    d.set_item("nit", m.nit)?;
+    d.set_item("nfev", m.nfev)?;
+    d.set_item("njev", m.njev)?;
+    d.set_item("multipliers", to_python(py, m.multipliers)?)?;
+    d.set_item("status", m.status as i32)?;
+    Ok(d)
+}
+
+#[pyfunction]
+fn nnls<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    maxiter: Option<usize>,
+) -> PyResult<(Bound<'py, PyAny>, f64)> {
+    let (x, norm) = optimize::nnls(&a.0, &b.0, maxiter).map_err(|e| to_py(py, e))?;
+    Ok((to_python(py, x)?, norm))
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn lsq_linear<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    active_set: bool,
+    tol: f64,
+    max_iter: Option<usize>,
+) -> Dict<'py> {
+    let options = LinearOptions {
+        method: match active_set {
+            true => LinearMethod::ActiveSet,
+            false => LinearMethod::Interior,
+        },
+        tol,
+        max_iter,
+    };
+    let r = optimize::lsq_linear(&a.0, &b.0, Bounds { lower, upper }, options);
+    let l = r.map_err(|e| to_py(py, e))?;
+    let d = PyDict::new(py);
+    d.set_item("x", to_python(py, l.x)?)?;
+    d.set_item("fun", to_python(py, l.fun)?)?;
+    d.set_item("cost", l.cost)?;
+    d.set_item("optimality", l.optimality)?;
+    let n = l.active_mask.len();
+    let mask = Array::from_vec(l.active_mask, &[n]).map_err(|e| to_py(py, e))?;
+    d.set_item("active_mask", to_python(py, mask)?)?;
+    let u = l.unbounded;
+    let residual: Vec<f64> = u.residual.into_iter().collect();
+    let n = residual.len();
+    let residual = Array::from_vec(residual, &[n]).map_err(|e| to_py(py, e))?;
+    let residual = to_python(py, residual)?;
+    let unbounded = (to_python(py, u.x)?, residual, u.rank, to_python(py, u.s)?);
+    d.set_item("unbounded_sol", unbounded)?;
+    d.set_item("nit", l.nit)?;
+    d.set_item("status", l.status)?;
+    d.set_item("initial_cost", l.initial_cost)?;
     Ok(d)
 }
 
@@ -615,6 +829,11 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(nelder_mead, &m)?)?;
     m.add_function(wrap_pyfunction!(quasi_newton, &m)?)?;
     m.add_function(wrap_pyfunction!(lbfgsb, &m)?)?;
+    m.add_function(wrap_pyfunction!(powell, &m)?)?;
+    m.add_function(wrap_pyfunction!(newton_cg, &m)?)?;
+    m.add_function(wrap_pyfunction!(slsqp, &m)?)?;
+    m.add_function(wrap_pyfunction!(nnls, &m)?)?;
+    m.add_function(wrap_pyfunction!(lsq_linear, &m)?)?;
     m.add_function(wrap_pyfunction!(bracket, &m)?)?;
     m.add_function(wrap_pyfunction!(minimize_bracketed, &m)?)?;
     m.add_function(wrap_pyfunction!(minimize_bounded, &m)?)?;
