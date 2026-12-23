@@ -185,70 +185,72 @@ pub fn distance_transform_cdt(input: &Array, structure: &Array) -> Result<(Array
 }
 
 /// One dimension of the feature transform: replaces the nearest zero of each element of a line
-/// along `axis` by the nearest one among those of the whole line.
+/// along `axis` by the nearest one among those of the whole line. `features` holds the
+/// coordinates of each element's zero one after the other, and `kept` is room to work in.
 fn voronoi(
-    features: &mut [Vec<i32>],
-    line: &[usize],
+    features: &mut [i32],
+    line: impl Iterator<Item = usize> + Clone,
     here: &[usize],
     axis: usize,
-    sampling: Option<&[f64]>,
+    scale: &[f64],
+    kept: &mut Vec<i32>,
 ) {
-    let scale = |k: usize| sampling.map_or(1.0, |s| s[k]);
     let ndim = here.len();
-    let candidates: Vec<&Vec<i32>> = line.iter().map(|&i| &features[i]).collect();
     // The squared distance of a feature from the line.
     let off = |f: &[i32]| {
         let mut sum = 0.0;
         for k in (0..ndim).filter(|&k| k != axis) {
-            let t = (f64::from(f[k]) - here[k] as f64) * scale(k);
+            let t = (f64::from(f[k]) - here[k] as f64) * scale[k];
             sum += t * t;
         }
         sum
     };
     // The features whose cells cross the line, in their order along it.
-    let mut kept: Vec<Vec<i32>> = Vec::new();
-    for f in candidates {
+    kept.clear();
+    for p in line.clone() {
+        let f = &features[p * ndim..][..ndim];
         if f[0] < 0 {
             continue;
         }
         let along = f64::from(f[axis]);
         let away = off(f);
-        while kept.len() >= 2 {
-            let (v, u) = (&kept[kept.len() - 1], &kept[kept.len() - 2]);
-            let a = (f64::from(v[axis]) - f64::from(u[axis])) * scale(axis);
-            let b = (along - f64::from(v[axis])) * scale(axis);
+        while kept.len() >= 2 * ndim {
+            let (rest, v) = kept.split_at(kept.len() - ndim);
+            let u = &rest[rest.len() - ndim..];
+            let a = (f64::from(v[axis]) - f64::from(u[axis])) * scale[axis];
+            let b = (along - f64::from(v[axis])) * scale[axis];
             let c = a + b;
             if c * off(v) - b * off(u) - a * away - a * b * c <= 0.0 {
                 break;
             }
-            kept.pop();
+            kept.truncate(kept.len() - ndim);
         }
-        kept.push(f.clone());
+        kept.extend_from_slice(f);
     }
     if kept.is_empty() {
         return;
     }
     let mut l = 0;
-    for (i, &p) in line.iter().enumerate() {
+    for (i, p) in line.enumerate() {
         let distance = |f: &[i32]| {
             let mut sum = 0.0;
             for k in 0..ndim {
                 let at = if k == axis { i } else { here[k] };
-                let t = (f64::from(f[k]) - at as f64) * scale(k);
+                let t = (f64::from(f[k]) - at as f64) * scale[k];
                 sum += t * t;
             }
             sum
         };
-        let mut best = distance(&kept[l]);
-        while l + 1 < kept.len() {
-            let next = distance(&kept[l + 1]);
+        let mut best = distance(&kept[l..l + ndim]);
+        while l + ndim < kept.len() {
+            let next = distance(&kept[l + ndim..l + 2 * ndim]);
             if best <= next {
                 break;
             }
             best = next;
-            l += 1;
+            l += ndim;
         }
-        features[p].clone_from(&kept[l]);
+        features[p * ndim..][..ndim].copy_from_slice(&kept[l..l + ndim]);
     }
 }
 
@@ -262,25 +264,23 @@ pub fn distance_transform_edt(input: &Array, sampling: Option<&[f64]>) -> Result
     if ndim == 0 {
         return Err(invalid("input rank must be > 0"));
     }
+    let scale = sampling.map_or_else(|| vec![1.0; ndim], <[f64]>::to_vec);
     let on = load_bool(input)?;
     let apart = strides(shape);
     let mut index = vec![0usize; ndim];
-    let mut features: Vec<Vec<i32>> = on
-        .iter()
-        .map(|&x| {
-            let mut f: Vec<i32> = vec![0; ndim];
-            if x {
-                f[0] = -1;
-            } else {
-                for (f, &i) in f.iter_mut().zip(&index) {
-                    *f = i as i32;
-                }
+    let mut features = vec![0i32; ndim * on.len()];
+    for (f, &x) in features.chunks_exact_mut(ndim).zip(&on) {
+        if x {
+            f[0] = -1;
+        } else {
+            for (f, &i) in f.iter_mut().zip(&index) {
+                *f = i as i32;
             }
-            step(&mut index, shape);
-            f
-        })
-        .collect();
-    let mut line = Vec::new();
+        }
+        step(&mut index, shape);
+    }
+    let mut kept: Vec<i32> = Vec::new();
+    let mut here = vec![0; ndim];
     for axis in 0..ndim {
         let (n, stride) = (shape[axis], apart[axis]);
         if on.is_empty() {
@@ -288,29 +288,23 @@ pub fn distance_transform_edt(input: &Array, sampling: Option<&[f64]>) -> Result
         }
         for block in (0..on.len()).step_by(n * stride) {
             for start in block..block + stride {
-                line.clear();
-                line.extend((0..n).map(|i| start + i * stride));
-                let here: Vec<usize> = apart
-                    .iter()
-                    .zip(shape)
-                    .map(|(&a, &n)| start / a % n)
-                    .collect();
-                voronoi(&mut features, &line, &here, axis, sampling);
+                for ((h, &a), &n) in here.iter_mut().zip(&apart).zip(shape) {
+                    *h = start / a % n;
+                }
+                let line = (0..n).map(|i| start + i * stride);
+                voronoi(&mut features, line, &here, axis, &scale, &mut kept);
             }
         }
     }
 
-    let mut indices = Vec::with_capacity(ndim * on.len());
+    let mut indices: Vec<i32> = Vec::with_capacity(features.len());
     for k in 0..ndim {
-        indices.extend(features.iter().map(|f| f[k]));
+        indices.extend(features.iter().skip(k).step_by(ndim));
     }
-    let distances = features.iter().enumerate().map(|(i, f)| {
+    let distances = features.chunks_exact(ndim).enumerate().map(|(i, f)| {
         let mut sum = 0.0;
         for k in 0..ndim {
-            let mut t = f64::from(f[k] - (i / apart[k] % shape[k]) as i32);
-            if let Some(s) = sampling {
-                t *= s[k];
-            }
+            let t = f64::from(f[k] - (i / apart[k] % shape[k]) as i32) * scale[k];
             sum += t * t;
         }
         sum.sqrt()
