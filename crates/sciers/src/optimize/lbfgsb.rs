@@ -62,10 +62,10 @@ struct Memory {
 
 /// The sum of products in eight sums, which a processor adds at once.
 fn fast_dot(x: &[f64], y: &[f64]) -> f64 {
-    let (a, b) = (x.chunks_exact(8), y.chunks_exact(8));
-    let rest = dot(a.remainder(), b.remainder());
+    let ((a, x), (b, y)) = (x.as_chunks::<8>(), y.as_chunks::<8>());
+    let rest = dot(x, y);
     let mut sums = [0.0; 8];
-    for (a, b) in a.zip(b) {
+    for (a, b) in a.iter().zip(b) {
         for i in 0..8 {
             sums[i] += a[i] * b[i];
         }

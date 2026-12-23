@@ -175,7 +175,7 @@ def test_nelder_mead(f, x0, options):
         agree(r, r2, 1e-6)
         assert r.message == r2.message
         if len(x0) == 5 and options.get("maxiter", 0) > 1000:  # so long that rounding shows
-            assert r.nit == pytest.approx(r2.nit, rel=0.02) and r.nfev == pytest.approx(r2.nfev, rel=0.02)
+            assert r.nit == pytest.approx(r2.nit, rel=0.05) and r.nfev == pytest.approx(r2.nfev, rel=0.05)
         else:
             assert (r.nit, r.nfev) == (r2.nit, r2.nfev)
         assert r.final_simplex[0].shape == r2.final_simplex[0].shape

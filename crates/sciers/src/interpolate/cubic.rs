@@ -344,8 +344,8 @@ fn spline_slopes<T: Field>(
             scale(b.row(k)[j] - known, 1.0 / pivot)
         });
         let edge = s.row(k).to_vec();
-        for i in 0..k {
-            s.set(i, |j| one.row(i)[j] + scale(edge[j], two.data[i].re()));
+        for (i, t) in two.data.iter().enumerate() {
+            s.set(i, |j| one.row(i)[j] + scale(edge[j], t.re()));
         }
         let first = s.row(0).to_vec();
         s.set(n - 1, |j| first[j]);
