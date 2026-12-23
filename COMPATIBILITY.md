@@ -228,7 +228,35 @@ Nothing yet.
 
 ## `spatial`
 
-Nothing yet.
+| SciPy | Rust (`sciers::spatial`) | Python (`sciers.spatial`) |
+| --- | --- | --- |
+| `distance.pdist`, `distance.cdist` with every metric and functions of two vectors | yes (`distance`) | yes |
+| `distance.squareform`, `distance.directed_hausdorff` | yes | yes |
+| the distances of two vectors, `is_valid_dm`, `is_valid_y`, `num_obs_dm` | by `cdist` | yes |
+| `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
+| `Rectangle` | no | yes |
+| `procrustes`, `geometric_slerp` | yes | yes |
+
+Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
+pairs that SciPy's does.
+
+### Differences
+
+- **Kd-trees copy the data**, so `tree.data` changed afterwards does not change the tree.
+- **The order of the points in a leaf** is not SciPy's, which is that of its C++ library's `nth_element`: `indices`,
+  results that are not sorted, and which of equally near points is returned may differ.
+- **`query_ball_point`** of several points gives nested lists: numers has no arrays of objects.
+- **`workers`** is checked and changes nothing; `SCIERS_NUM_THREADS` sets the number of threads.
+- **Arrays of objects and `longdouble`** are not taken, also with a function as the metric: numers has no such dtypes.
+- **`minkowski` with `p <= 0`** raises a `ValueError` also by its name, where SciPy 1.18 computes.
+- **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
+  weights takes them as they are, as SciPy does).
+- **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+
+### Not yet implemented
+
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; `transform`; and
+the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`
 

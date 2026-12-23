@@ -1312,6 +1312,10 @@ optimize.test_zeros.TestNewton::test_int_x0_gh19280[secant]
 optimize.test_zeros.TestNewton::test_newton_collections
 optimize.test_zeros::test_array_newton_failures
 optimize.test_zeros::test_newton_complex_gh10103
+spatial.test_distance.TestCdist::test_cdist_custom_notdouble
+spatial.test_distance.TestPdist::test_pdist_custom_notdouble
+spatial.test_distance::test_sqeuclidean_dtypes
+spatial.test_kdtree::test_kdtree_attributes
 special.test_basic.TestBetaInc::test_betainc_domain_errors[args0-betainc]
 special.test_basic.TestBetaInc::test_betainc_domain_errors[args0-betaincc]
 special.test_basic.TestBetaInc::test_betainc_domain_errors[args0-betainccinv]
