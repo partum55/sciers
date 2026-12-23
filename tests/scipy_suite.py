@@ -35,6 +35,12 @@ MODULES = [
     "linalg/test_decomp_lu", "linalg/test_matfuncs", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
     "optimize/test_lsq_linear", "optimize/test_minpack", "optimize/test_nnls", "optimize/test_optimize",
     "optimize/test_regression", "optimize/test__root", "optimize/test_slsqp", "optimize/test_zeros",
+    "special/test_basic", "special/test_bdtr", "special/test_boost_ufuncs",
+    "special/test_boxcox", "special/test_cdflib", "special/test_data", "special/test_digamma", "special/test_erfinv",
+    "special/test_gamma", "special/test_gammainc", "special/test_lambertw", "special/test_loggamma",
+    "special/test_logit", "special/test_logsumexp", "special/test_ndtr", "special/test_ndtri_exp",
+    "special/test_orthogonal", "special/test_orthogonal_eval", "special/test_pdtr", "special/test_sici",
+    "special/test_specfun", "special/test_zeta",
 ]
 HERE = pathlib.Path(__file__).parent
 KNOWN = HERE / "scipy_suite_known.txt"
@@ -96,7 +102,7 @@ def functions():
         except ModuleNotFoundError:
             ours = ()
         total, done = counts.get(package, (0, 0))
-        for key in getattr(theirs, "__all__", dir(theirs)):
+        for key in set(getattr(theirs, "__all__", dir(theirs))):  # special lists some twice
             x = getattr(theirs, key, None)
             if key.startswith("_") or not callable(x) or (inspect.isclass(x) and issubclass(x, Exception)):
                 continue
@@ -145,6 +151,9 @@ def main():
         runs = {(m, swap): pool.submit(run, m, swap, folder) for m in modules for swap in (False, True)}
         for m in modules:
             base, ours = runs[m, False].result(), runs[m, True].result()
+            if len(base) == len(ours):
+                # The same tests in the same order; names can hold numbers that differ in the last digit.
+                ours = dict(zip(base, ours.values(), strict=True))
             passed = [k for k, v in base.items() if v == "ok"]
             bad = {k: ours.get(k, "did not run") for k in passed if ours.get(k) not in ("ok", "skip")}
             borrowed = {k: v for k, v in bad.items() if v.startswith("borrowed ")}

@@ -64,6 +64,7 @@ def on_call(code, _offset, function, _first):
     module = getattr(function, "__module__", None) or owner.__module__
     private = (not isinstance(module, str) or ".tests" in module or module.endswith(("_testutils", "_tstutils"))
                or module.startswith(("scipy._lib", "scipy._external", "scipy.conftest")))
+    private |= getattr(function, "__name__", "") == "_is_subdtype"  # asks for a dtype, computes nothing
     is_scipy = id(function) in THEIRS or (not private and module.startswith("scipy."))
     if is_scipy and not (inspect.isclass(function) and issubclass(function, BaseException)):
         borrowed.add(THEIRS.get(id(function)) or f"{module}.{getattr(function, '__qualname__', '?')}")

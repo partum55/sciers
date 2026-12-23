@@ -16,5 +16,9 @@ All notable changes to this project will be documented in this file.
   `Newton-CG`; `nnls` and `lsq_linear`.
 - `integrate`: rules for samples, `fixed_quad`, `newton_cotes`, `quad` with `dblquad`, `tplquad` and `nquad`, and
   `solve_ivp` with `RK23`, `RK45`, `DOP853`, `Radau` and `BDF`.
+- `interpolate`: `CubicSpline`, `PchipInterpolator`, `Akima1DInterpolator`, `PPoly`, `BPoly`, `BSpline`, `NdBSpline` and the
+  functions that make them, `splrep` and its family, `UnivariateSpline`, `interp1d`, `RegularGridInterpolator`, `interpn`,
+  `RBFInterpolator`, and the interpolators of Krogh and the barycentric formula.
+- `special`: 126 functions of `scipy.special` for real arguments.
 - `tests/scipy_suite.py` runs SciPy's own tests on sciers, and `PROGRESS.md` shows how much of SciPy is there.
 - Arrays pass between `numers` and `sciers` in Python without a copy.

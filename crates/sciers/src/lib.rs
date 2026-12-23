@@ -20,6 +20,7 @@ pub mod interpolate;
 pub mod linalg;
 pub mod optimize;
 mod par;
+pub mod special;
 
 pub use numers::{Array, DType, Error, Result, Scalar};
 

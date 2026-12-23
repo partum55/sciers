@@ -3,9 +3,9 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 7,908
-that SciPy itself passes, sciers passes 4,941; 1,057 pass but also call functions that only SciPy has, 1,257 need what is
-listed as not implemented below, and 653 fail for known differences, most of them dtypes that numers does not have
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 13,346
+that SciPy itself passes, sciers passes 6,606; 3,954 pass but also call functions that only SciPy has, 2,031 need what is
+listed as not implemented below, and 755 fail for known differences, most of them dtypes that numers does not have
 (`longdouble`, objects) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists them.
 [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
@@ -125,6 +125,66 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 `weight=` and `LowLevelCallable` in `quad`; `LSODA`, sparse Jacobians, `jac_sparsity=` and solver classes of your own in
 `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
 
+## `interpolate`
+
+| SciPy | Rust (`sciers::interpolate`) | Python (`sciers.interpolate`) |
+| --- | --- | --- |
+| `PPoly`, `BPoly`, `CubicSpline`, `CubicHermiteSpline`, `PchipInterpolator`, `Akima1DInterpolator`, `pchip_interpolate` | yes | yes |
+| `BSpline`, `NdBSpline`, `make_interp_spline`, `make_lsq_spline`, `make_smoothing_spline` | yes | yes |
+| `splrep`, `splprep`, `splev`, `splint`, `splder`, `splantider`, `sproot`, `spalde`, `insert` | by `BSpline` and `smooth_fit` | yes |
+| `UnivariateSpline`, `InterpolatedUnivariateSpline`, `LSQUnivariateSpline` | by `BSpline` and `smooth_fit` | yes |
+| `interp1d`, `KroghInterpolator`, `BarycentricInterpolator` and their functions | yes | yes |
+| `RegularGridInterpolator`, `interpn`, `RBFInterpolator` | yes | yes |
+
+### Differences
+
+- **`BSpline.design_matrix`** gives a dense array.
+- **`PPoly.roots` and `solve`** of several polynomials give nested lists: numers has no arrays of objects.
+- **Splines on grids** are solved directly, so `solver` and `solver_args` change nothing.
+- **`make_lsq_spline`** uses QR for both methods, and `set_smoothing_factor` fits from the start.
+- **`BSpline.integrate`** works for complex coefficients, and without extrapolation the spline is 0 outside its knots.
+- **`BarycentricInterpolator.add_xi`** is right for an even number of old points, where SciPy 1.18 mixes up signs.
+- **`RegularGridInterpolator`** of integers with descending points does not cut off fractions.
+
+### Not yet implemented
+
+`griddata` and the interpolators of scattered points in several dimensions; periodic `splrep` and `splprep` with `s > 0`
+or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `generate_knots`, `NdPPoly`, `AAA`,
+`FloaterHormannInterpolator`, `Rbf` and the splines of two variables.
+
+## `special`
+
+126 functions, in Rust as plain functions of `f64` and, over arrays, as `Function`:
+
+- **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `digamma`, `psi`, `polygamma`, `poch`, `beta`,
+  `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `binom`, `comb`, `perm`, `factorial`, `zeta`,
+  `zetac`
+- **Error functions**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`
+- **Bessel functions**: `jv`, `yv`, `iv`, `kv`, `ive`, `kve`, and those of the orders 0 and 1
+- **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, and the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
+  `stdtr` families
+- **Integrals**: `ellipk`, `ellipkm1`, `ellipe`, `expi`, `exp1`, `expn`, `sici`; and `lambertw`
+- **Orthogonal polynomials**: the `eval_` and `roots_` functions
+- **Elementary**: `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`, `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`,
+  `xlog1py`, `exprel`, `huber`, `boxcox`, `inv_boxcox`
+
+Most agree with SciPy to about 1e-14, relative to the value or, near a root, to the size of the function around it.
+
+### Differences
+
+- **Integers of every size compute as `float64`.**
+- **The functions are not ufuncs**: they take `out`, but not `where` or `dtype`, and have no methods.
+- **There is no `errstate`**: outside of a function's domain the result is NaN or infinite, without a warning.
+- **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN.
+- **`tol` of `lambertw`** changes nothing.
+- **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
+
+### Not yet implemented
+
+Complex arguments, but for `lambertw`; polynomials of fractional degree; exact factorials of arrays above 20!; and the
+other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, Struve, Mathieu and spheroidal ones,
+`factorial2`, `factorialk`, `stirling2` and the noncentral distributions.
+
 ## Not planned
 
 SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
@@ -132,9 +192,7 @@ SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `appr
 
 ## Not yet implemented
 
-- `interpolate`
 - `signal`
-- `special`
 - `stats`
 - `spatial`
 - `sparse`

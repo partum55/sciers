@@ -9,6 +9,7 @@ mod integrate;
 mod interpolate;
 mod linalg;
 mod optimize;
+mod special;
 
 use pyo3::prelude::*;
 
@@ -24,5 +25,6 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_interpolate", interpolate::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
     m.add("_optimize", optimize::module(m.py())?)?;
+    m.add("_special", special::module(m.py())?)?;
     Ok(())
 }

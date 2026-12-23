@@ -32,7 +32,7 @@ let x = linalg::solve(&a, &b)?;
 ```
 
 - **Built on `numers::Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) directly rather than `ndarray`.
-- **SciPy's scope.** So far the solvers and decompositions of `scipy.linalg`, minimization, roots and least squares from `scipy.optimize`, and `quad`, `solve_ivp` and the rules for samples from `scipy.integrate`; other modules follow.
+- **SciPy's scope.** So far the solvers and decompositions of `scipy.linalg`, minimization, roots and least squares from `scipy.optimize`, `quad` and `solve_ivp` from `scipy.integrate`, the splines and interpolators of `scipy.interpolate`, and 126 functions of `scipy.special`; other modules follow.
 - **Pure Rust.** The same crate is the core of the `sciers` Python package.
 - **Powered by `faer` and `rayon`.** Shares dependency versions with `numers`.
 
@@ -50,4 +50,4 @@ See the [API documentation](https://docs.rs/sciers), whose examples run as tests
 
 ## License
 
-[MIT](LICENSE). Parts of `optimize` and `integrate` follow SciPy, MINPACK and QUADPACK: see `THIRD_PARTY.md`.
+[MIT](LICENSE). Parts follow SciPy, MINPACK, QUADPACK, FITPACK and Boost: see `THIRD_PARTY.md`.

@@ -15,12 +15,14 @@ import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
 import sciers.optimize
+import sciers.special
 import scipy.integrate
 import scipy.interpolate
 import scipy.linalg
 import scipy.optimize
 import scipy.signal
 import scipy.sparse
+import scipy.special
 import scipy.stats
 from scipy._lib._array_api import xp_capabilities_table
 from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
@@ -115,12 +117,15 @@ def into(x):
 def swapped(ours, theirs=None):
     @functools.wraps(ours if theirs is None else theirs)
     def f(*args, **kwargs):
+        kwargs.pop("sig", None)  # which loop of a ufunc to run
         return out(ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
 
     f.from_sciers = True  # for scipy_suite_trace
     # SciPy's tests look up here with which array libraries a function works.
     if theirs in xp_capabilities_table:
         xp_capabilities_table[f] = xp_capabilities_table[theirs]
+    if isinstance(theirs, np.ufunc):
+        f.types, f.nin, f.nout = theirs.types, theirs.nin, theirs.nout
     return f
 
 
@@ -134,14 +139,14 @@ def solver(ours):
 
 
 for ours, theirs in ((sciers.integrate, scipy.integrate), (sciers.linalg, scipy.linalg),
-                     (sciers.optimize, scipy.optimize)):
+                     (sciers.optimize, scipy.optimize), (sciers.special, scipy.special)):
     for name in ours.__all__:
         if inspect.isfunction(getattr(ours, name)):
             old = getattr(theirs, name)
             new = swapped(getattr(ours, name), old)
             setattr(theirs, name, new)
             # Some tests take it from the private module that defines it.
-            private = sys.modules.get(old.__module__)
+            private = scipy.special._ufuncs if isinstance(old, np.ufunc) else sys.modules.get(old.__module__)
             if getattr(private, name, None) is old:
                 setattr(private, name, new)
 
