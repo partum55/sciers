@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 import scipy
@@ -152,6 +153,26 @@ def progress():
     print(text)
 
 
+def submit(pool, modules, folder):
+    """Runs of every module without and with the swap, those of the largest files first, so that none of them is left to
+    run alone at the end; and the seconds that each took.
+    """
+    seconds = {}
+
+    def timed(m, swap):
+        start = time.monotonic()
+        result = run(m, swap, folder)
+        seconds[m, swap] = time.monotonic() - start
+        return result
+
+    def size(m):
+        package, _, name = m.rpartition("/")
+        return (pathlib.Path(scipy.__file__).parent / package / "tests" / f"{name}.py").stat().st_size
+
+    largest_first = sorted(modules, key=size, reverse=True)
+    return {(m, swap): pool.submit(timed, m, swap) for m in largest_first for swap in (False, True)}, seconds
+
+
 def main():
     args = sys.argv[1:]
     if "--progress" in args:
@@ -161,7 +182,7 @@ def main():
     known = {line for line in KNOWN.read_text().splitlines() if line and not line.startswith("#")}
     table, broken, lacking = [], {}, collections.Counter()
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        runs = {(m, swap): pool.submit(run, m, swap, folder) for m in modules for swap in (False, True)}
+        runs, seconds = submit(pool, modules, folder)
         for m in modules:
             base, ours = runs[m, False].result(), runs[m, True].result()
             if len(base) == len(ours):
@@ -183,6 +204,8 @@ def main():
     for row in [*table, ("all", *(sum(r[i] for r in table) for i in range(1, 6)))]:
         print("| " + " | ".join(map(str, row)) + " |")
     print("Most often used from SciPy:", ", ".join(f"{k} ({n})" for k, n in lacking.most_common(12)))
+    slowest = sorted(seconds, key=seconds.get, reverse=True)[:5]
+    print("Slowest:", ", ".join(f"{m}{' with sciers' if swap else ''} {seconds[m, swap]:.0f}s" for m, swap in slowest))
     print(f"{len(broken) - len(new)} of the broken ones are known, {len(new)} are new.")
     if write:
         head = "# Tests of SciPy that fail with sciers, by known differences (see COMPATIBILITY.md).\n"

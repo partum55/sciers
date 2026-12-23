@@ -17,6 +17,7 @@ import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
 import sciers.optimize
+import sciers.spatial
 import sciers.special
 import scipy.integrate
 import scipy.interpolate
@@ -24,6 +25,7 @@ import scipy.linalg
 import scipy.optimize
 import scipy.signal
 import scipy.sparse
+import scipy.spatial
 import scipy.special
 import scipy.stats
 from scipy._lib._array_api import xp_capabilities_table
@@ -119,7 +121,8 @@ def into(x):
 def swapped(ours, theirs=None):
     @functools.wraps(ours if theirs is None else theirs)
     def f(*args, **kwargs):
-        kwargs.pop("sig", None)  # which loop of a ufunc to run
+        if isinstance(theirs, np.ufunc):
+            kwargs.pop("sig", None)  # which loop of a ufunc to run
         return out(ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
 
     f.from_sciers = True  # for scipy_suite_trace
@@ -239,6 +242,54 @@ for theirs in (scipy.interpolate, _fitpack_py, _fitpack2, _rbfinterp):
             setattr(theirs, name, swapped(getattr(ours, name), getattr(theirs, name)))
         elif theirs is scipy.interpolate or (theirs in (_fitpack2, _rbfinterp) and hasattr(theirs, name)):
             setattr(theirs, name, proxied(getattr(ours, name), getattr(theirs, name)))
+
+
+# -- scipy.spatial -----------------------------------------------------------------------------------------------------
+
+def named_metrics(name, at):
+    """``cdist`` and ``pdist`` recognise their functions of pairs by name, which ``into`` would take from them."""
+    theirs, ours = scipy.spatial.distance, sciers.spatial.distance
+    pairs = {getattr(theirs, key): getattr(ours, key) for key in ours.__all__}
+    usual = getattr(theirs, name)
+
+    @functools.wraps(usual)
+    def f(*args, **kwargs):
+        metric = args[at] if len(args) > at else kwargs.get("metric")
+        if not inspect.isfunction(metric) or metric not in pairs:
+            return usual(*args, **kwargs)
+        kwargs["metric"] = pairs[metric]
+        args = args[:at] + args[at + 1:]
+        return out(getattr(ours, name)(*map(into, args), **kwargs))
+
+    setattr(theirs, name, f)
+
+
+named_metrics("pdist", 1)
+named_metrics("cdist", 2)
+
+
+def query_ball_point(self, x, *args, **kwargs):
+    """Many points get an array of lists, which ``numers`` cannot hold."""
+    found = out(self._ours.query_ball_point(into(x), *args, **kwargs))
+    shape = np.shape(x)[:-1]
+    if shape and type(found) is list:
+        objects = np.empty(shape, dtype=object)
+        for i in np.ndindex(shape):
+            objects[i] = functools.reduce(lambda v, j: v[j], i, found)
+        return objects
+    return found
+
+
+for name in ("cKDTree", "KDTree", "Rectangle"):
+    ours = getattr(sciers.spatial, name)
+    stand_in = proxied(ours, getattr(scipy.spatial, name))
+    if name != "Rectangle":
+        stand_in.query_ball_point = query_ball_point
+    setattr(scipy.spatial, name, stand_in)
+scipy.spatial.cKDTree.register(scipy.spatial.KDTree)
+for name in ("node", "leafnode", "innernode"):
+    setattr(scipy.spatial.KDTree, name, getattr(sciers.spatial.KDTree, name))
+scipy.spatial._ckdtree.cKDTreeNode = sciers.spatial._kdtree.cKDTreeNode
 
 
 # fft: the tests of _duccfft and of fftlog take some functions from the modules behind scipy.fft.

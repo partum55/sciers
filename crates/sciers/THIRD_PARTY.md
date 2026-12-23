@@ -1,7 +1,8 @@
 # Third-party notices
 
-Parts of `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::signal` and `sciers::special`, and of the
-Python package in `python/sciers`, are translations of, or closely follow, the software below.
+Parts of `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`, `sciers::signal`,
+`sciers::spatial` and `sciers::special`, and of the Python package in `python/sciers`, are translations of, or closely
+follow, the software below.
 
 `integrate::quad` follows the algorithms of QUADPACK (R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K.
 Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Hairer, as SciPy has them.
@@ -12,7 +13,9 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
-its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`. The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
+its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`. In
+`spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial".
+The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -73,6 +76,20 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## spatial
+
+These parts of `scipy/spatial` have authors of their own, and are under the same terms as SciPy above.
+
+- The distances follow `src/distance_impl.h` and `distance_pybind.cpp`, and `python/sciers/spatial` follows
+  `distance.py`: Copyright (c) 2007, 2008, Damian Eads. All rights reserved. (New BSD license; the three conditions and the
+  disclaimer are those above, with the author's name in the third.)
+- The kd-tree follows `ckdtree/`, `_ckdtree.pyx` and `_kdtree.py`: Copyright Anne M. Archibald 2008; additional
+  contributions by Patrick Varilly and Sturla Molden 2012; revision by Sturla Molden 2015; balanced construction written
+  by Jake Vanderplas for scikit-learn. Released under the SciPy license.
+- `directed_hausdorff` follows `_hausdorff.pyx`: Copyright (C) Tyler Reddy, Richard Gowers, and Max Linke, 2016.
+  Distributed under the same BSD license as SciPy.
+- `procrustes` follows `_procrustes.py`, written by Justin Kucynski and ported from scikit-bio by Yoshiki Vazquez-Baeza.
 
 ## MINPACK
 
@@ -153,3 +170,29 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## ndimage
+
+`sciers::ndimage` follows the C code in `scipy/ndimage/src` by Peter J. Verveer (`ni_filters.c`, `ni_support.c`,
+`ni_morphology.c`, `ni_measure.c`, `ni_interpolation.c`, `ni_fourier.c`, `nd_image.c`), under the licence below, and
+`ni_splines.c` and `_ni_label.pyx` there, which are under SciPy's licence above. `python/sciers/ndimage.py` follows the
+Python modules of `scipy.ndimage`.
+
+Copyright (C) 2003-2005 Peter J. Verveer
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+3. The name of the author may not be used to endorse or promote products derived from this software without specific
+   prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

@@ -220,7 +220,43 @@ numers, except that `xp=` of `fftfreq` and `rfftfreq` converts the result.
 
 ## `ndimage`
 
-Nothing yet.
+All 75 public functions are in Python. In Rust, `sciers::ndimage` has what computes: the other functions are a few
+lines of Python on top of these.
+
+| SciPy | Rust (`sciers::ndimage`) | Python (`sciers.ndimage`) |
+| --- | --- | --- |
+| `correlate1d`, `correlate`, `uniform_filter1d`, `minimum_filter1d`, `maximum_filter1d`, `generic_filter1d` | same names | yes |
+| `minimum_filter`, `maximum_filter`, `rank_filter`, `generic_filter` | same names | yes |
+| the `gaussian`, `sobel`, `prewitt`, `laplace`, `median`, `percentile`, `uniform`, `convolve` and `vectorized` filters | `gaussian_kernel1d`, and the above | yes |
+| `generate_binary_structure`, `binary_erosion`, `binary_dilation` | same names | yes |
+| the other binary and the grey morphology | the above and the filters | yes |
+| `distance_transform_bf`, `distance_transform_cdt`, `distance_transform_edt` | same names | yes |
+| `label`, `find_objects`, `value_indices`, `watershed_ift` | same names | yes |
+| measurements of labelled regions | `label_positions`, `grouped_sums`, `grouped_order` | yes |
+| `spline_filter1d`, `spline_filter`, `map_coordinates`, `affine_transform`, `geometric_transform` | same names | yes |
+| `shift`, `zoom`, `rotate` | `zoom_shift`, `affine_transform` | yes |
+| `fourier_gaussian`, `fourier_uniform`, `fourier_ellipsoid`, `fourier_shift` | `fourier_filter`, `fourier_shift` | yes |
+
+### Differences
+
+- Big-endian arrays are refused: numers has none.
+- The functions given to `generic_filter`, `generic_filter1d`, `labeled_comprehension` and `vectorized_filter` receive
+  numers arrays.
+- numers has no arrays of objects: `labeled_comprehension` with `out_dtype=object`, and so `histogram` with an array of
+  labels, give a list.
+- Of several equal smallest or largest elements of a region, `minimum_position` and the like give the first smallest
+  and the last largest. SciPy's choice among them follows its unstable sort.
+- Filters compute in `float64`, so `int64` and `uint64` values beyond 2^53 are rounded. SciPy's rank filters of one
+  axis keep them exact.
+- For infinite coordinates, and ones beyond what an integer holds, SciPy's results come out of conversions that C
+  leaves undefined; those of sciers differ in the modes that repeat the array.
+- For arrays of no dimensions, `distance_transform_cdt` and `center_of_mass` give a result where SciPy raises.
+- `rotate` takes its sine and cosine from the C library, which can differ from `scipy.special.sindg` in the last bit.
+- `map_coordinates`, `affine_transform`, `shift`, `zoom` and `rotate` use threads for large outputs.
+
+### Not yet implemented
+
+- `LowLevelCallable` as the function of `generic_filter`, `generic_filter1d` and `geometric_transform`.
 
 ## `signal`
 
@@ -258,7 +294,35 @@ All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's s
 
 ## `spatial`
 
-Nothing yet.
+| SciPy | Rust (`sciers::spatial`) | Python (`sciers.spatial`) |
+| --- | --- | --- |
+| `distance.pdist`, `distance.cdist` with every metric and functions of two vectors | yes (`distance`) | yes |
+| `distance.squareform`, `distance.directed_hausdorff` | yes | yes |
+| the distances of two vectors, `is_valid_dm`, `is_valid_y`, `num_obs_dm` | by `cdist` | yes |
+| `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
+| `Rectangle` | no | yes |
+| `procrustes`, `geometric_slerp` | yes | yes |
+
+Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
+pairs that SciPy's does.
+
+### Differences
+
+- **Kd-trees copy the data**, so `tree.data` changed afterwards does not change the tree.
+- **The order of the points in a leaf** is not SciPy's, which is that of its C++ library's `nth_element`: `indices`,
+  results that are not sorted, and which of equally near points is returned may differ.
+- **`query_ball_point`** of several points gives nested lists: numers has no arrays of objects.
+- **`workers`** is checked and changes nothing; `SCIERS_NUM_THREADS` sets the number of threads.
+- **Arrays of objects and `longdouble`** are not taken, also with a function as the metric: numers has no such dtypes.
+- **`minkowski` with `p <= 0`** raises a `ValueError` also by its name, where SciPy 1.18 computes.
+- **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
+  weights takes them as they are, as SciPy does).
+- **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+
+### Not yet implemented
+
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; `transform`; and
+the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`
 
