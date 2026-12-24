@@ -98,16 +98,10 @@ fn leaf<W: Num>(a: MatRef<'_, W>, b: MatRef<'_, W>, mut c: MatMut<'_, W>, smin: 
                 for j in 0..nb {
                     let mut v = c[(i0 + i, l + j)];
                     for h in end..m {
-                        let (x, y) = (a[(i0 + i, h)], c[(h, l + j)]);
-                        if x != zero && y != zero {
-                            v += -(x * y);
-                        }
+                        v += -(a[(i0 + i, h)] * c[(h, l + j)]);
                     }
                     for h in 0..l {
-                        let (x, y) = (c[(i0 + i, h)], b[(h, l + j)]);
-                        if x != zero && y != zero {
-                            v += -(x * y);
-                        }
+                        v += -(c[(i0 + i, h)] * b[(h, l + j)]);
                     }
                     let row = i * nb + j;
                     rhs[row] = v;

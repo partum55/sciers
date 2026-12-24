@@ -516,6 +516,33 @@ def test_expm_frechet(size, dtype):
         np.testing.assert_allclose(ours.expm_cond(a), sl.expm_cond(a), rtol=1e-8)
 
 
+def test_results_are_tuples_and_stacks_of_pencils():
+    a, b = random(2, 3, 4, 4), random(2, 3, 4, 4, seed=1)
+    for name, args in (("qz", (a, b)), ("ordqz", (a, b)), ("rsf2csf", ours.schur(a)), ("expm_frechet", (a, b))):
+        out = getattr(ours, name)(*args)
+        assert isinstance(out, tuple)
+        for x, y in zip(out, getattr(ours, name)(*(x[1, 2] for x in args))):
+            np.testing.assert_allclose(np.asarray(x[1, 2]), np.asarray(y))
+
+
+def test_ordqz_singular_pencil():
+    a, b = np.diag([0.0, 1.0]), np.diag([0.0, 0.5])
+    for sort, first in (("rhp", 2), ("ouc", 2)):
+        _, _, alpha, beta, _, _ = arrays(*ours.ordqz(a, b, sort=sort))
+        assert alpha[0] / beta[0] == first and alpha[1] == beta[1] == 0
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+def test_schur_of_an_exponential_of_a_sparse_matrix(dtype):
+    a = np.zeros((400, 400))
+    rng = np.random.default_rng(100)
+    i, j = rng.integers(0, 399, 500), rng.integers(0, 399, 500)
+    a[i, j] = rng.random(500)
+    e = sl.expm(a).astype(dtype)
+    t, z = arrays(*ours.schur(e))
+    check_schur(e, t, z, 1e-12)
+
+
 def test_stacks_and_shapes():
     a = random(2, 3, 4, 4) / 3 + np.eye(4)
     for name in FUNCTIONS[1:]:

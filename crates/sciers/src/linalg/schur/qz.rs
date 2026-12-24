@@ -7,7 +7,7 @@ use numers::{Array, DType, Error, Result};
 
 use super::super::decomp::{normalized, pow2, scaled};
 use super::{
-    Num, Pencil, adjoint, array, block, complex_of, left_vector, max_abs, mul, not_finite,
+    Num, Pencil, adjoint, array, block, complex_of, eye, left_vector, max_abs, mul, not_finite,
     square_matrix, unitary, vector, vector_of, widened, with_wide,
 };
 use crate::field::{owned, work_dtype};
@@ -38,8 +38,11 @@ pub(super) fn qz_of<W: Num>(a: Mat<W>, b: Mat<W>) -> Result<Pencil<W>> {
     let (b, eb) = scaled(b).ok_or_else(not_finite)?;
     let mut p = par::with(n, |par| {
         // b = q r, then both to Hessenberg-triangular form.
-        let qr = b.qr();
-        let mut q = qr.compute_Q();
+        // A triangular b stays as it is, which keeps the diagonals of a singular pencil.
+        let mut q = match (0..n).all(|j| (j + 1..n).all(|i| b[(i, j)] == W::zero())) {
+            true => eye(n),
+            false => b.qr().compute_Q(),
+        };
         let mut h = mul(adjoint(q.as_ref()).as_ref(), a.as_ref());
         let mut t = mul(adjoint(q.as_ref()).as_ref(), b.as_ref());
         for j in 0..n {
@@ -47,10 +50,7 @@ pub(super) fn qz_of<W: Num>(a: Mat<W>, b: Mat<W>) -> Result<Pencil<W>> {
                 t[(i, j)] = W::zero();
             }
         }
-        let mut z = Mat::<W>::zeros(n, n);
-        for i in 0..n {
-            z[(i, i)] = W::one();
-        }
+        let mut z = eye::<W>(n);
         if n > 1 {
             let params: gen_hessenberg::GeneralizedHessenbergParams = Auto::<W>::auto();
             let mut mem = MemBuffer::new(gen_hessenberg::generalized_hessenberg_scratch::<W>(

@@ -113,15 +113,18 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 
 #### Differences
 
-- **The Schur and QZ forms are not LAPACK's.** They come from the QZ iterations of `faer`, so the order of the
-  eigenvalues, and signs and phases in the factors, can differ from SciPy's. The results have the same shapes, dtypes
-  and properties.
+- **The Schur and QZ forms are not LAPACK's.** The Schur form comes from QR iterations of `sciers`, the QZ form from
+  those of `faer`, so the order of the eigenvalues, and signs and phases in the factors, can differ from SciPy's. The
+  results have the same shapes, dtypes and properties.
 - **`qz` and `ordqz` raise `LinAlgError` where the iterations do not converge**; SciPy's `qz` warns.
 - **Everything is computed in double precision** and given in the precision of the arguments. Where SciPy gives a
   double precision result for single precision arguments (`logm`, `fractional_matrix_power`, `expm_frechet`), the
   precision can differ.
 - **`solve_sylvester` and the Lyapunov solvers do not scale against overflow**, as LAPACK's `trsyl` does.
 - **`sqrtm` of a single number is its square root**; SciPy 1.18 gives the exponential of a scalar.
+- **`sqrtm` of a matrix without a square root** (a nilpotent one) warns as SciPy does, and the entries that are not
+  numbers can be `inf` where SciPy has `NaN`.
+- **Long double input of `sqrtm`** is computed and given in double precision.
 - **`lwork`, `overwrite_*` and `method="SPS"` change nothing**: inputs are never written to.
 
 ## `optimize`

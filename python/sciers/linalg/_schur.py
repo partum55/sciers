@@ -122,7 +122,7 @@ def rsf2csf(T, Z, check_finite=True):
             raise ValueError(f"Input '{name}' must be square.")
     if T.shape[0] != Z.shape[0]:
         raise ValueError(f"Input array shapes must match: Z: {Z.shape} vs. T: {T.shape}")
-    return _rs.rsf2csf(T, Z)
+    return tuple(_rs.rsf2csf(T, Z))
 
 
 def _pencil(A, B, output, check_finite):
@@ -145,7 +145,7 @@ def qz(A, B, output="real", lwork=None, sort=None, overwrite_a=False, overwrite_
     if sort is not None:
         raise ValueError("The 'sort' input of qz() has to be None and will be removed in a future release. "
                          "Use ordqz instead.")
-    return _rs.qz(*_pencil(A, B, output, check_finite))
+    return tuple(_rs.qz(*_pencil(A, B, output, check_finite)))
 
 
 def _ratios(alpha, beta):
@@ -177,7 +177,7 @@ def ordqz(A, B, sort="lhp", output="real", overwrite_a=False, overwrite_b=False,
         select = _PENCIL_REGIONS[sort]
     else:
         raise ValueError("sort parameter must be None, a callable, or one of ('lhp','rhp','iuc','ouc')")
-    return _rs.ordqz(a, b, select)
+    return tuple(_rs.ordqz(a, b, select))
 
 
 # -- matrix equations -------------------------------------------------------------------------------------------------
@@ -289,6 +289,10 @@ def solve_discrete_are(a, b, q, r, e=None, s=None, balanced=True):
 
 def sqrtm(A):
     """The principal square root of a square matrix, or of each in a stack."""
+    # numers has no long doubles.
+    long = getattr(getattr(A, "dtype", None), "char", "")
+    if long in ("g", "G"):
+        A = A.astype(long.replace("g", "d").replace("G", "D"))
     a = _nm.asarray(A)
     if a.size == 1 and a.ndim < 2:
         a = a.reshape(1, 1)

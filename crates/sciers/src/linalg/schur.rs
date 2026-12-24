@@ -14,7 +14,7 @@ mod qr;
 mod qz;
 mod sylvester;
 
-use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
+use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::ComputeEigenvectors;
 use faer::linalg::gevd::{self, GeneralizedSchurParams};
 use faer::linalg::matmul::matmul;
@@ -73,9 +73,9 @@ impl Num for f64 {
     ) {
         use gevd::qz_real::{hessenberg_to_qz, hessenberg_to_qz_scratch};
         let n = h.nrows();
-        let params: GeneralizedSchurParams = Auto::<f64>::auto();
+        let params = unblocked::<f64>();
         let (mut re, mut im, mut beta) = (Col::zeros(n), Col::zeros(n), Col::zeros(n));
-        let mut mem = roomy::<f64>(hessenberg_to_qz_scratch::<f64>(n, par, params), n);
+        let mut mem = MemBuffer::new(hessenberg_to_qz_scratch::<f64>(n, par, params));
         hessenberg_to_qz(
             h,
             t,
@@ -108,9 +108,9 @@ impl Num for c64 {
     ) {
         use gevd::qz_cplx::{hessenberg_to_qz, hessenberg_to_qz_scratch};
         let n = h.nrows();
-        let params: GeneralizedSchurParams = Auto::<c64>::auto();
+        let params = unblocked::<c64>();
         let (mut alpha, mut beta) = (Col::zeros(n), Col::zeros(n));
-        let mut mem = roomy::<c64>(hessenberg_to_qz_scratch::<c64>(n, par, params), n);
+        let mut mem = MemBuffer::new(hessenberg_to_qz_scratch::<c64>(n, par, params));
         hessenberg_to_qz(
             h,
             t,
@@ -126,11 +126,13 @@ impl Num for c64 {
     }
 }
 
-/// faer 0.24 underestimates the scratch space of its QZ iterations (from order 75 or so) and of
-/// the eigenvectors of its generalized problem, and panics: this adds room for two matrices.
-fn roomy<W: Num>(req: StackReq, n: usize) -> MemBuffer {
-    let square = faer::linalg::temp_mat_scratch::<W>(n + 8, n + 8);
-    MemBuffer::new(req.and(square).and(square))
+/// Parameters of faer's QZ iterations without blocking: the blocked ones of faer 0.24 lose
+/// orthogonality (1e-11 at order 78) and underestimate their scratch space.
+// ponytail: single bulge, one thread; large pencils wait for a fixed faer.
+fn unblocked<W: Num>() -> GeneralizedSchurParams {
+    let mut params: GeneralizedSchurParams = Auto::<W>::auto();
+    params.blocking_threshold = usize::MAX;
+    params
 }
 
 /// Runs `$body` with `$W` as `c64` if `$dtype` is complex, else `f64`.
@@ -413,7 +415,11 @@ impl<W: Num> Pencil<W> {
                 None => (W::one(), W::zero(), W::one()),
             };
             let x0 = t22 * s[(0, 1)] - s[(1, 1)] * t12;
-            let x1 = s[(1, 1)] * t11 - t22 * s[(0, 0)];
+            let mut x1 = s[(1, 1)] * t11 - t22 * s[(0, 0)];
+            // Every vector is one of them if the second of the pair is 0 / 0.
+            if x0 == W::zero() && x1 == W::zero() {
+                x1 = W::one();
+            }
             let v = unitary(x0, x1);
             let u = match &t {
                 None => v.clone(),

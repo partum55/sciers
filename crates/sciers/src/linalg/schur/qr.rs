@@ -96,28 +96,47 @@ pub(super) fn real(h: &mut Mat<f64>, z: &mut Mat<f64>) -> bool {
         }
         (left, since) = (left - 1, since + 1);
         let i = end - 1;
-        // The sum and the product of the two shifts: those of the eigenvalues of the last block,
-        // and now and then others, to break a cycle. All divided by `unit` against underflow.
-        let last = [h[(i - 1, i - 1)], h[(i - 1, i)], h[(i, i - 1)], h[(i, i)]];
-        let first = [h[(l, l)], h[(l, l + 1)], h[(l + 1, l)], h[(l + 1, l + 1)]];
-        let next = h[(l + 2, l + 1)];
-        let unit = last
-            .iter()
-            .chain(&first)
-            .fold(next.abs(), |m, x| m.max(x.abs()));
-        let [a, b, c, d] = last.map(|x| x / unit);
-        let (mut sum, mut product) = (a + d, a * d - b * c);
+        // The shifts are the eigenvalues of the last block of two, [p, q; r, t], and now and then
+        // those of another, to break a cycle.
+        let [mut p, mut q, mut r, mut t] =
+            [h[(i - 1, i - 1)], h[(i - 1, i)], h[(i, i - 1)], h[(i, i)]];
         if since % 10 == 0 {
-            let s = c.abs() + (h[(i - 1, i - 2)] / unit).abs();
-            (sum, product) = (2.0 * d + 1.5 * s, d * d + 1.5 * d * s + s * s);
+            let size = r.abs() + h[(i - 1, i - 2)].abs();
+            [p, q, r, t] = [t + 0.75 * size, -0.4375 * size, size, t + 0.75 * size];
         }
-        let [a, b, c, d] = first.map(|x| x / unit);
-        let mut x = a * a + b * c - sum * a + product;
-        let mut y = c * (a + d - sum);
-        let mut w = c * (next / unit);
-        for k in l..i {
+        let unit = [p, q, r, t, h[(i - 1, i - 2)]]
+            .iter()
+            .fold(0.0, |m: f64, x| m.max(x.abs()));
+        // The sweep may start below the top of the block, where two elements under the diagonal
+        // are so small together that the one above the start does not count.
+        let mut m = i - 2;
+        let (mut x, mut y, mut w) = loop {
+            let [a, b, c, d] = [h[(m, m)], h[(m, m + 1)], h[(m + 1, m)], h[(m + 1, m + 1)]];
+            let next = h[(m + 2, m + 1)];
+            // The first column of (h - shift)(h - other shift), written with differences, which
+            // are accurate where the eigenvalues are close; divided by squares against overflow.
+            let size = [a, b, c, d, next].iter().fold(unit, |s, x| s.max(x.abs()));
+            let scaled = |x: f64| x / size;
+            let (dp, dt) = (scaled(a - p), scaled(a - t));
+            let column = (
+                dp * dt - scaled(q) * scaled(r) + scaled(b) * scaled(c),
+                scaled(c) * (dp + scaled(d - t)),
+                scaled(c) * scaled(next),
+            );
+            if m == l {
+                break column;
+            }
+            let around = h[(m - 1, m - 1)].abs() + a.abs() + d.abs();
+            if h[(m, m - 1)].abs() * (column.1.abs() + column.2.abs())
+                <= f64::EPSILON * column.0.abs() * around
+            {
+                break column;
+            }
+            m -= 1;
+        };
+        for k in m..i {
             let three = k + 2 <= i;
-            if k > l {
+            if k > m {
                 (x, y) = (h[(k, k - 1)], h[(k + 1, k - 1)]);
                 w = if three { h[(k + 2, k - 1)] } else { 0.0 };
             }
@@ -129,12 +148,14 @@ pub(super) fn real(h: &mut Mat<f64>, z: &mut Mat<f64>) -> bool {
             let alpha = -(x * x + y * y + w * w).sqrt().copysign(x);
             let v0 = x - alpha;
             let (v, tau) = ([y / v0, w / v0], -v0 / alpha);
-            if k > l {
+            if k > m {
                 h[(k, k - 1)] = alpha * size;
                 h[(k + 1, k - 1)] = 0.0;
                 if three {
                     h[(k + 2, k - 1)] = 0.0;
                 }
+            } else if k > l {
+                h[(k, k - 1)] *= 1.0 - tau;
             }
             for j in k..n {
                 let col = &mut h.col_as_slice_mut(j)[k..];
@@ -196,9 +217,22 @@ pub(super) fn complex(h: &mut Mat<c64>, z: &mut Mat<c64>) -> bool {
         if since % 10 == 0 {
             shift = d + c64::new(0.75, 0.5) * c.norm();
         }
-        let (mut x, mut y) = (h[(l, l)] - shift, h[(l + 1, l)]);
-        for k in l..i {
-            if k > l {
+        // The sweep may start below the top of the block, where two elements under the diagonal
+        // are so small together that the one above the start does not count.
+        let mut m = i - 1;
+        let (mut x, mut y) = loop {
+            let column = (h[(m, m)] - shift, h[(m + 1, m)]);
+            if m == l {
+                break column;
+            }
+            let around = h[(m - 1, m - 1)].norm() + h[(m, m)].norm() + h[(m + 1, m + 1)].norm();
+            if h[(m, m - 1)].norm() * column.1.norm() <= f64::EPSILON * column.0.norm() * around {
+                break column;
+            }
+            m -= 1;
+        };
+        for k in m..i {
+            if k > m {
                 (x, y) = (h[(k, k - 1)], h[(k + 1, k - 1)]);
             }
             // The rotation [[cs, sn], [-conj(sn), cs]] that takes (x, y) to (r, 0).
@@ -213,9 +247,11 @@ pub(super) fn complex(h: &mut Mat<c64>, z: &mut Mat<c64>) -> bool {
                 x / ax
             };
             let (cs, sn) = (ax / r, phase * y.conj() / r);
-            if k > l {
+            if k > m {
                 h[(k, k - 1)] = phase * r;
                 h[(k + 1, k - 1)] = zero;
+            } else if k > l {
+                h[(k, k - 1)] *= cs;
             }
             for j in k..n {
                 let col = &mut h.col_as_slice_mut(j)[k..k + 2];
