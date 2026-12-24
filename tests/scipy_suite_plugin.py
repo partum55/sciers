@@ -5,12 +5,14 @@ functions that the tests pass in. What is under test is what sciers computes, ac
 """
 
 import abc
+import copy
 import functools
 import importlib
 import inspect
 import multiprocessing
 import sys
 import types
+import weakref
 
 import numers
 import numpy as np
@@ -422,3 +424,241 @@ def smoothed(*args, _smooth=scipy.signal.whittaker_henderson, **kwargs):
 
 
 scipy.signal.whittaker_henderson = smoothed
+
+
+# -- scipy.sparse ------------------------------------------------------------------------------------------------------
+
+# Its classes have operators, are subclassed and told apart, so they get stand-ins of their own. SciPy's ``longdouble``
+# types are not in ``numers``.
+scipy.sparse._sputils.supported_dtypes[:] = [t for t in scipy.sparse._sputils.supported_dtypes
+                                             if t not in (np.longdouble, np.clongdouble)]
+
+DUNDERS = ("__abs__", "__add__", "__bool__", "__contains__", "__delitem__", "__eq__", "__ge__", "__getitem__",
+           "__gt__", "__iadd__", "__imul__", "__ior__", "__isub__", "__iter__", "__itruediv__", "__le__", "__len__",
+           "__lt__", "__matmul__", "__mul__", "__ne__", "__neg__", "__or__", "__pow__", "__radd__", "__repr__",
+           "__reversed__", "__rmatmul__", "__rmul__", "__ror__", "__round__", "__rsub__", "__rtruediv__",
+           "__setitem__", "__str__", "__sub__", "__truediv__")
+# Those of spmatrix whose two-dimensional results SciPy gives as ``np.matrix``, which ``numers`` has not.
+MATRIX = ("todense", "sum", "mean", "argmax", "argmin", "maximum", "minimum", "__add__", "__radd__", "__sub__",
+          "__rsub__", "__truediv__", "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__")
+STANDS = weakref.WeakValueDictionary()
+ARRAYS = weakref.WeakValueDictionary()  # so that an attribute is the same array each time
+stands = {}
+
+
+def sin(x):
+    """An argument of a test as ``sciers.sparse`` takes it."""
+    if isinstance(x, SparseStand):
+        return x._ours
+    if isinstance(x, np.ndarray):
+        if x.dtype == object:
+            return [sin(v) for v in x]
+        try:
+            return numers.asarray(x.view(np.ndarray))
+        except TypeError:  # a type that ``numers`` has not
+            return x
+    if isinstance(x, np.generic):
+        return numers.asarray(x)[()]
+    if isinstance(x, scipy.sparse._base._spbase):  # an object that a function still of SciPy made
+        cls = getattr(sciers.sparse, type(x).__name__)
+        if x.format in ("csr", "csc", "bsr"):
+            return cls(tuple(map(sin, (x.data, x.indices, x.indptr))), shape=x.shape)
+        if x.format == "coo":
+            return cls((sin(x.data), tuple(map(sin, x.coords))), shape=x.shape)
+        return cls(sin(x.tocsr()))
+    if type(x) in (tuple, list):
+        return type(x)(map(sin, x))
+    if type(x) is slice:
+        return slice(sin(x.start), sin(x.stop), sin(x.step))
+    if type(x) is dict:
+        return {sin(k): sin(v) for k, v in x.items()}
+    if inspect.isroutine(x) or type(x) is functools.partial:
+        return lambda *args, **kwargs: sin(x(*map(sout, args), **{k: sout(v) for k, v in kwargs.items()}))
+    return x
+
+
+def sout(x):
+    """A result of ``sciers.sparse`` as SciPy would give it."""
+    if type(x) in stands:
+        stand = STANDS.get(id(x))
+        if stand is None:
+            stand = object.__new__(stands[type(x)])
+            object.__setattr__(stand, "_ours", x)
+            STANDS[id(x)] = stand
+        return stand
+    if isinstance(x, numers.Array):
+        array = ARRAYS.get(id(x))
+        if array is None:
+            array = ARRAYS[id(x)] = out(x)
+        return array
+    if isinstance(x, numers.generic):
+        return out(x)
+    if isinstance(x, numers.dtype):
+        return np.dtype(x.name)
+    if inspect.isclass(x) and issubclass(x, numers.generic):
+        return np.dtype(x).type
+    if type(x) in (tuple, list):
+        return type(x)(map(sout, x))
+    if type(x) is dict:
+        return {sout(k): sout(v) for k, v in x.items()}
+    if isinstance(x, types.GeneratorType):
+        return map(sout, x)
+    return x
+
+
+def sparse_call(name, function, args, kwargs, matrix=False):
+    given = [*args, *kwargs.values()]
+    result = function(*map(sin, args), **{k: sin(v) for k, v in kwargs.items()})
+    if result is NotImplemented:
+        return result
+    result = sout(result)
+    if isinstance(result, np.ndarray):
+        for a in given:  # ``out=`` comes back as the same array
+            if (isinstance(a, np.ndarray) and a.shape == result.shape and a.dtype == result.dtype
+                    and a.ctypes.data == result.ctypes.data):
+                return a
+        if result.ndim == 2 and (matrix and name in MATRIX or any(isinstance(a, np.matrix) for a in given)):
+            return result.view(np.matrix)
+    return result
+
+
+class SparseStand(metaclass=abc.ABCMeta):
+    __slots__ = ("__weakref__", "_ours")
+    __array_priority__ = 10.1
+    __class_getitem__ = classmethod(types.GenericAlias)
+    __hash__ = None
+
+    def __init__(self, *args, **kwargs):
+        ours = self._kind(*map(sin, args), **{k: sin(v) for k, v in kwargs.items()})
+        object.__setattr__(self, "_ours", ours)
+        STANDS[id(ours)] = self
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name == "_ours":
+            raise AttributeError(name)
+        value = getattr(self._ours, name)
+        if name in ("rows", "data") and self._ours.format == "lil":
+            lists = np.empty(len(value), dtype=object)
+            for i, row in enumerate(value):
+                lists[i] = row
+            return lists
+        if not inspect.isroutine(value):
+            return sout(value)
+        matrix = isinstance(self._ours, sciers.sparse.spmatrix)
+
+        def f(*args, **kwargs):
+            return sparse_call(name, value, args, kwargs, matrix)
+
+        f.__name__, f.__doc__, f.from_sciers = name, value.__doc__, True
+        return f
+
+    def __setattr__(self, name, value):
+        setattr(self._ours, name, sin(value))
+
+    @property
+    def __dict__(self):
+        return {k: sout(v) for k, v in vars(self._ours).items()}
+
+    def __reduce__(self):
+        return sout, (self._ours,)
+
+    def __copy__(self):
+        return sout(copy.copy(self._ours))
+
+    def __deepcopy__(self, memo):
+        return sout(copy.deepcopy(self._ours, memo))
+
+
+def dunder(name):
+    def f(self, *args):
+        value = getattr(self._ours, name)
+        matrix = isinstance(self._ours, sciers.sparse.spmatrix)
+        return sparse_call(name, value, args, {}, matrix)
+
+    f.__name__, f.from_sciers = name, True
+    return f
+
+
+def stand_in(ours):
+    """The stand-in for a class of ``sciers.sparse``."""
+    if ours not in stands:
+        public = [b for b in ours.__mro__[1:] if b in (sciers.sparse.sparray, sciers.sparse.spmatrix)]
+        content = {"_kind": ours, "__slots__": ()}
+        for name in DUNDERS:
+            found = inspect.getattr_static(ours, name, None)
+            if found is not None and found is not getattr(object, name, None):
+                content[name] = dunder(name)
+        # The methods of dictionaries are listed on the class of DOK.
+        if issubclass(ours, dict):
+            for name in dir(dict):
+                if not name.startswith("__") and name != "fromkeys":
+                    content[name] = property(functools.partial(SparseStand.__getattr__, name=name))
+            content["fromkeys"] = classmethod(lambda cls, *args: sout(cls._kind.fromkeys(*map(sin, args))))
+        stands[ours] = abc.ABCMeta(ours.__name__, tuple(map(stand_in, public)) or (SparseStand,), content)
+    return stands[ours]
+
+
+def index_functions(name):
+    """``test_64bit`` replaces the functions that choose index types in SciPy's modules; ours then follow."""
+    usual, original = getattr(sciers.sparse._sputils, name), getattr(scipy.sparse._coo, name)
+
+    def f(*args, **kwargs):
+        now = getattr(scipy.sparse._coo, name)
+        if now is original:
+            return usual(*args, **kwargs)
+        return sin(now(*map(sout, args), **{k: sout(v) for k, v in kwargs.items()}))
+
+    for module in [m for key, m in sys.modules.items() if key.startswith("sciers.sparse._")]:
+        if getattr(module, name, None) is usual:
+            setattr(module, name, f)
+
+
+index_functions("get_index_dtype")
+index_functions("downcast_intp_index")
+
+# The same classes of warnings.
+for name in ("SparseWarning", "SparseEfficiencyWarning"):
+    for module in [m for key, m in sys.modules.items() if key.startswith("sciers.sparse")]:
+        if hasattr(module, name):
+            setattr(module, name, getattr(scipy.sparse, name))
+
+# Some tests take names from the private modules.
+PRIVATE = [sys.modules[f"scipy.sparse.{key}"] for key in ("_construct", "_extract", "_matrix_io", "_sputils")]
+for name in [*sciers.sparse.__all__, "_compressed_sparse_stack"]:
+    ours = getattr(sciers.sparse, name, None) or getattr(sys.modules.get("sciers.sparse._construct"), name, None)
+    if inspect.isclass(ours):
+        if issubclass(ours, Warning):
+            continue
+        new = stand_in(ours)
+    elif inspect.isfunction(ours):
+        def new(*args, _name=name, _ours=ours, **kwargs):
+            return sparse_call(_name, _ours, args, kwargs)
+
+        functools.update_wrapper(new, ours)
+        del new.__wrapped__  # the signature is that of sciers
+        new.from_sciers = True
+    else:
+        continue
+    for module in [scipy.sparse, *PRIVATE]:
+        if hasattr(module, name):
+            setattr(module, name, new)
+
+scipy.sparse._csr.csr_array = scipy.sparse.csr_array
+# Stand-ins count as SciPy's classes where SciPy asks what an object is.
+scipy.sparse._base._spbase.register(SparseStand)
+scipy.sparse._data._minmax_mixin = abc.ABCMeta("_minmax_mixin", (), {})
+for ours, stand in stands.items():
+    for module, name in (("_compressed", "_cs_matrix"), ("_data", "_data_matrix"), ("_data", "_minmax_mixin")):
+        base = getattr(sys.modules[f"scipy.sparse.{module}"], name)
+        if any(c.__name__ == name for c in ours.__mro__):
+            base.register(stand)
+
+into_before, out_before = into, out
+
+
+def into(x):
+    return x._ours if isinstance(x, SparseStand) else into_before(x)
+
+
+def out(x):
+    return sout(x) if type(x) in stands else out_before(x)
