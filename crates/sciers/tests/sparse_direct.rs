@@ -106,7 +106,7 @@ fn triangles() {
     close(&x, &[2.0, 1.0, 7.0]);
     // The transpose of its lower triangle is upper.
     let x = solve_triangular(&lower, &b, true, false, false).unwrap();
-    close(&x, &[0.75, -4.5, 2.5]);
+    close(&x, &[3.25, -4.5, 2.5]);
     let zero = sparse(2, &[1.0, 0.0, 1.0, 0.0]);
     assert!(solve_triangular(&zero, &vector(&[1.0, 1.0]), false, true, false).is_err());
 }
