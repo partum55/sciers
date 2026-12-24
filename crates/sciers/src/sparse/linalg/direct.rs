@@ -20,6 +20,9 @@
 //! # Ok::<(), sciers::Error>(())
 //! ```
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::sparse::SymbolicSparseColMatRef;
 use faer::sparse::linalg::{amd, colamd};
@@ -262,6 +265,24 @@ struct Search {
 }
 
 impl Search {
+    /// For the incomplete factorization: notes that `row` has an entry, and if it is a pivot's, that its column of `L`
+    /// is to be applied.
+    fn touch(
+        &mut self,
+        row: usize,
+        j: usize,
+        pivot: &[usize],
+        next: &mut BinaryHeap<Reverse<usize>>,
+    ) {
+        if self.seen[row] != j {
+            self.seen[row] = j;
+            match pivot[row] {
+                NONE => self.lower.push(row),
+                k => next.push(Reverse(k)),
+            }
+        }
+    }
+
     /// Notes `row`, and says which supernode to enter for it, if a new one.
     fn visit(
         &mut self,
@@ -385,6 +406,8 @@ fn factorize<T: Scalar>(
     // The candidates of an incomplete column: how large, whether of `U`, row or its column, value.
     let mut kept = Vec::<(f64, bool, usize, T)>::new();
     let mut entries = 0usize;
+    // The columns of L that the incomplete column has yet to be updated with.
+    let mut next = BinaryHeap::new();
 
     for j in 0..n {
         let col = q[j];
@@ -392,38 +415,67 @@ fn factorize<T: Scalar>(
 
         search.order.clear();
         search.lower.clear();
-        for &r in &row[a.clone()] {
-            let Some(node) = search.visit(r, j, &pivot, &mut nodes, &sup) else {
-                continue;
-            };
-            search.stack.push((node, 0));
-            'search: while let Some(&(s, mut next)) = search.stack.last() {
-                // What the last column of a supernode reaches, all of it does.
-                let below = match nodes[s].pruned {
-                    Some((start, stop)) => &pruned[start..stop],
-                    None => &l.column(nodes[s].last).0[1..],
-                };
-                while next < below.len() {
-                    let child = below[next] as usize;
-                    next += 1;
-                    if let Some(node) = search.visit(child, j, &pivot, &mut nodes, &sup) {
-                        search.stack.last_mut().expect("not empty").1 = next;
-                        search.stack.push((node, 0));
-                        continue 'search;
-                    }
-                }
-                search.order.push(s);
-                search.stack.pop();
+        upper.clear();
+        // The largest entry of the column, which dropping is relative to.
+        let scale = val[a.clone()].iter().fold(0.0_f64, |m, v| m.max(v.size()));
+        if let Some(drop) = options.drop {
+            // As in ILUT, an entry of U is dropped before it updates anything. So the columns are taken one by one, in
+            // their order, which is a topological one.
+            for p in a.clone() {
+                x[row[p]] = x[row[p]].add(val[p]);
+                search.touch(row[p], j, &pivot, &mut next);
             }
-        }
+            while let Some(Reverse(k)) = next.pop() {
+                let top = l.idx[l.ptr[k]] as usize;
+                let value = x[top];
+                if !value.nonzero() || value.size() < drop.tol * scale {
+                    x[top] = T::ZERO;
+                    continue;
+                }
+                upper.push((top, k));
+                let (rows, values) = l.column(k);
+                for (&r, &v) in rows[1..].iter().zip(&values[1..]) {
+                    let r = r as usize;
+                    x[r] = x[r].sub(v.mul(value));
+                    search.touch(r, j, &pivot, &mut next);
+                }
+            }
+        } else {
+            for &r in &row[a.clone()] {
+                let Some(node) = search.visit(r, j, &pivot, &mut nodes, &sup) else {
+                    continue;
+                };
+                search.stack.push((node, 0));
+                'search: while let Some(&(s, mut next)) = search.stack.last() {
+                    // What the last column of a supernode reaches, all of it does.
+                    let below = match nodes[s].pruned {
+                        Some((start, stop)) => &pruned[start..stop],
+                        None => &l.column(nodes[s].last).0[1..],
+                    };
+                    while next < below.len() {
+                        let child = below[next] as usize;
+                        next += 1;
+                        if let Some(node) = search.visit(child, j, &pivot, &mut nodes, &sup) {
+                            search.stack.last_mut().expect("not empty").1 = next;
+                            search.stack.push((node, 0));
+                            continue 'search;
+                        }
+                    }
+                    search.order.push(s);
+                    search.stack.pop();
+                }
+            }
 
-        // x = L \ A[:, col], in the topological order that the search found backwards.
-        for p in a.clone() {
-            x[row[p]] = x[row[p]].add(val[p]);
-        }
-        for &s in search.order.iter().rev() {
-            let Supernode { from, last, .. } = nodes[s];
-            update(&l, from, last + 1 - from, &mut x, &mut t, &mut below);
+            // x = L \ A[:, col], in the topological order that the search found backwards.
+            for p in a.clone() {
+                x[row[p]] = x[row[p]].add(val[p]);
+            }
+            for &s in search.order.iter().rev() {
+                let Supernode { from, last, .. } = nodes[s];
+                update(&l, from, last + 1 - from, &mut x, &mut t, &mut below);
+                // The entries of U: the row of x where each is, and its column.
+                upper.extend((from..=last).map(|k| (l.idx[l.ptr[k]] as usize, k)));
+            }
         }
 
         // The pivot: the diagonal if it is large enough, else the largest.
@@ -443,13 +495,6 @@ fn factorize<T: Scalar>(
             }
         }
         let diag = x[at];
-        // The entries of U: the row of x where each is, and its column.
-        upper.clear();
-        for &s in &search.order {
-            let Supernode { from, last, .. } = nodes[s];
-            upper.extend((from..=last).map(|k| (l.idx[l.ptr[k]] as usize, k)));
-        }
-
         // Whether this column goes on the supernode of the one before: it was reached, so this column has all of its
         // rows below, and if it has no more, the two have one structure.
         let mut joins = false;
@@ -543,6 +588,10 @@ fn factorize<T: Scalar>(
         for &i in &search.lower {
             x[i] = T::ZERO;
         }
+        // Supernodes, and the pruning below, are for the search of the complete factorization.
+        if options.drop.is_some() {
+            continue;
+        }
         if joins {
             let s = sup[j - 1];
             nodes[s].last = j;
@@ -559,18 +608,15 @@ fn factorize<T: Scalar>(
         }
 
         // Symmetric pruning: where a supernode updates this column and has its pivot row below, a search through it
-        // need only go to the rows that are pivots by now, as it reaches the others through this column. Dropping
-        // breaks that.
-        if options.drop.is_none() {
-            for &s in &search.order {
-                let below = &l.column(nodes[s].last).0[1..];
-                if s == sup[j] || nodes[s].pruned.is_some() || !below.contains(&(at as u32)) {
-                    continue;
-                }
-                let start = pruned.len();
-                pruned.extend(below.iter().filter(|&&r| pivot[r as usize] != NONE));
-                nodes[s].pruned = Some((start, pruned.len()));
+        // need only go to the rows that are pivots by now, as it reaches the others through this column.
+        for &s in &search.order {
+            let below = &l.column(nodes[s].last).0[1..];
+            if s == sup[j] || nodes[s].pruned.is_some() || !below.contains(&(at as u32)) {
+                continue;
             }
+            let start = pruned.len();
+            pruned.extend(below.iter().filter(|&&r| pivot[r as usize] != NONE));
+            nodes[s].pruned = Some((start, pruned.len()));
         }
     }
     for i in &mut l.idx {
