@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `sparse`: the CSR, CSC, COO, BSR, DIA, DOK and LIL formats as arrays and matrices, construction, `find`, `tril`,
+  `triu`, `save_npz` and `load_npz`, with the kernels in Rust.
 - `linalg`: special matrices, banded, tridiagonal and Toeplitz solvers and eigenproblems, `ldl`, `polar`, `rq`,
   `cossin`, `matrix_balance` and the updates of QR factorizations.
 - `signal`: filtering, FIR and IIR filter design, linear systems, spline and Savitzky-Golay filters; with the other

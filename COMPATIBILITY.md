@@ -490,6 +490,34 @@ Differences from SciPy:
 
 ## `sparse`
 
+| SciPy | Rust (`sciers::sparse`) | Python (`sciers.sparse`) |
+| --- | --- | --- |
+| `csr`, `csc` and `bsr` arrays and matrices | yes (`Compressed`) | yes |
+| `coo` arrays (of any dimension) and matrices | to compressed, dense and products (`Coo`) | yes |
+| `dia` arrays and matrices | yes (`Diagonals`) | yes |
+| `dok` and `lil` arrays and matrices | no | yes |
+| `eye*`, `diags*`, `spdiags`, `identity`, `kron`, `kronsum`, `*stack`, `block_*`, `bmat`, `random*`, `rand` | no | yes |
+| `find`, `tril`, `triu`, `swapaxes`, `permute_dims`, `expand_dims`, `matrix_transpose` | no | yes |
+| `save_npz`, `load_npz`, the warnings, `issparse` and `isspmatrix*`, the choice of index types | no | yes |
+
+The Python classes are those of SciPy, with the routines of its `_sparsetools` written in Rust. Files of `save_npz` are
+read by SciPy and the other way round.
+
+### Differences
+
+- **numers has no `np.matrix`.** The `*_matrix` classes multiply and take powers as matrices do, and their sums keep two
+  dimensions, but `todense()` and the other dense results are 2-D arrays, whose `*` and indexing are those of arrays.
+- **`longdouble`, `clongdouble`, byte-swapped data and arrays of objects** are not taken: numers has no such dtypes. So
+  `lil.rows` and `lil.data` are lists of lists.
+- **Powers and some elementwise functions** may differ from SciPy's in the last digit: they are numers'.
+- **A real sparse matrix divided by a complex one** keeps the imaginary part, which SciPy drops with a warning.
+- **`load_npz` of a file with arrays of objects** raises numers' `OSError`, not a `ValueError`.
+
+### Not yet implemented
+
+The deprecated namespaces `scipy.sparse.base`, `bsr`, `compressed`, `construct`, `coo`, `csc`, `csr`, `data`, `dia`,
+`dok`, `extract`, `lil`, `sparsetools` and `sputils`.
+
 ## `sparse.csgraph`
 
 ## `sparse.linalg`

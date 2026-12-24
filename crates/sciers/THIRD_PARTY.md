@@ -21,6 +21,10 @@ frequencies follow the program published with that paper closely.
 In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial",
 and `transform` follows `scipy/spatial/transform`, whose Euler and Davenport angles are the algorithm of E. Bernardes
 and S. Viollet (PLoS ONE 17(11), 2022).
+The kernels of `sparse` follow those of `scipy/sparse/sparsetools` (`csr.h`, `csc.h`, `coo.h`, `dia.h`, `bsr.h`,
+`bool_ops.h`, `util.h`), which have no notices of their own and are under SciPy's licence above. The modules of
+`python/sciers/sparse` are those of `scipy/sparse`, adapted to numers with shortened docstrings; `_sparsetools.py` has
+the signatures of SciPy's routines over the Rust kernels, and `_csparsetools.py` follows `_csparsetools.pyx.in`.
 In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
 "cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
