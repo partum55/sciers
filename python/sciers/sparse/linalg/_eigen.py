@@ -86,7 +86,29 @@ def _inverse(M, hermitian=False, tol=0):
 
 
 def _shifted_inverse(A, M, sigma, hermitian=False, tol=0):
-    """The inverse of ``A - sigma M``."""
+    """The inverse of ``A - sigma M``, and the shift that it has.
+
+    A shift on an eigenvalue, or next to it, leaves a matrix that is singular but for rounding. Its inverse is so large in
+    one direction that the rest of the Krylov space is rounding, and wrong pairs would seem to have converged. The
+    shift then moves away a little; the eigenvalues are found from the shift that was used, so they stay the same.
+    """
+    solve = _factored_shift(A, M, sigma, hermitian, tol)
+    matrices = [x for x in (A, M) if x is not None]
+    if not all(issparse(x) or isinstance(x, np.ndarray) for x in matrices):
+        return solve, sigma  # GMRES finds no inverse of a singular matrix
+    sizes = [float(np.asarray(abs(x).sum(axis=0)).max()) for x in matrices]
+    size = sizes[0] + abs(sigma) * (1 if M is None else sizes[1])
+    dtype = np.result_type(solve.dtype, np.float32)  # also where the matrices are of integers
+    b = np.asarray(np.random.default_rng(0).standard_normal(A.shape[0])).astype(dtype)
+    x = np.asarray(solve.matvec(b))
+    if not np.linalg.norm(x) * size > 1e7 * np.linalg.norm(b):  # also where there is NaN
+        return solve, sigma
+    sigma = sigma + 1.5e-7 * (size / (1 if M is None else sizes[1] or 1) or 1)
+    return _factored_shift(A, M, sigma, hermitian, tol), sigma
+
+
+def _factored_shift(A, M, sigma, hermitian, tol):
+    """The inverse of ``A - sigma M`` as it is."""
     if sigma == 0:
         return _inverse(A, hermitian, tol)
     matrix = issparse(A) or isinstance(A, np.ndarray)
@@ -110,6 +132,24 @@ def _shifted_inverse(A, M, sigma, hermitian=False, tol=0):
 
     dtype = shifted(np.zeros(A.shape[1])).dtype
     return _gmres_inverse(LinearOperator(A.shape, matvec=shifted, dtype=dtype), dtype, tol, "[A-sigma*M]")
+
+
+def _single(x):
+    return x is not None and (issparse(x) or isinstance(x, np.ndarray)) and x.dtype.name in ("float32", "complex64")
+
+
+def _in_double(solver, arguments):
+    """Shift-invert of matrices of single precision, computed in double: next to an eigenvalue the factors of single
+    precision have too little left of the rest of the spectrum. The results are of single precision, as SciPy's."""
+    for name in ("A", "M"):
+        if (x := arguments[name]) is not None:
+            arguments[name] = x.astype(np.result_type(x.dtype, np.float64))
+    found = solver(**arguments)
+
+    def narrow(x):
+        return x.astype(np.complex64 if x.dtype.kind == "c" else np.float32)
+
+    return tuple(map(narrow, found)) if arguments["return_eigenvectors"] else narrow(found)
 
 
 # -- eigs and eigsh -------------------------------------------------------------------------------------------------------
@@ -209,6 +249,8 @@ def eigs(A, k=6, M=None, sigma=None, which="LM", v0=None, ncv=None, maxiter=None
         If not all converge; it holds those that did.
     """
     A, M = _dense(A), _dense(M)
+    if sigma is not None and OPinv is None and _single(A) and (M is None or _single(M)):
+        return _in_double(eigs, dict(locals()))
     _check(A, M)
     return _eigs(False, A, k, M, sigma, which, v0, ncv, maxiter, tol, return_eigenvectors, Minv, OPinv, OPpart, rng)
 
@@ -252,7 +294,7 @@ def _eigs(hermitian, A, k, M, sigma, which, v0, ncv, maxiter, tol, return_eigenv
             raise ValueError("OPpart must be one of ('r','i')")
         if Minv is not None:
             raise ValueError("Minv should not be specified when sigma isspecified.")
-        solve = _shifted_inverse(A, M, sigma, False, tol) if OPinv is None else _dense(OPinv)
+        solve, sigma = _shifted_inverse(A, M, sigma, False, tol) if OPinv is None else (_dense(OPinv), sigma)
     if which not in ("LM", "SM", "LR", "SR", "LI", "SI"):
         raise ValueError("Parameter which must be one of LM SM LR SR LI SI")
     symmetric = hermitian and (sigma is None or bool(np.imag(sigma) == 0))
@@ -294,6 +336,8 @@ def eigsh(A, k=6, M=None, sigma=None, which="LM", v0=None, ncv=None, maxiter=Non
         If not all converge; it holds those that did.
     """
     A, M = _dense(A), _dense(M)
+    if sigma is not None and OPinv is None and _single(A) and (M is None or _single(M)):
+        return _in_double(eigsh, dict(locals()))
     _check(A, M)
     if np.issubdtype(A.dtype, np.complexfloating):
         if mode != "normal":
@@ -334,7 +378,7 @@ def eigsh(A, k=6, M=None, sigma=None, which="LM", v0=None, ncv=None, maxiter=Non
             raise ValueError("Minv should not be specified when sigma is specified.")
         if mode not in ("normal", "buckling", "cayley"):
             raise ValueError(f"unrecognized mode '{mode}'")
-        solve = _shifted_inverse(A, M, sigma, True, tol) if OPinv is None else _dense(OPinv)
+        solve, sigma = _shifted_inverse(A, M, sigma, True, tol) if OPinv is None else (_dense(OPinv), sigma)
     if which not in ("LM", "SM", "LA", "SA", "BE"):
         raise ValueError("which must be one of LM SM LA SA BE")
     return _solve(True, A, k, which, M, solve, sigma, mode, False, v0, ncv, maxiter, tol, return_eigenvectors, rng)

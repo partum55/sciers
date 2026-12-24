@@ -655,6 +655,10 @@ Differences:
   reorthogonalization and a thick restart. Its basis has at most `max(3 k, 40)` vectors, or `maxiter` if that is less,
   and is restarted until converged; SciPy's `maxiter` bounds the whole Krylov space. A `tol` above `1e-4` counts as
   `1e-4`. It is slower than PROPACK where many vectors are needed.
+- **A `sigma` on an eigenvalue, or next to it**, which leaves `A - sigma M` singular but for rounding, moves by about
+  `1.5e-7` times the size of the matrix before it is factorized, where SciPy takes it as it is. An exactly singular sparse
+  matrix is an error, as in SciPy.
+- **With `sigma`, `float32` and `complex64` matrices are computed in double precision**, and the results rounded.
 - **`svds` keeps the precision of `A`** where SciPy's `'lobpcg'` gives `float64` for a `float32` matrix.
 - **`lobpcg` prints less** with `verbosityLevel`, iterates in the widest of the dtypes of `X` and the operators, calls a
   callable once more to learn its dtype, and does not warn of the in-place products of SciPy.

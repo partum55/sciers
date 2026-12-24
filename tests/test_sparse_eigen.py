@@ -280,3 +280,39 @@ def test_eigs_by_imaginary_part_of_a_real_spectrum(which):
     w, v = ours.eigs(numers.asarray(a), k=4, which=which)
     w, v = np.asarray(w), np.asarray(v)
     np.testing.assert_allclose(a @ v, v * w, atol=1e-8)
+
+
+@pytest.mark.parametrize("name", ["eigsh", "eigs"])
+@pytest.mark.parametrize("sparse", [False, True])
+def test_shift_on_a_repeated_eigenvalue(name, sparse):
+    """The matrix is singular but for rounding: without moving the shift, wrong pairs seemed to converge."""
+    q = np.linalg.qr(np.random.default_rng(2).standard_normal((40, 40)))[0]
+    d = np.arange(40) % 21 * 1.0
+    a = (q * d) @ q.T
+    a = (a + a.T) / 2
+    A = sciers.sparse.csr_array(numers.asarray(a)) if sparse else numers.asarray(a)
+    w, v = getattr(ours, name)(A, k=6, sigma=10.0)
+    w, v = np.asarray(w), np.asarray(v)
+    np.testing.assert_allclose(a @ v, v * w, atol=1e-6)
+    np.testing.assert_allclose(np.sort(np.abs(w - 10)), [0, 0, 1, 1, 1, 1], atol=1e-6)
+
+
+@pytest.mark.parametrize("dtype", [float, "float32"])
+def test_smallest_of_a_singular_laplacian(dtype):
+    # A path with weights that round: the constant vector has eigenvalue 0, and the factors have no pivot of exactly 0.
+    n = 30
+    a = np.zeros((n, n), dtype)
+    for i, weight in enumerate((np.random.default_rng(3).random(n - 1) + 0.5).astype(dtype)):
+        a[i:i + 2, i:i + 2] += weight * np.array([[1, -1], [-1, 1]], dtype)
+    w, v = ours.eigsh(sciers.sparse.csr_array(numers.asarray(a)), k=4, sigma=0)
+    w, v = np.asarray(w), np.asarray(v)
+    np.testing.assert_allclose(np.sort(w), np.linalg.eigvalsh(a.astype(float))[:4], atol=1e-5)
+    np.testing.assert_allclose(a @ v, v * w, atol=1e-4)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "complex64"])
+def test_shift_on_an_eigenvalue_in_single_precision(dtype):
+    a = np.diag(np.arange(12) % 7 * 1.0).astype(dtype)
+    w, v = ours.eigsh(numers.asarray(a), k=4, sigma=2.0)
+    assert (w.dtype.name, v.dtype.name) == ("float32", dtype)
+    np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-4)
