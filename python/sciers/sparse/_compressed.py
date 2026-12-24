@@ -1177,7 +1177,9 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
             # pattern empty, so they must be filled manually.
             # Everything outside of other's sparsity is NaN, and everything
             # inside it is either zero or defined by eldiv.
-            out = np.empty(self.shape, dtype=self.dtype)
+            # SciPy drops the imaginary part of a real matrix divided by a complex one; here the quotient keeps it.
+            keep = np.issubdtype(r.dtype, np.complexfloating) and not np.issubdtype(self.dtype, np.complexfloating)
+            out = np.empty(self.shape, dtype=r.dtype if keep else self.dtype)
             out.fill(np.nan)
             coords = other.nonzero()
             if self.ndim == 1:

@@ -245,3 +245,10 @@ def test_index_type():
     a = ss.csr_array((np.ones(1), np.array([0]), np.array([0, 1])), shape=(1, 2**31 + 1))
     assert a.indices.dtype == a.indptr.dtype == nm.int64
     assert a.nnz == 1 and a[:, :1].toarray().tolist() == [[1.0]]
+
+
+def test_real_by_complex_division_keeps_the_imaginary_part():
+    a = ss.csr_array(nm.asarray([[1, 0], [2, 3]]))
+    b = ss.csr_array(nm.asarray([[1j, 1], [0, 3]]))
+    q = np.asarray((a / b).tolist())
+    assert q[0, 0] == -1j and q[1, 1] == 1 and np.isnan(q[1, 0])
