@@ -349,10 +349,12 @@ pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it
 - **The sign of the quaternion of a `mean`** may differ from SciPy's: `q` and `-q` are the same rotation. So may the
   indices of `reduce` where several elements give the same angle, and the rotation of `align_vectors` where the vectors
   do not fix one.
+- **A group of order above 2\*\*24** is a `ValueError`.
+- **There is one implementation of rotations**, so none of the private backends of SciPy's.
 
 ### Not yet implemented
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; and
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots; and
 the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`

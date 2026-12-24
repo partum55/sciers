@@ -356,6 +356,10 @@ impl Rotation {
         if order < 1 {
             return Err(value("Group order must be positive"));
         }
+        // An allocation that fails would abort the process.
+        if order > 1 << 24 {
+            return Err(value("Group order is too large"));
+        }
         let quats = match symbol {
             "T" => tetrahedral(),
             "O" => octahedral(),
