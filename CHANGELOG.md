@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `sparse.linalg`: the direct solvers `splu`, `spilu`, `spsolve`, `spsolve_triangular`, `factorized` and `inv`, with a
+  supernodal LU in Rust.
 - `linalg`: Schur and QZ forms (`schur`, `qz`, `ordqz`, `rsf2csf`, `hessenberg`), `eig` of a pair, Sylvester, Lyapunov
   and Riccati equations and the functions of matrices.
 - `sparse.csgraph`: all of `scipy.sparse.csgraph`, with the graph algorithms in Rust.

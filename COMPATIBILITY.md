@@ -576,6 +576,32 @@ representations are in Python.
 
 ### Direct solvers
 
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `splu`, `spilu`, `SuperLU` | `SparseLu`, `LuOptions` | yes |
+| `spsolve`, `factorized`, `inv` | by `SparseLu` | yes |
+| `spsolve_triangular` | `solve_triangular` | yes |
+| `is_sptriangular`, `spbandwidth`, `use_solver`, `MatrixRankWarning` | no | yes |
+
+Differences from SciPy:
+
+- **The LU is sciers's own, not SuperLU**, with faer's COLAMD and AMD for the orderings. So `perm_r`, `perm_c`, `L`,
+  `U` and `nnz` of a factorization, and the last digits of a solution, differ from SciPy's. `MMD_ATA` and
+  `MMD_AT_PLUS_A` are approximate minimum degree, not SuperLU's multiple minimum degree, and the columns are not
+  reordered by their elimination tree. With `permc_spec="NATURAL"` the factors are SciPy's, up to ties and rounding.
+  `nnz` is the number of stored entries of `L` and `U`; SciPy's also counts the zeros that fill its supernodes.
+- **`spilu` drops more simply**, after ILUT: by `drop_tol` and by `fill_factor`, with the drop rules `basic`, `column`
+  and `area`. So it is another preconditioner than SciPy's from the same parameters, often with less fill. A column
+  with no pivot left raises `RuntimeError`; SuperLU would fill in a small one (`ILU_FillTol` is ignored).
+- The other options of SuperLU (`relax`, `panel_size`, `Equil`, `RowPerm`, `IterRefine`, `SymmetricMode` and so on)
+  are checked and change nothing: there is no equilibration and no row permutation beyond partial pivoting.
+- `use_solver` and `use_umfpack` change nothing: UMFPACK is not used.
+- `spsolve_triangular` reads only the triangle that `lower` names. `overwrite_A` and `overwrite_b` change nothing.
+- `perm_r` and `perm_c` are new arrays each time, which do not keep the `SuperLU` object alive.
+
+Not yet implemented: the column orderings `METIS_AT_PLUS_A`, `METIS_ATA`, `PARMETIS`, `ZOLTAN` and `MY_PERMC`; the
+drop rules `prows`, `secondary`, `dynamic` and `interp`; and the modified ILU (`ILU_MILU` other than `SILU`).
+
 ### Iterative solvers and linear operators
 
 ### Eigenvalues and singular values
