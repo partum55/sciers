@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 use numers::{Array, DType, Error, Order, Result};
 
 use super::{indices, reals, vector};
+use crate::signal::{ConvolveMode, Method, convolve};
 
 /// The local maxima of `x` as `(midpoint, left edge, right edge)`. A flat top counts once, and
 /// the first and last sample never do.
@@ -496,19 +497,6 @@ pub fn ricker(points: f64, a: f64) -> Result<Array> {
     floats(out.collect())
 }
 
-/// The middle part, as long as `x`, of the full convolution of `x` with `w`.
-// ponytail: direct sums; use the convolve of the module once it is here.
-fn convolve_same(x: &[f64], w: &[f64]) -> Vec<f64> {
-    let start = w.len().saturating_sub(1) / 2;
-    (start..start + x.len())
-        .map(|k| {
-            let low = (k + 1).saturating_sub(w.len());
-            let high = k.min(x.len() - 1);
-            (low..=high).map(|i| x[i] * w[k - i]).sum()
-        })
-        .collect()
-}
-
 /// The options of [`find_peaks_cwt`], `None` for SciPy's defaults.
 #[derive(Clone, Debug)]
 pub struct CwtPeaks {
@@ -622,6 +610,7 @@ pub fn find_peaks_cwt(
         ));
     }
     let n = data.len();
+    let signal = floats(data.clone())?;
     let mut cwt = Vec::with_capacity(widths.len());
     for &width in widths {
         let points = (10.0 * width).min(n as f64);
@@ -630,7 +619,8 @@ pub fn find_peaks_cwt(
         if w.is_empty() || n == 0 {
             return Err(Error::Value("the wavelet or the data is empty".into()));
         }
-        cwt.push(convolve_same(&data, &w));
+        let row = convolve(&signal, &floats(w)?, ConvolveMode::Same, Method::Auto)?;
+        cwt.push(vector(&row)?);
     }
     let quarters: Vec<f64> = widths.iter().map(|w| w / 4.0).collect();
     let max_distances = options.max_distances.as_deref().unwrap_or(&quarters);

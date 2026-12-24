@@ -1,4 +1,4 @@
-//! The spectra, peaks and waveforms of `sciers::signal` against identities.
+//! The spectra, short-time transforms, peaks and waveforms of `sciers::signal` against identities.
 
 use std::f64::consts::PI;
 
@@ -69,4 +69,92 @@ fn lombscargle_finds_the_amplitude_of_a_sinusoid() {
     .unwrap();
     let a = out.to_vec::<Complex<f64>>().unwrap()[0];
     assert!((a.re.hypot(a.im) - 3.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_spectrum_of_a_cosine_has_its_power_at_its_frequency() {
+    let x: Vec<f64> = (0..256)
+        .map(|i| 3.0 * (PI * i as f64 / 8.0).cos())
+        .collect();
+    let window = signal::get_window(&signal::windows::Window::Hann, 64, true).unwrap();
+    let mut segments = signal::Segments::new(&window);
+    segments.scaling = signal::SpectralScaling::Spectrum;
+    for average in [signal::Average::Mean, signal::Average::Median] {
+        let (f, p) = signal::csd(&array(&x), None, 16.0, &segments, average, None).unwrap();
+        // The power of the amplitude 3 at 1 Hz. The median of equal numbers has no bias to remove.
+        let bias = match average {
+            signal::Average::Mean => 1.0,
+            signal::Average::Median => {
+                1.0 - 1.0 / 2.0 + 1.0 / 3.0 - 1.0 / 4.0 + 1.0 / 5.0 - 1.0 / 6.0 + 1.0 / 7.0
+            }
+        };
+        assert_eq!(f.to_vec::<f64>().unwrap()[4], 1.0);
+        assert!((p.to_vec::<f64>().unwrap()[4] * bias - 4.5).abs() < 1e-12);
+    }
+    let (_, c) = signal::coherence(&array(&x), &array(&x), 16.0, &segments, None).unwrap();
+    assert!((c.to_vec::<f64>().unwrap()[4] - 1.0).abs() < 1e-12);
+    let (_, _, z) = signal::spectrogram(
+        &array(&x),
+        16.0,
+        &segments,
+        signal::SpectrogramMode::Magnitude,
+        None,
+    )
+    .unwrap();
+    assert_eq!(z.shape(), &[33, 7]);
+}
+
+#[test]
+fn short_time_transforms_can_be_undone() {
+    let x: Vec<f64> = (0..50).map(|i| (i * i % 17) as f64).collect();
+    let window = signal::get_window(&signal::windows::Window::Hann, 8, true).unwrap();
+    let close = |y: &Array| {
+        let y = y.to_vec::<f64>().unwrap();
+        x.iter().zip(&y).all(|(x, y)| (x - y).abs() < 1e-12)
+    };
+
+    let segments = signal::Segments::new(&window);
+    let (_, _, z) = signal::stft(
+        &array(&x),
+        1.0,
+        &segments,
+        Some(signal::SlicePadding::Zeros),
+        true,
+        None,
+    )
+    .unwrap();
+    let back = signal::istft(&z, 1.0, &segments, true, -1, -2).unwrap();
+    assert!(back.invertible && close(&back.x));
+    assert!(signal::check_cola(&window, 4, 1e-10).unwrap());
+    assert!(!signal::check_nola(&window, 0, 1e-10).unwrap());
+
+    let mut stft = signal::ShortTimeFft::new(&window, 3, 1.0).unwrap();
+    stft.fft_mode = signal::FftMode::Centered;
+    let s = stft
+        .stft(&array(&x), &signal::Slices::default(), None, -1)
+        .unwrap();
+    let y = stft.istft(&s, 0, Some(50), -2, -1).unwrap();
+    let y = y.to_vec::<Complex<f64>>().unwrap();
+    assert!(
+        x.iter()
+            .zip(&y)
+            .all(|(x, y)| (x - y.re).abs() < 1e-12 && y.im.abs() < 1e-12)
+    );
+    assert_eq!(
+        stft.spectrogram(&array(&x), None, &signal::Slices::default(), None, -1)
+            .unwrap()
+            .shape(),
+        s.shape()
+    );
+
+    // The closest dual to the canonical one is that one.
+    let dual = signal::dual_window(&window, 3).unwrap();
+    let (closest, alpha) = signal::closest_stft_dual_window(&window, 3, &dual, true).unwrap();
+    assert!((alpha.re - 1.0).abs() < 1e-12);
+    let pairs = dual.to_vec::<f64>().unwrap().into_iter();
+    assert!(
+        pairs
+            .zip(closest.to_vec::<f64>().unwrap())
+            .all(|(a, b)| (a - b).abs() < 1e-12)
+    );
 }

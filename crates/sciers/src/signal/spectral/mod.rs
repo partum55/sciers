@@ -7,7 +7,9 @@ use crate::field::{load, store};
 mod czt;
 mod lombscargle;
 mod peaks;
+mod stft;
 mod waveforms;
+mod welch;
 
 pub use czt::{Czt, czt, czt_points, zoom_fft};
 pub use lombscargle::{Periodogram, lombscargle, vectorstrength};
@@ -15,9 +17,17 @@ pub use peaks::{
     CwtPeaks, Interval, PeakConditions, Peaks, argrelextrema, argrelmax, argrelmin, find_peaks,
     find_peaks_cwt, peak_prominences, peak_widths, ricker,
 };
+pub use stft::{
+    Detrend, FftMode, ShortTimeFft, SlicePadding, Slices, StftScaling, closest_stft_dual_window,
+    dual_window, window_equals_dual,
+};
 pub use waveforms::{
     Chirp, chirp, gausspulse, gausspulse_cutoff, max_len_seq, sawtooth, square, sweep_poly,
     unit_impulse,
+};
+pub use welch::{
+    Average, Inverse, Segments, SpectralScaling, SpectrogramMode, check_cola, check_nola,
+    coherence, csd, istft, spectrogram, stft,
 };
 
 /// The real numbers of `a`, in row-major order.
