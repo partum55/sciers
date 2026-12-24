@@ -289,8 +289,52 @@ All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's s
 
 #### Not yet implemented
 
-`decimate`, which needs filter design; `wiener` of complex numbers; other array libraries than numers, except through
-`xp=` of the windows.
+`wiener` of complex numbers; other array libraries than numers, except through `xp=` of the windows.
+
+### Filters, their design and linear systems
+
+Everything of `scipy.signal` for filtering, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| `lfilter`, `lfiltic`, `lfilter_zi`, `sosfilt`, `sosfilt_zi`, `filtfilt`, `sosfiltfilt`, `decimate` | the same, and `filtfilt_gust` | yes |
+| `firwin`, `firwin2`, `firls`, `remez`, `minimum_phase`, `firwin_2d`, `kaiserord`, `kaiser_beta`, `kaiser_atten` | the same, `firwin_2d_circular` for `firwin_2d` | yes |
+| `iirfilter`, the families, their `*ap` and `*ord`, `iirdesign`, `iirnotch`, `iirpeak`, `iircomb`, `gammatone` | the same, on zeros, poles and gain | yes |
+| `freqz`, `freqs`, `sosfreqz`, `freqz_sos`, `*_zpk`, `group_delay`, `findfreqs` | at given frequencies | yes |
+| `bilinear`, `lp2*`, `normalize`, `tf2zpk`, `zpk2sos` and the other conversions, `residue`, `invres` | the same | yes |
+| `abcd_normalize`, `tf2ss`, `ss2tf`, `zpk2ss`, `ss2zpk`, `cont2discrete`, `lsim`, `dlsim`, `place_poles` | the same, on `StateSpace` | yes |
+| `lti`, `dlti`, `TransferFunction`, `ZerosPolesGain`, `StateSpace`, `impulse`, `step`, `bode` and the like | | yes |
+| `cspline*`, `qspline*`, `spline_filter`, `gauss_spline`, `sepfir2d`, `symiirorder1`, `symiirorder2` | the same, `spline_eval` | yes |
+| `savgol_coeffs`, `savgol_filter`, `whittaker_henderson` | the same | yes |
+
+#### Differences
+
+- **Results are `numers.Array`**, `BadCoefficients` is sciers' own class, and `place_poles` and `whittaker_henderson`
+  return objects of their own with SciPy's attributes.
+- **Filters are designed, systems discretized and converted in double precision**, also from integers: `invres` of
+  integers gives `float64`.
+- **`remez` of hard designs** (long ones with wide gaps between the bands) can give other taps than SciPy's, with a
+  larger or a smaller ripple, without an error in either.
+- **`invresz` of integers** gives `float64` coefficients; SciPy can give integers.
+- **`whittaker_henderson` with an infinite penalty** can give about 1e-17 where SciPy gives a smaller number still.
+- **`remez` is written from the paper of McClellan, Parks and Rabiner**, not translated. It agrees with SciPy to rounding
+  where both converge; which hard designs fail to converge, and after how many iterations, differs.
+- **`minimum_phase` with `method='hilbert'`** takes logarithms of values that are zero up to rounding in the stop band,
+  so the taps can differ from SciPy's in the fourth digit.
+- **The band edges of `buttord` and the like for band-stop filters** come from a minimisation to `1e-5`, and agree to
+  about `1e-7`.
+- **The zeros of the Bessel polynomials** are found from the equations between them, not from the coefficients; the poles
+  agree to about `1e-11`.
+- **`place_poles` starts from other bases of the kernels**, so where more than one gain places the poles, it can return
+  another than SciPy's, about as well conditioned.
+- **`symiirorder2` and `spline_filter` take complex numbers**; `sepfir2d` also takes filters longer than the image.
+- **`whittaker_henderson` with a very large penalty** gives the least-squares polynomial, equal to SciPy's to rounding.
+
+#### Not yet implemented
+
+`longdouble` and object arrays in `lfilter` and `lfiltic`; other array libraries than numers, except through `xp=` of the
+functions that have it; the responses at frequencies that the functions choose themselves, and the classes of linear
+systems, in Rust.
 
 ### Spectra, peaks and waveforms
 

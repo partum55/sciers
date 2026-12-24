@@ -19,6 +19,7 @@ import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
 import sciers.optimize
+import sciers.signal
 import sciers.spatial
 import sciers.special
 import scipy.cluster
@@ -358,3 +359,65 @@ for name in ("Rotation", "RigidTransform", "Slerp", "RotationSpline"):
         if isinstance(value, classmethod):
             value.__func__.from_sciers = True
     setattr(scipy.spatial.transform, name, stand_in)
+
+
+# -- scipy.signal: filtering -------------------------------------------------------------------------------------------
+
+sciers.signal._filters_design.BadCoefficients = scipy.signal.BadCoefficients
+# The tests of filter design take some functions from the module that defines them.
+for key in sciers.signal._filters.__all__:
+    theirs = sys.modules["scipy.signal._filter_design"]
+    if inspect.isfunction(getattr(sciers.signal, key)) and hasattr(theirs, key):
+        setattr(theirs, key, getattr(scipy.signal, key))
+
+
+# The classes of linear systems make each other in ``__new__``, and have operators.
+def system_proxy(ours):
+    """A stand-in for a class of linear systems, whose objects take the class of those of sciers."""
+    if ours in proxies:
+        return proxies[ours]
+    bases = tuple(system_proxy(b) for b in ours.__bases__ if b is not object) or (Proxy,)
+
+    def new(cls, *args, **kwargs):
+        return out(cls._kind(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+
+    content = {"_kind": ours, "__new__": new, "__init__": lambda self, *args, **kwargs: None,
+               "__repr__": lambda self: repr(self._ours), "__array_ufunc__": None, "__array_priority__": 100.0,
+               "__class_getitem__": classmethod(types.GenericAlias)}
+    for name, v in vars(ours).items():
+        if isinstance(v, staticmethod) and not name.startswith("__"):
+            content[name] = staticmethod(swapped(v.__func__))
+        if name in ("__mul__", "__rmul__", "__add__", "__radd__", "__sub__", "__rsub__", "__neg__", "__truediv__"):
+            content[name] = lambda self, *args, _name=name: out(getattr(self._ours, _name)(*map(into, args)))
+        elif inspect.isfunction(v) and not name.startswith("__"):
+            content[name] = method(name, None)
+    proxies[ours] = abc.ABCMeta(ours.__name__, bases, content)
+    return proxies[ours]
+
+
+for name in ("lti", "dlti", "TransferFunction", "ZerosPolesGain", "StateSpace"):
+    ours = getattr(sciers.signal, name)
+    setattr(scipy.signal, name, system_proxy(ours))
+    for kind in ("Continuous", "Discrete"):
+        if form := getattr(sciers.signal._filters_lti, name + kind, None):
+            system_proxy(form)
+
+
+def place_poles(*args, _place=scipy.signal.place_poles, **kwargs):
+    """The result is an object with arrays in it."""
+    result = _place(*args, **kwargs)
+    result.__dict__.update({k: out(v) for k, v in result.__dict__.items()})
+    return result
+
+
+scipy.signal.place_poles = place_poles
+
+
+def smoothed(*args, _smooth=scipy.signal.whittaker_henderson, **kwargs):
+    """The result is a dictionary with attributes, which ``out`` does not know."""
+    result = _smooth(*args, **kwargs)
+    result.update({k: out(v) for k, v in result.items()})
+    return result
+
+
+scipy.signal.whittaker_henderson = smoothed

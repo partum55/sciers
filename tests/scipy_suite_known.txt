@@ -1321,11 +1321,14 @@ signal.test_short_time_fft::test_roundtrip_multidimensional[onesided2X]
 signal.test_short_time_fft::test_roundtrip_multidimensional[onesided]
 signal.test_signaltools.TestMedFilt::test_invalid_dtypes[numpy-clongdouble]
 signal.test_signaltools.TestMedFilt::test_invalid_dtypes[numpy-float128]
+signal.test_signaltools.TestPartialFractionExpansion::test_invresz_one_coefficient_bug[numpy]
 signal.test_signaltools::test_choose_conv_method[numpy]
 signal.test_signaltools::test_choose_conv_method_2[numpy]
 signal.test_signaltools::test_convolve_longdtype_input[numpy-clongdouble]
 signal.test_signaltools::test_convolve_longdtype_input[numpy-longdouble]
 signal.test_spectral.TestSTFT::test_roundtrip_scaling
+signal.test_whittaker::test_whittaker_limit_infinity_penalty[1-None]
+signal.test_whittaker::test_whittaker_limit_infinity_penalty[1-ones]
 spatial.test_distance.TestCdist::test_cdist_custom_notdouble
 spatial.test_distance.TestPdist::test_pdist_custom_notdouble
 spatial.test_distance::test_sqeuclidean_dtypes
