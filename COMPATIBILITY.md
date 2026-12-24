@@ -146,6 +146,9 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
 | `curve_fit` | use `levenberg` or `trf` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
+| `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
+| `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
+| `isotonic_regression` | the same | yes |
 
 These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
 written anew from their papers: they find the same minima, in about as many steps.
@@ -172,11 +175,38 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
+Linear and integer programs:
+
+- **One solver runs every method.** SciPy calls HiGHS; sciers has its own primal simplex method with a presolve, scaling
+  and, for integers, branch and bound. `'highs'`, `'highs-ds'` and `'highs-ipm'` are the same, and so are the deprecated
+  `'simplex'`, `'revised simplex'` and `'interior-point'`, which warn as in SciPy and give its `'highs'` results:
+  `crossover_nit` is 0, and `x` is `None` where there is no solution.
+- **The solution and the marginals** are one of those that are optimal; where there are several, SciPy's may be others.
+  `nit`, `mip_node_count` and the other counts differ.
+- **The tolerance options, `simplex_dual_edge_weight_strategy` and `disp` of `linprog`** are checked and change nothing.
+  `milp` has no other options than SciPy's five, and warns of others, which it ignores.
+- **`node_limit` gives status 1** (limit reached), as SciPy documents; SciPy 1.18 gives 4.
+- **An integer program whose relaxation is unbounded** has status 4 (unbounded or infeasible) also with
+  `presolve=False`, where SciPy often says 3.
+- **NaN in the bounds or the matrix of `milp`** raises `ValueError`; SciPy passes it to HiGHS. `linprog` refuses an
+  `integrality` other than 0 to 3, which SciPy takes.
+- **There are no cutting planes**, so that hard integer programs take many more nodes than HiGHS, and may run into
+  `time_limit` where it does not. `milp` without a limit runs until it is done.
+- **Large sparse linear programs are slower than with HiGHS**, which has a dual simplex method: from about 1000 rows,
+  often 3 to 10 times, and more on some network flow problems.
+- **Very badly scaled problems** (entries that span ten and more powers of 10) can end with status 4 where SciPy solves
+  them, or differ from SciPy where neither answer satisfies the constraints exactly.
+
+Assignments:
+
+- **`quadratic_assignment` draws other random numbers**, from `numers.random`: `'2opt'` without a full
+  `partial_guess`, `P0='randomized'` and `shuffle_input` give other permutations than SciPy with the same seed.
+
 ### Not yet implemented
 
 The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
 the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
-complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
+complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
 

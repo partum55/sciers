@@ -435,7 +435,9 @@ pub fn milp(
             left_out = left_out.min(z);
             continue;
         }
-        let basis = Rc::new(simplex.basis().clone());
+        // ponytail: past 256 MB of saved bases, nodes start from the basis at hand.
+        let size = simplex.at().len() + 4 * simplex.basis().head.len();
+        let basis = (open.len() * size < 1 << 28).then(|| Rc::new(simplex.basis().clone()));
         let k = split.variable;
         let mut children = split.children.iter().map(|&(l, u, up, distance)| {
             let mut bounds = node.bounds.clone();
@@ -448,7 +450,7 @@ pub fn milp(
                     -(bounds.len() as f64)
                 },
                 bounds,
-                basis: Some(basis.clone()),
+                basis: basis.clone(),
                 bound: z,
                 branch: Some(Branch {
                     variable: k,

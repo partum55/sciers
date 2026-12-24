@@ -308,3 +308,16 @@ BSD-3-Clause (the three conditions and the disclaimer are those above, with the 
 in the third):
 
 Copyright (c) 1996-2008 Rice University. Developed by D.C. Sorensen, R.B. Lehoucq, C. Yang, and K. Maschhoff.
+
+## optimize: assignment, linear and integer programs
+
+`optimize::linear_sum_assignment` follows `scipy/optimize/rectangular_lsap/rectangular_lsap.cpp`, the algorithm of D. F.
+Crouse (2016). BSD-3-Clause (the conditions and the disclaimer are those above, under "SciPy"). Author: PM Larsen.
+
+`optimize::quadratic_assignment_faq` and `quadratic_assignment_2opt` follow `scipy/optimize/_qap.py`, whose scaling of a
+matrix to a doubly stochastic one was adapted from <https://github.com/btaba/sinkhorn_knopp>, under SciPy's license
+above. `python/sciers/optimize/_linprog.py` follows the argument checks, options and messages of `_linprog.py`,
+`_linprog_util.py`, `_linprog_highs.py` and `_milp.py` in `scipy/optimize`, under the same license.
+
+The simplex method, presolve and branch and bound behind `linprog` and `milp`, and `isotonic_regression`, are written
+from the published methods; none of HiGHS's code was read or is here.
