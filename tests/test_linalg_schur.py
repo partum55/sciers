@@ -564,3 +564,41 @@ def test_stacks_and_shapes():
     assert ours.solve_continuous_lyapunov(empty, empty).shape == (0, 0)
     assert ours.solve_discrete_lyapunov(empty, empty).shape == (0, 0)
     assert ours.eigvals(empty, empty).shape == (0,)
+
+
+def test_complex_qz_of_a_singular_b():
+    """faer's iteration gives a wrong ``q`` here; it is made again from the other factors."""
+    rng = np.random.default_rng(0)
+    for n in [2, 3, 5]:
+        for _ in range(100):
+            a, b = (g - g.T for g in (rng.standard_normal((2, n, n)) + 0j))
+            aa, bb, q, z = map(np.asarray, ours.qz(nm.asarray(a), nm.asarray(b)))
+            np.testing.assert_allclose(q @ aa @ z.conj().T, a, atol=1e-12)
+            np.testing.assert_allclose(q @ bb @ z.conj().T, b, atol=1e-12)
+            np.testing.assert_allclose(q.conj().T @ q, np.eye(n), atol=1e-12)
+
+
+@pytest.mark.parametrize("scale", [1e-300, 1e300])
+def test_reordering_far_from_one(scale):
+    a = np.random.default_rng(1).standard_normal((12, 12)) * scale
+    t, z = map(np.asarray, ours.schur(nm.asarray(a), sort="lhp")[:2])
+    np.testing.assert_allclose(z @ (t / scale) @ z.T, a / scale, atol=1e-12)
+    aa, bb, _, _, q, z = map(np.asarray, ours.ordqz(nm.asarray(a), nm.asarray(a.T), sort="lhp"))
+    np.testing.assert_allclose(q @ (aa / scale) @ z.T, a / scale, atol=1e-12)
+    np.testing.assert_allclose(q @ (bb / scale) @ z.T, a.T / scale, atol=1e-12)
+
+
+def test_eig_of_a_pair_far_apart_in_scale():
+    a = np.random.default_rng(2).standard_normal((8, 8))
+    b = np.random.default_rng(3).standard_normal((8, 8))
+    alpha, beta = np.asarray(ours.eig(nm.asarray(a * 1e300), nm.asarray(b * 1e-300), homogeneous_eigvals=True)[0])
+    assert np.isfinite(alpha).all() and np.isfinite(beta).all()
+    np.testing.assert_allclose(np.sort_complex((alpha / 1e300) / (beta / 1e-300)),
+                               np.sort_complex(sl.eig(a, b)[0]), rtol=1e-10)
+
+
+def test_schur_of_a_complex_constant_matrix():
+    """The iterations meet elements of 1e-270, whose squares underflow."""
+    a = np.full((25, 25), 1 + 1j)
+    t, z = map(np.asarray, ours.schur(nm.asarray(a)))
+    np.testing.assert_allclose(z @ t @ z.conj().T, a, atol=1e-12)

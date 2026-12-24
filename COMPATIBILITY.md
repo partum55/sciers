@@ -126,6 +126,13 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
   numbers can be `inf` where SciPy has `NaN`.
 - **Long double input of `sqrtm`** is computed and given in double precision.
 - **`lwork`, `overwrite_*` and `method="SPS"` change nothing**: inputs are never written to.
+- **Some matrices that SciPy handles raise `LinAlgError`**: sorting by `schur(sort=...)` and `ordqz` where many
+  eigenvalues are equal up to rounding (rank-deficient or strongly graded matrices), and rarely the iterations of the
+  QZ form of large matrices of nearly uncoupled blocks. No wrong factorization is returned.
+- **Ill-conditioned Riccati equations** can be solved less accurately: on one of SciPy's cases, whose solution is about
+  1e12, the residual is 80 times SciPy's.
+- **`eig` and `svd` agree with LAPACK to rounding, not to the last digit**, so where SciPy's own tests ask for exactly
+  equal arrays or a few units in the last place (`eigs` and `eigsh` with `k` near `n`, one test of `svds`), they fail.
 
 ## `optimize`
 

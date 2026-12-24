@@ -5,10 +5,10 @@ use faer::linalg::gevd::gen_hessenberg;
 use faer::{Auto, Mat, c64};
 use numers::{Array, DType, Error, Result};
 
-use super::super::decomp::{normalized, pow2, scaled};
+use super::super::decomp::{Vectors, normalized, pow2, scaled, svd_one};
 use super::{
     Num, Pencil, adjoint, array, block, complex_of, eye, left_vector, max_abs, mul, not_finite,
-    square_matrix, unitary, vector, vector_of, widened, with_wide,
+    square_matrix, unitary, unscale, vector, vector_of, widened, with_wide,
 };
 use crate::field::{owned, work_dtype};
 use crate::par;
@@ -23,12 +23,39 @@ fn pair<W: Num>(a: &Array, b: &Array) -> Result<(Mat<W>, Mat<W>)> {
     }
 }
 
-fn unscale<W: Num>(m: &mut Mat<W>, e: i32) {
-    for j in 0..m.ncols() {
-        for x in m.col_as_slice_mut(j) {
-            *x = W::parts(pow2(x.re(), -e), pow2(x.im(), -e));
-        }
+/// The complex iteration of faer 0.24 turns rows of `q` where it has to turn columns when `b` is singular. `s`, `t`
+/// and `z` are right all the same, so if `q` does not fit them it is made again from `q [s t] = [a z, b z]`.
+fn repair_q<W: Num>(p: &mut Pencil<W>, a: &Mat<W>, b: &Mat<W>) -> Result<()> {
+    let n = a.nrows();
+    let t = p.t.as_ref().expect("a pair");
+    let q = p.q.as_ref().expect("a pair");
+    let right = [mul(a.as_ref(), p.z.as_ref()), mul(b.as_ref(), p.z.as_ref())];
+    let left = [mul(q.as_ref(), p.s.as_ref()), mul(q.as_ref(), t.as_ref())];
+    let fits = right
+        .iter()
+        .zip(&left)
+        .zip([a, b])
+        .all(|((right, left), m)| {
+            let off = Mat::from_fn(n, n, |i, j| right[(i, j)] - left[(i, j)]);
+            max_abs(off.as_ref()) <= 100.0 * n as f64 * f64::EPSILON * max_abs(m.as_ref())
+        });
+    if fits {
+        return Ok(());
     }
+    // With `[s t] = u w v^H`, the product of `[a z, b z]`, `v` and `u^H` is `q` times a positive matrix.
+    let both = |x: &Mat<W>, y: &Mat<W>| {
+        Mat::from_fn(
+            n,
+            2 * n,
+            |i, j| if j < n { x[(i, j)] } else { y[(i, j - n)] },
+        )
+    };
+    let (u, _, v) = par::with(n, |par| svd_one(both(&p.s, t).as_ref(), Vectors::Thin, par))?;
+    let rotated = mul(both(&right[0], &right[1]).as_ref(), v.as_ref());
+    let product = mul(rotated.as_ref(), adjoint(u.as_ref()).as_ref());
+    let (u, _, v) = par::with(n, |par| svd_one(product.as_ref(), Vectors::Thin, par))?;
+    p.q = Some(mul(u.as_ref(), adjoint(v.as_ref()).as_ref()));
+    Ok(())
 }
 
 /// The generalized Schur form `(s, t) = q^H (a, b) z`.
@@ -83,6 +110,7 @@ pub(super) fn qz_of<W: Num>(a: Mat<W>, b: Mat<W>) -> Result<Pencil<W>> {
         }
     });
     p.clean()?;
+    repair_q(&mut p, &a, &b)?;
     p.standardize_all();
     unscale(&mut p.s, ea);
     unscale(p.t.as_mut().expect("a pair"), eb);
@@ -262,6 +290,9 @@ pub fn eig_generalized(a: &Array, b: &Array, left: bool, right: bool) -> Result<
     with_wide!(dtype, W => {
         let (a, b) = pair::<W>(a, b)?;
         let n = a.nrows();
+        // Near one, so that quotients of the eigenvalues do not overflow on the way.
+        let (a, ea) = scaled(a).ok_or_else(not_finite)?;
+        let (b, eb) = scaled(b).ok_or_else(not_finite)?;
         let p = qz_of(a, b)?;
         let (mut alpha, mut beta) = p.eigenvalues();
         // The second of each pair of a real pencil.
@@ -315,9 +346,12 @@ pub fn eig_generalized(a: &Array, b: &Array, left: bool, right: bool) -> Result<
                 vr = Some(vectors(&c.z, false)?);
             }
         }
+        let unscaled = |x: &[c64], e: i32| -> Vec<c64> {
+            x.iter().map(|x| c64::new(pow2(x.re, -e), pow2(x.im, -e))).collect()
+        };
         Ok(GeneralizedEig {
-            alpha: vector(&alpha, complex)?,
-            beta: vector(&beta, complex)?,
+            alpha: vector(&unscaled(&alpha, ea), complex)?,
+            beta: vector(&unscaled(&beta, eb), complex)?,
             vl,
             vr,
         })

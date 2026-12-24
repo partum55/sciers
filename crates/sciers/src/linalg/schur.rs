@@ -298,8 +298,11 @@ impl<W: Num> Pencil<W> {
     /// The block of 2 by 2 at `k` with each row divided by the diagonal of `t`, whose eigenvalues
     /// are those of the block: half the sum and half the difference of its diagonal elements,
     /// its off-diagonal ones, and the discriminant over the square of the scale.
-    fn quadratic(&self, k: usize) -> [f64; 6] {
-        let (b1, b2) = (self.diagonal(k).re(), self.diagonal(k + 1).re());
+    fn quadratic(&self, k: usize, unit: f64) -> [f64; 6] {
+        let (b1, b2) = (
+            self.diagonal(k).re() / unit,
+            self.diagonal(k + 1).re() / unit,
+        );
         let s = |i: usize, j: usize| self.s[(k + i, k + j)].re();
         let (a, b, c, d) = (s(0, 0) / b1, s(0, 1) / b1, s(1, 0) / b2, s(1, 1) / b2);
         let (p, h) = (a / 2.0 + d / 2.0, a / 2.0 - d / 2.0);
@@ -350,7 +353,7 @@ impl<W: Num> Pencil<W> {
                 }
             }
         }
-        let [p, h, b, c, disc, scale] = self.quadratic(k);
+        let [p, h, b, c, disc, scale] = self.quadratic(k, 1.0);
         if disc < 0.0 {
             // A Schur form turns until the diagonal elements are equal.
             if self.t.is_none() && h != 0.0 {
@@ -504,6 +507,9 @@ impl<W: Num> Pencil<W> {
             select[k..k + size].fill(any);
             k += size;
         }
+        // The swaps multiply elements with each other, so they work on matrices with elements near one.
+        let es = rescale(&mut self.s)?;
+        let et = self.t.as_mut().map(rescale).transpose()?;
         let mut done = 0;
         while let Some(at) = (done..n).find(|&k| select[k]) {
             if at == done {
@@ -514,6 +520,10 @@ impl<W: Num> Pencil<W> {
             let before = 1 + usize::from(at >= 2 && self.s[(at - 1, at - 2)] != W::zero());
             self.swap(at - before, before, size)?;
             select[at - before..at + size].rotate_left(before);
+        }
+        unscale(&mut self.s, es);
+        if let (Some(t), Some(et)) = (&mut self.t, et) {
+            unscale(t, et);
         }
         Ok(done)
     }
@@ -529,10 +539,13 @@ impl<W: Num> Pencil<W> {
                 alpha.push(self.s[(k, k)].c());
                 beta.push(self.diagonal(k).c());
             } else {
-                let [p, .., disc, scale] = self.quadratic(k);
-                let im = scale * (-disc).max(0.0).sqrt();
                 let (b1, b2) = (self.diagonal(k).re(), self.diagonal(k + 1).re());
-                alpha.extend([c64::new(p * b1, im * b1), c64::new(p * b2, -im * b2)]);
+                // Relative to the larger, so that the quotients by them do not overflow.
+                let unit = b1.abs().max(b2.abs());
+                let [p, .., disc, scale] = self.quadratic(k, unit);
+                let im = scale * (-disc).max(0.0).sqrt();
+                let (d1, d2) = (b1 / unit, b2 / unit);
+                alpha.extend([c64::new(p * d1, im * d1), c64::new(p * d2, -im * d2)]);
                 beta.extend([c64::new(b1, 0.0), c64::new(b2, 0.0)]);
             }
             k += size;
@@ -642,6 +655,21 @@ fn reduce<W: Num>(mut a: Mat<W>, with_q: bool, par: Par) -> (Mat<W>, Option<Mat<
 }
 
 /// The Schur form `s = z^H a z` of a square matrix.
+/// [`scaled`] in place, and the exponent that [`unscale`] takes.
+fn rescale<W: Num>(m: &mut Mat<W>) -> Result<i32> {
+    let (scaled, e) = scaled(std::mem::replace(m, Mat::new())).ok_or_else(not_finite)?;
+    *m = scaled;
+    Ok(e)
+}
+
+fn unscale<W: Num>(m: &mut Mat<W>, e: i32) {
+    for j in 0..m.ncols() {
+        for x in m.col_as_slice_mut(j) {
+            *x = W::parts(pow2(x.re(), -e), pow2(x.im(), -e));
+        }
+    }
+}
+
 fn schur_of<W: Num>(a: Mat<W>) -> Result<Pencil<W>> {
     let n = a.nrows();
     let (a, e) = scaled(a).ok_or_else(not_finite)?;
@@ -657,11 +685,7 @@ fn schur_of<W: Num>(a: Mat<W>) -> Result<Pencil<W>> {
         z,
     };
     p.standardize_all();
-    for j in 0..n {
-        for x in p.s.col_as_slice_mut(j) {
-            *x = W::parts(pow2(x.re(), -e), pow2(x.im(), -e));
-        }
-    }
+    unscale(&mut p.s, e);
     Ok(p)
 }
 

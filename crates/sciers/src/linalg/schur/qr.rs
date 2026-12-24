@@ -212,7 +212,8 @@ pub(super) fn complex(h: &mut Mat<c64>, z: &mut Mat<c64>) -> bool {
         }
         let mut shift = d;
         if p + root != zero {
-            shift -= b * (c / (p + root));
+            // By parts near one: a quotient of complex numbers squares the denominator, which underflows.
+            shift -= b * ((c / unit) / ((p + root) / unit));
         }
         if since % 10 == 0 {
             shift = d + c64::new(0.75, 0.5) * c.norm();
