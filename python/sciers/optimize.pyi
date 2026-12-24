@@ -108,7 +108,7 @@ def minimize(fun: _Function, x0: _ArrayLike, args: _Args = (), method: str | _Fu
              options: Mapping[str, Any] | None = None) -> OptimizeResult: ...
 def nnls(A: _ArrayLike, b: _ArrayLike, *, maxiter: int | None = None) -> tuple[Array, float]: ...
 def lsq_linear(A: _ArrayLike, b: _ArrayLike, bounds: Bounds | tuple[_ArrayLike, _ArrayLike] = ...,
-               method: Literal["trf", "bvls"] = "trf", tol: float = 1e-10, lsq_solver: Literal["exact"] | None = None,
+               method: Literal["trf", "bvls"] = "trf", tol: float = 1e-10, lsq_solver: Literal["exact", "lsmr"] | None = None,
                lsmr_tol: float | Literal["auto"] | None = None, max_iter: int | None = None,
                verbose: Literal[0, 1, 2] = 0, *, lsmr_maxiter: int | None = None) -> OptimizeResult: ...
 def approx_fprime(xk: _ArrayLike, f: _Function, epsilon: _ArrayLike = ..., *args: Any) -> Array: ...
@@ -131,8 +131,8 @@ def least_squares(fun: _Function, x0: _ArrayLike, jac: _Function | _Differences 
                   bounds: Bounds | tuple[_ArrayLike, _ArrayLike] = ..., method: Literal["trf", "lm"] = "trf",
                   ftol: float | None = 1e-8, xtol: float | None = 1e-8, gtol: float | None = 1e-8,
                   x_scale: _ArrayLike | Literal["jac"] | None = None, loss: _Loss | _Function = "linear",
-                  f_scale: float = 1.0, diff_step: _ArrayLike | None = None, tr_solver: Literal["exact"] | None = None,
-                  tr_options: Any = None, jac_sparsity: None = None, max_nfev: int | None = None, verbose: int = 0,
+                  f_scale: float = 1.0, diff_step: _ArrayLike | None = None, tr_solver: Literal["exact", "lsmr"] | None = None,
+                  tr_options: Mapping[str, Any] | None = None, jac_sparsity: _ArrayLike | None = None, max_nfev: int | None = None, verbose: int = 0,
                   args: _Args = (), kwargs: Mapping[str, Any] | None = None, callback: _Function | None = None,
                   workers: Any = None) -> OptimizeResult: ...
 def curve_fit(f: _Function, xdata: _ArrayLike, ydata: _ArrayLike, p0: _ArrayLike | None = None,
