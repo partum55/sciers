@@ -10,6 +10,7 @@ import importlib
 import inspect
 import multiprocessing
 import sys
+import types
 
 import numers
 import numpy as np
@@ -306,8 +307,11 @@ multiprocessing.set_forkserver_preload([__name__])
 # -- scipy.signal: spectra, peaks and waveforms --------------------------------------------------------------------------
 
 sciers.signal._spectral.PeakPropertyWarning = scipy.signal._peak_finding_utils.PeakPropertyWarning
-for name in ("CZT", "ZoomFFT"):
+for name in ("CZT", "ShortTimeFFT", "ZoomFFT"):
     setattr(scipy.signal, name, proxied(getattr(sciers.signal, name), getattr(scipy.signal, name)))
+scipy.signal.ShortTimeFFT.__class_getitem__ = classmethod(types.GenericAlias)
+# The tests of the class take it from the module that defines it.
+importlib.import_module("scipy.signal._short_time_fft").ShortTimeFFT = scipy.signal.ShortTimeFFT
 
 
 def sweep_poly(t, poly, phi=0, _ours=scipy.signal.sweep_poly):

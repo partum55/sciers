@@ -164,3 +164,142 @@ def test_lombscargle(normalize, floating_mean):
     kwargs = {"normalize": normalize, "floating_mean": floating_mean, "tol": 1e-9}
     both("lombscargle", t, y, freqs, **kwargs)
     both("lombscargle", t, y, freqs[:1], weights=RNG.uniform(0, 1, 120), **kwargs)
+
+
+# The spectra of segments, and short-time transforms.
+
+SIGNAL = RNG.normal(size=(2, 300))
+OTHER = RNG.normal(size=260)
+COMPLEX = RNG.normal(size=200) + 1j * RNG.normal(size=200)
+
+WELCH = [{}, {"nperseg": 64}, {"nperseg": 63, "noverlap": 10, "nfft": 128}, {"window": ("tukey", 0.25), "nperseg": 50},
+         {"window": np.hamming(33), "scaling": "spectrum"}, {"nperseg": 64, "average": "median"},
+         {"nperseg": 64, "detrend": False, "return_onesided": False}, {"nperseg": 75, "detrend": "linear"},
+         {"nperseg": 64, "detrend": lambda d: d - d[..., :1], "fs": 10.0}, {"nperseg": 1000},
+         {"nperseg": 32, "noverlap": -7}]
+
+
+@pytest.mark.parametrize("options", WELCH)
+def test_welch_and_csd(options):
+    both("welch", SIGNAL, tol=1e-11, **options)
+    both("welch", SIGNAL.T, axis=0, tol=1e-11, **options)
+    both("csd", SIGNAL, SIGNAL[0, ::-1], tol=1e-11, **options)
+    both("csd", SIGNAL[0], OTHER, tol=1e-11, **options)
+    both("welch", COMPLEX, tol=1e-11, **options)
+
+
+def test_welch_dtypes_and_empty():
+    for x in (SIGNAL[0].astype(np.float32), COMPLEX.astype(np.complex64), np.arange(40)):
+        both("welch", x, nperseg=16, tol=1e-5)
+        both("csd", x, x[::-1], nperseg=16, tol=1e-5)
+    both("welch", np.zeros((3, 0)))
+    both("csd", np.zeros(0), np.ones(4))
+
+
+@pytest.mark.parametrize("options", [{}, {"window": "hann", "nfft": 512}, {"nfft": 100, "scaling": "spectrum"},
+                                     {"detrend": False, "fs": 5.0}])
+def test_periodogram(options):
+    both("periodogram", SIGNAL, tol=1e-11, **options)
+
+
+def test_coherence():
+    both("coherence", SIGNAL[0], OTHER, nperseg=64, tol=1e-10)
+    both("coherence", SIGNAL[0], SIGNAL[1], fs=3.0, tol=1e-10)
+
+
+@pytest.mark.parametrize("mode", ["psd", "complex", "magnitude", "angle", "phase"])
+def test_spectrogram(mode):
+    both("spectrogram", SIGNAL, mode=mode, tol=1e-10)
+    both("spectrogram", SIGNAL.T, mode=mode, axis=0, nperseg=64, nfft=96, tol=1e-10)
+
+
+STFT = [{}, {"nperseg": 64, "noverlap": 48}, {"nperseg": 63, "nfft": 80, "boundary": "even", "padded": False},
+        {"nperseg": 32, "boundary": "odd", "scaling": "psd", "fs": 4.0}, {"boundary": "constant", "nperseg": 40},
+        {"boundary": None, "detrend": "constant", "nperseg": 32},
+        {"nperseg": 32, "detrend": lambda d: d - d[..., :1]}, {"nperseg": 32, "return_onesided": False},
+        {"nperseg": 32, "noverlap": -5}]
+
+
+@pytest.mark.parametrize("options", STFT)
+def test_stft_and_istft(options):
+    both("stft", SIGNAL, tol=1e-11, **options)
+    both("stft", SIGNAL.T, axis=0, tol=1e-11, **options)
+    _, _, z = sp.stft(SIGNAL, **options)
+    inverse = {k: options[k] for k in ("fs", "nperseg", "noverlap", "nfft", "scaling") if k in options}
+    inverse["input_onesided"] = options.get("return_onesided", True)
+    inverse["boundary"] = options.get("boundary", "zeros") is not None
+    both("istft", z, tol=1e-11, **inverse)
+    both("istft", z[0].T, time_axis=0, freq_axis=1, tol=1e-11, **inverse)
+
+
+def test_istft_warns_of_nola():
+    z = sp.stft(SIGNAL[0], noverlap=0)[2]
+    with pytest.warns(UserWarning, match="NOLA condition failed"):
+        ss.istft(z, noverlap=0)
+
+
+@pytest.mark.parametrize("window, nperseg, noverlap", [("boxcar", 10, 0), ("hann", 256, 128), ("hann", 256, 37),
+                                                       (("tukey", 0.5), 101, 30), ("bartlett", 51, 26),
+                                                       (np.ones(9), 9, 4)])
+def test_check_cola_nola(window, nperseg, noverlap):
+    assert ss.check_COLA(window, nperseg, noverlap) == sp.check_COLA(window, nperseg, noverlap)
+    assert ss.check_NOLA(window, nperseg, noverlap) == sp.check_NOLA(window, nperseg, noverlap)
+
+
+HANN = sp.get_window("hann", 16)
+
+
+def stfts(*args, **kwargs):
+    return ss.ShortTimeFFT(*args, **kwargs), sp.ShortTimeFFT(*args, **kwargs)
+
+
+@pytest.mark.parametrize("options", [{}, {"mfft": 24, "scale_to": "magnitude"}, {"fft_mode": "twosided"},
+                                     {"fft_mode": "centered", "mfft": 17, "phase_shift": None},
+                                     {"fft_mode": "onesided2X", "scale_to": "psd", "phase_shift": -3}])
+@pytest.mark.parametrize("hop", [3, 8])
+def test_short_time_fft(options, hop):
+    ours, theirs = stfts(HANN, hop, 8.0, **options)
+    close(ours.win, theirs.win)
+    close(ours.dual_win, theirs.dual_win)
+    for name in ("k_min", "p_min", "lower_border_end", "f_pts", "delta_t", "delta_f", "fac_magnitude", "fac_psd"):
+        np.testing.assert_allclose(getattr(ours, name), getattr(theirs, name), rtol=1e-14, err_msg=name)
+    for name in ("k_max", "p_max", "upper_border_begin"):
+        assert getattr(ours, name)(101) == getattr(theirs, name)(101), name
+    close(ours.f, theirs.f)
+    close(ours.t(101), theirs.t(101))
+    for padding in ("zeros", "edge", "even", "odd"):
+        close(ours.stft(SIGNAL[:, :101], padding=padding), theirs.stft(SIGNAL[:, :101], padding=padding), 1e-11)
+    z = theirs.stft(SIGNAL.T, axis=0)
+    close(ours.stft(SIGNAL.T, axis=0), z, 1e-11)
+    close(ours.istft(z, k1=300, f_axis=0, t_axis=2), theirs.istft(z, k1=300, f_axis=0, t_axis=2), 1e-11)
+    close(ours.istft(z[:, 0], 5, 60), theirs.istft(z[:, 0], 5, 60), 1e-11)
+    close(ours.spectrogram(SIGNAL), theirs.spectrogram(SIGNAL), 1e-11)
+    close(ours.spectrogram(SIGNAL[0], SIGNAL[1], "linear", p0=1, p1=20, k_offset=2),
+          theirs.spectrogram(SIGNAL[0], SIGNAL[1], "linear", p0=1, p1=20, k_offset=2), 1e-11)
+    close(ours.stft_detrend(SIGNAL, lambda d: d - d.mean()), theirs.stft_detrend(SIGNAL, lambda d: d - d.mean()),
+          1e-11)
+
+
+def test_short_time_fft_constructors():
+    for name, args in (("from_window", ("hamming", 2.0, 32, 20)), ("from_dual", (HANN, 4, 2.0)),
+                       ("from_win_equals_dual", (HANN, 4, 2.0))):
+        ours, theirs = (getattr(c, name)(*args) for c in (ss.ShortTimeFFT, sp.ShortTimeFFT))
+        close(ours.win, theirs.win)
+        close(ours.dual_win, theirs.dual_win)
+        assert ours.hop == theirs.hop
+    ours, theirs = (c.from_win_equals_dual(HANN, 4, 2.0, scale_to="unitary") for c in (ss.ShortTimeFFT,
+                                                                                      sp.ShortTimeFFT))
+    close(ours.win, theirs.win)
+    assert ours.scaling == theirs.scaling == "unitary"
+    for scaled in (True, False):
+        close(ss.closest_STFT_dual_window(HANN, 4, scaled=scaled),
+              sp.closest_STFT_dual_window(HANN, 4, scaled=scaled))
+
+
+def test_short_time_fft_refuses():
+    with pytest.raises(ValueError, match="hop=0"):
+        ss.ShortTimeFFT(HANN, 0, 1.0)
+    with pytest.raises(ValueError, match="not invertible"):
+        ss.ShortTimeFFT(HANN, 16, 1.0).istft(np.zeros((9, 4), complex))
+    with pytest.raises(ValueError, match="Complex-valued"):
+        ss.ShortTimeFFT(HANN, 4, 1.0).stft(COMPLEX)

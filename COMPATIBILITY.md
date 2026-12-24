@@ -302,6 +302,10 @@ All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's s
 | `max_len_seq`, `vectorstrength` | yes | yes |
 | `czt`, `zoom_fft`, `czt_points`, `CZT`, `ZoomFFT` | yes (`Czt`) | yes |
 | `lombscargle` | yes | yes |
+| `periodogram` | `csd` with `noverlap` 0 | yes |
+| `welch`, `csd`, `coherence`, `spectrogram`, `stft`, `istft` | yes | yes |
+| `check_COLA`, `check_NOLA` | yes (`check_cola`, `check_nola`) | yes |
+| `ShortTimeFFT`, `closest_STFT_dual_window` | yes (`ShortTimeFft`) | yes |
 
 #### Differences
 
@@ -309,12 +313,20 @@ All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's s
   same for few peaks and depends on the machine for many.
 - **`chirp` at `float32` times** is computed in double precision; SciPy computes its phase in single precision.
 - **`float16`** waveforms give `float32`.
-- **`find_peaks_cwt`** convolves by direct sums.
 - **`prominence_data`** of other dtypes than SciPy asks for is taken if its numbers fit.
+- **Spectra of single precision signals** are computed in double precision and then rounded, so their last digits
+  are not SciPy's. `ShortTimeFFT.istft` is computed in double precision as well.
+- **Round trips** through `stft` and `istft`, or those of `ShortTimeFFT`, can give round-off of the size of `1e-16`
+  where SciPy gives an exact 0: the FFT of `numers` is not exact where SciPy's is.
+- **`csd` and `welch`** pad a shorter signal with zeros also if the two differ in their number of dimensions, where
+  SciPy raises.
+- **`ShortTimeFFT.istft` from some negative `k0`** before the first slice gives the samples; SciPy raises a
+  broadcasting error.
+- **`istft` with `nperseg=1`** and a `boundary` gives the signal, where SciPy gives an empty one.
 
 #### Not yet implemented
 
-`find_peaks_cwt` of complex data or with a complex wavelet.
+`find_peaks_cwt` of complex data or with a complex wavelet, and `check_COLA` and `check_NOLA` of complex windows.
 
 ## `spatial`
 

@@ -203,3 +203,6 @@ In `signal::spectral`, `peaks`, `waveforms` and `lombscargle` follow `scipy/sign
 `_peak_finding_utils.pyx`, `_wavelets.py`, `_waveforms.py`, `_max_len_seq.py` by Eric Larson, `_spectral_py.py`), under
 SciPy's license above. `czt` follows `scipy/signal/_czt.py` by Paul Kienzle and Nadav Horesh, which is in the public
 domain.
+
+`stft` and `welch` in `signal::spectral`, and the classes and functions of `python/sciers/signal/_spectral.py` over
+them, follow `scipy/signal/_short_time_fft.py` and `_spectral_py.py`, under SciPy's license above.
