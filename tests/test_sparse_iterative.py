@@ -6,6 +6,7 @@ import warnings
 import numers
 import numpy as np
 import pytest
+import sciers.linalg
 import sciers.sparse
 import sciers.sparse.linalg as ours
 import scipy.sparse
@@ -374,3 +375,18 @@ def test_breakdown(name):
         assert residual <= theirs_ + 1e-10
         if name != "gmres":
             np.testing.assert_allclose(residual, theirs_, atol=1e-10)
+
+
+def test_gmres_with_nan_gives_nan():
+    a = np.eye(3)
+    a[0, 1] = np.nan
+    x, info = ours.gmres(numers.asarray(a), numers.ones(3), maxiter=1)
+    assert info != 0 and np.isnan(np.asarray(x)).all()
+
+
+@pytest.mark.parametrize("dtype", ["float32", "complex64"])
+def test_funm_multiply_krylov_keeps_single_precision(dtype):
+    a = np.diag([1, 2, 3]).astype(dtype)
+    y = ours.funm_multiply_krylov(sciers.linalg.expm, numers.asarray(a), numers.ones(3, dtype=dtype))
+    assert y.dtype.name == dtype
+    np.testing.assert_allclose(np.asarray(y), np.exp([1, 2, 3]), rtol=1e-5)
