@@ -86,7 +86,8 @@ pub fn euler(n: usize) -> Vec<f64> {
                 } else {
                     1.0 - 3.0_f64.powf(-s) + 5.0_f64.powf(-s) - 7.0_f64.powf(-s) + 9.0_f64.powf(-s)
                 };
-                let value = factor * beta;
+                // A whole number, and so exactly the right one while it is below 2^53.
+                let value = (factor * beta).round();
                 if i % 4 == 0 { value } else { -value }
             }
         })
