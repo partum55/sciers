@@ -202,6 +202,8 @@ pub(super) struct Simplex<'a> {
     row: Vec<f64>,
     in_row: Vec<u32>,
     marked: Vec<bool>,
+    /// The costs that the first phase has given to the variables: -1 below the bounds, 1 above.
+    infeasibility: Vec<f64>,
 }
 
 impl<'a> Simplex<'a> {
@@ -227,6 +229,7 @@ impl<'a> Simplex<'a> {
             row: vec![0.0; n],
             in_row: Vec::new(),
             marked: vec![false; n],
+            infeasibility: vec![0.0; total],
         };
         s.slack_basis();
         s
@@ -368,23 +371,17 @@ impl<'a> Simplex<'a> {
     /// The reduced costs: of the sum of what lies outside the bounds in the first phase, else of
     /// the objective.
     fn price(&mut self, loose: f64, first: bool, mix: f64) {
-        let g = self
-            .basis
-            .head
-            .iter()
-            .map(|&j| {
-                let j = j as usize;
-                if !first {
-                    return self.cost(j);
-                }
-                mix * self.cost(j)
-                    + match self.outside(j, loose) {
-                        v if v < 0.0 => -1.0,
-                        v if v > 0.0 => 1.0,
-                        _ => 0.0,
-                    }
-            })
-            .collect();
+        self.infeasibility.fill(0.0);
+        let mut g = vec![0.0; self.model.m];
+        for (k, g) in g.iter_mut().enumerate() {
+            let j = self.basis.head[k] as usize;
+            *g = if first {
+                self.infeasibility[j] = self.side(j, loose);
+                mix * self.cost(j) + self.infeasibility[j]
+            } else {
+                self.cost(j)
+            };
+        }
         let y = self.duals_for(g);
         let n = self.model.n;
         let of_cost = if first { mix } else { 1.0 };
@@ -405,27 +402,69 @@ impl<'a> Simplex<'a> {
         }
     }
 
+    /// -1 where variable `j` is below its bounds, 1 where it is above them.
+    fn side(&self, j: usize, loose: f64) -> f64 {
+        match self.outside(j, loose) {
+            v if v < 0.0 => -1.0,
+            v if v > 0.0 => 1.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Updates the reduced costs of the first phase for the basic variables that have crossed a
+    /// bound.
+    fn reprice(&mut self, loose: f64) {
+        let mut delta = vec![0.0; self.model.m];
+        let mut any = false;
+        for (k, delta) in delta.iter_mut().enumerate() {
+            let j = self.basis.head[k] as usize;
+            let side = self.side(j, loose);
+            if side != self.infeasibility[j] {
+                *delta = side - self.infeasibility[j];
+                self.infeasibility[j] = side;
+                any = true;
+            }
+        }
+        if !any {
+            return;
+        }
+        self.factor.btran(&mut delta);
+        let n = self.model.n;
+        for (i, &y) in delta.iter().enumerate() {
+            if y != 0.0 {
+                self.d[n + i] += y;
+                let (columns, values) = self.model.rows.line(i);
+                for (&j, &a) in columns.iter().zip(values) {
+                    self.d[j as usize] -= a * y;
+                }
+            }
+        }
+    }
+
     /// The variable to enter the basis: the one with the largest Devex score, or with `first` the
     /// one of the smallest index.
     fn entering(&self, first: bool, dull: f64) -> Option<usize> {
         let mut best = None;
         let mut score = 0.0;
-        for (j, (&d, &at)) in self.d.iter().zip(&self.basis.at).enumerate() {
-            let gain = match at {
-                At::Lower => -d,
-                At::Upper => d,
-                At::Zero => d.abs(),
-                At::Basic => continue,
+        // This runs over all variables in every step, so the usual case is one test.
+        const TOWARDS: [f64; 4] = [0.0, -1.0, 1.0, 0.0];
+        let tolerance = &self.model.optimality;
+        for (j, ((&d, &at), &tolerance)) in
+            self.d.iter().zip(&self.basis.at).zip(tolerance).enumerate()
+        {
+            let gain = if at == At::Zero {
+                d.abs()
+            } else {
+                TOWARDS[at as usize] * d
             };
-            if gain <= dull * self.model.optimality[j] || self.lo[j] == self.up[j] {
+            if gain <= dull * tolerance || self.lo[j] == self.up[j] {
                 continue;
             }
             if first {
                 return Some(j);
             }
-            let value = gain * gain / self.weight[j];
-            if value > score {
-                (best, score) = (Some(j), value);
+            if gain * gain > score * self.weight[j] {
+                (best, score) = (Some(j), gain * gain / self.weight[j]);
             }
         }
         best
@@ -590,8 +629,8 @@ impl<'a> Simplex<'a> {
         // Changes of bounds or basis since the values were solved for afresh.
         let mut stale = true;
         let mut changes = 0_usize;
-        // Whether `d` holds the reduced costs of the objective.
-        let mut priced = false;
+        // The phase whose reduced costs `d` holds.
+        let mut priced = None;
         // The part of the objective in that of the first phase, which leads it to a good point;
         // it is taken out where it stands against feasibility.
         let mut mix = 0.1;
@@ -615,7 +654,7 @@ impl<'a> Simplex<'a> {
             }
             if stale {
                 self.solve_basics();
-                (stale, priced, changes) = (false, false, 0);
+                (stale, priced, changes) = (false, None, 0);
             }
             let worst = self
                 .basis
@@ -642,9 +681,11 @@ impl<'a> Simplex<'a> {
                 }
             }
             feasible = !first;
-            if first || !priced {
+            if priced != Some(first) {
                 self.price(loose, first, mix);
-                priced = !first;
+                priced = Some(first);
+            } else if first {
+                self.reprice(loose);
             }
             let Some(q) = self.entering(bland, dull) else {
                 if changes > 0 {
@@ -660,6 +701,7 @@ impl<'a> Simplex<'a> {
                     return Outcome::Optimal;
                 } else if mix > 0.0 {
                     mix = less(mix);
+                    priced = None;
                 } else if worst <= 1e-6 && loose == 1.0 {
                     // Only just outside: rounding.
                     loose = 100.0;
@@ -696,6 +738,7 @@ impl<'a> Simplex<'a> {
                         (perturbed, stale) = (false, true);
                     } else if first && mix > 0.0 {
                         mix = less(mix);
+                        priced = None;
                     } else if first {
                         return Outcome::Numerical;
                     } else {
@@ -728,8 +771,13 @@ impl<'a> Simplex<'a> {
                     };
                 }
                 Step::Leave(k, _, bound) => {
-                    self.update_prices(q, k, alpha[k], priced);
+                    self.update_prices(q, k, alpha[k], priced.is_some());
                     let p = self.basis.head[k] as usize;
+                    // It leaves at a bound, so no longer counts as outside.
+                    if first {
+                        self.d[p] -= self.infeasibility[p];
+                        self.infeasibility[p] = 0.0;
+                    }
                     self.basis.at[p] = if bound == self.lo[p] {
                         At::Lower
                     } else {
@@ -748,7 +796,7 @@ impl<'a> Simplex<'a> {
             if (self.iterations - start).is_multiple_of(patience) && dull < 1e4 {
                 dull *= 10.0;
                 loose = loose.max(dull);
-                priced = false;
+                priced = None;
             }
             if length > 1e-9 {
                 (stall, bland) = (0, false);
@@ -759,7 +807,7 @@ impl<'a> Simplex<'a> {
                 self.perturb();
                 (stall, perturbed) = (0, true);
                 perturbations += 1;
-                priced = false;
+                priced = None;
             } else if stall > 200 + m {
                 bland = true;
             }
