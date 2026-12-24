@@ -101,7 +101,7 @@ def _shifted_inverse(A, M, sigma, hermitian=False, tol=0):
     dtype = np.result_type(solve.dtype, np.float32)  # also where the matrices are of integers
     b = np.asarray(np.random.default_rng(0).standard_normal(A.shape[0])).astype(dtype)
     x = np.asarray(solve.matvec(b))
-    if not np.linalg.norm(x) * size > 1e7 * np.linalg.norm(b):  # also where there is NaN
+    if np.linalg.norm(x) * size <= 1e7 * np.linalg.norm(b):  # not where it is inf or NaN
         return solve, sigma
     sigma = sigma + 1.5e-7 * (size / (1 if M is None else sizes[1] or 1) or 1)
     return _factored_shift(A, M, sigma, hermitian, tol), sigma
