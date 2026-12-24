@@ -647,9 +647,10 @@ Differences:
   convergence test and transformations. Iteration counts differ, and so do the signs and phases of the eigenvectors and
   which vectors span the eigenspace of a repeated eigenvalue. Without `v0` the start is drawn from `rng`, so it is
   another one than SciPy's. The only codes of `ArpackError` are -1 (no convergence) and -9 (a zero starting vector).
-- **`which='SM'` without `sigma`** can take more products than ARPACK, as it can with either.
 - **The `'propack'` solver of `svds` is not PROPACK**, but the Golub-Kahan bidiagonalization with full
-  reorthogonalization and a thick restart. `maxiter` is the number of vectors of the basis, as SciPy documents.
+  reorthogonalization and a thick restart. Its basis has at most `max(3 k, 40)` vectors, or `maxiter` if that is less,
+  and is restarted until converged; SciPy's `maxiter` bounds the whole Krylov space. A `tol` above `1e-4` counts as
+  `1e-4`. It is slower than PROPACK where many vectors are needed.
 - **`svds` keeps the precision of `A`** where SciPy's `'lobpcg'` gives `float64` for a `float32` matrix.
 - **`lobpcg` prints less** with `verbosityLevel`, iterates in the widest of the dtypes of `X` and the operators, calls a
   callable once more to learn its dtype, and does not warn of the in-place products of SciPy.

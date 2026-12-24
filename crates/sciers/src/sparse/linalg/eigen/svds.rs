@@ -36,7 +36,8 @@ pub struct SvdsOptions {
     pub tol: f64,
     /// The starting vector: of `min(m, n)` elements (`min(m, n) x k` for `Lobpcg`), or of `m` for `Propack`.
     pub v0: Option<Array>,
-    /// The most restarts of `Arpack` and iterations of `Lobpcg`; the most vectors of the basis of `Propack`.
+    /// The most restarts of `Arpack` and iterations of `Lobpcg`; the most vectors of the basis of `Propack`, which
+    /// has `max(3 k, 40)` at most.
     pub maxiter: Option<usize>,
     /// Do not form `u`. The `Arpack` and `Lobpcg` solvers form it anyway if it costs nothing.
     pub no_u: bool,
@@ -302,10 +303,12 @@ fn bidiagonalization<T: Field>(
             apply_adjoint(a, x)
         }
     };
-    // The dimension of the basis.
+    // The dimension of the basis: `maxiter` at most, and restarted from far below that, since each vector of it has to
+    // be orthogonalized against all before.
     let d = options
         .maxiter
         .unwrap_or_else(|| (10 * k).max(20))
+        .min((3 * k).max(40))
         .min(cols);
     let failed = || {
         Ok(Svds {
@@ -319,8 +322,8 @@ fn bidiagonalization<T: Field>(
     if d < k {
         return failed();
     }
-    // No residual is computed better than this.
-    let tol = options.tol.max(16.0 * T::EPS);
+    // No residual is computed better than this. A loose one would stop before the wanted triplets appear.
+    let tol = options.tol.min(1e-4).max(16.0 * T::EPS);
     let mut random = Random::new();
     let start = match &options.v0 {
         Some(v0) => load::<T>(&v0.ravel(numers::Order::C)?, &[m])?,
@@ -335,8 +338,14 @@ fn bidiagonalization<T: Field>(
     append(&mut v, 0, start, &mut random);
 
     let mut from = 0;
+    // The convergence test, the decomposition of `G`, is made at growing intervals while the basis grows.
+    let mut check = 2 * k;
+    // After a breakdown the space is invariant, and its triplets are exact without being the wanted ones: the basis is
+    // then filled before the test.
+    let (mut scale, mut broke) = (0.0_f64, false);
     for cycle in 1.. {
-        let mut beta = 0.0;
+        let (mut p, mut s, mut qh) = (Mat::<T>::zeros(0, 0), Vec::new(), Mat::<T>::zeros(0, 0));
+        let (mut count, mut order) = (0, Vec::new());
         for j in from..d {
             let z = times(v.col_as_slice(j))?;
             let (alpha, h) = append(&mut u, j, z, &mut random);
@@ -345,27 +354,36 @@ fn bidiagonalization<T: Field>(
             }
             g[(j, j)] = T::parts(alpha, 0.0);
             let w = adjoint(u.col_as_slice(j))?;
-            beta = append(&mut v, j + 1, w, &mut random).0;
-        }
-        let (p, s, qh) = svd(&g)?;
-        let order: Vec<usize> = match options.smallest {
-            false => (0..d).collect(),
-            true => (0..d).rev().collect(),
-        };
-        let small = tol * s[0];
-        let count = order[..k]
-            .iter()
-            .filter(|&&i| beta * p[(d - 1, i)].modulus() <= small)
-            .count();
-        if count == k {
+            let beta = append(&mut v, j + 1, w, &mut random).0;
+            scale = scale.max(alpha).max(beta);
+            broke |= alpha.min(beta) <= 1e-6 * scale;
+            // The dimension so far.
+            let t = j + 1;
+            if t < d && (cycle > 1 || broke || t < check) {
+                continue;
+            }
+            check = t + (t / 4).max(10);
+            (p, s, qh) = svd(&g.as_ref().submatrix(0, 0, t, t).to_owned())?;
+            order = match options.smallest {
+                false => (0..t).collect(),
+                true => (0..t).rev().collect(),
+            };
+            let small = tol * s[0];
+            count = order[..k]
+                .iter()
+                .filter(|&&i| beta * p[(t - 1, i)].modulus() <= small)
+                .count();
+            if count < k {
+                continue;
+            }
             // Ascending.
             let mut chosen = order[..k].to_vec();
             chosen.sort_by_key(|&i| std::cmp::Reverse(i));
-            let right = Mat::from_fn(d, k, |i, j| qh[(chosen[j], i)].conj());
-            let left = Mat::from_fn(d, k, |i, j| p[(i, chosen[j])]);
+            let right = Mat::from_fn(t, k, |i, j| qh[(chosen[j], i)].conj());
+            let left = Mat::from_fn(t, k, |i, j| p[(i, chosen[j])]);
             let s: Vec<f64> = chosen.iter().map(|&i| s[i]).collect();
-            let right = mul(v.as_ref().subcols(0, d), right.as_ref());
-            let left = mul(u.as_ref(), left.as_ref());
+            let right = mul(v.as_ref().subcols(0, t), right.as_ref());
+            let left = mul(u.as_ref().subcols(0, t), left.as_ref());
             let (left, right) = if wide { (right, left) } else { (left, right) };
             let vh = right.adjoint().to_owned();
             return Ok(Svds {

@@ -155,7 +155,7 @@ impl Random {
 
 /// The parallelism that this many multiplications are worth.
 fn threads<R: Send>(work: usize, f: impl FnOnce(faer::Par) -> R + Send) -> R {
-    par::with(if work >= 1 << 18 { usize::MAX } else { 0 }, f)
+    par::with(if work >= 1 << 20 { usize::MAX } else { 0 }, f)
 }
 
 /// `a b`.
