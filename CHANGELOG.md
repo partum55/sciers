@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `signal`: `periodogram`, `welch`, `csd`, `coherence`, `spectrogram`, `stft`, `istft` and `ShortTimeFFT`.
+- `spatial`: `transform.Rotation`, `RigidTransform`, `Slerp` and `RotationSpline`.
+- `cluster`: all of `scipy.cluster.hierarchy` and `scipy.cluster.vq`. `optimal_leaf_ordering` gives optimal orders,
+  where SciPy 1.18.1 often does not.
+- `signal`: peak finding, waveforms, `max_len_seq`, the chirp z-transform and `lombscargle`.
 - `signal`: windows and `get_window`, convolution and correlation, resampling, `detrend`, `hilbert`, median and Wiener
   filters.
 - `ndimage`: all of `scipy.ndimage`.

@@ -14,6 +14,7 @@ import types
 
 import numers
 import numpy as np
+import sciers.cluster
 import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
@@ -21,6 +22,7 @@ import sciers.optimize
 import sciers.signal
 import sciers.spatial
 import sciers.special
+import scipy.cluster
 import scipy.integrate
 import scipy.interpolate
 import scipy.linalg
@@ -294,6 +296,15 @@ for name in ("node", "leafnode", "innernode"):
 scipy.spatial._ckdtree.cKDTreeNode = sciers.spatial._kdtree.cKDTreeNode
 
 
+# -- scipy.cluster -----------------------------------------------------------------------------------------------------
+
+# The same classes of warnings and errors; SciPy's classes of nodes and disjoint sets give way to those of sciers.
+sciers.cluster.hierarchy.ClusterWarning = scipy.cluster.hierarchy.ClusterWarning
+sciers.cluster.vq.ClusterError = scipy.cluster.vq.ClusterError
+for name in ("ClusterNode", "DisjointSet"):
+    for theirs in (scipy.cluster.hierarchy, sys.modules["scipy.cluster.hierarchy._hierarchy_impl"]):
+        setattr(theirs, name, getattr(sciers.cluster.hierarchy, name))
+
 # fft: the tests of _duccfft and of fftlog take some functions from the modules behind scipy.fft.
 for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog"):
     theirs = importlib.import_module(f"scipy.fft.{name}")
@@ -303,6 +314,51 @@ for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog")
 
 # SciPy's conftest makes multiprocessing use a fork server, whose processes must swap as well.
 multiprocessing.set_forkserver_preload([__name__])
+
+
+# -- scipy.signal: spectra, peaks and waveforms --------------------------------------------------------------------------
+
+sciers.signal._spectral.PeakPropertyWarning = scipy.signal._peak_finding_utils.PeakPropertyWarning
+for name in ("CZT", "ShortTimeFFT", "ZoomFFT"):
+    setattr(scipy.signal, name, proxied(getattr(sciers.signal, name), getattr(scipy.signal, name)))
+scipy.signal.ShortTimeFFT.__class_getitem__ = classmethod(types.GenericAlias)
+# The tests of the class take it from the module that defines it.
+importlib.import_module("scipy.signal._short_time_fft").ShortTimeFFT = scipy.signal.ShortTimeFFT
+
+
+def sweep_poly(t, poly, phi=0, _ours=scipy.signal.sweep_poly):
+    """``into`` takes a ``poly1d``, which can be called, for a function."""
+    return _ours(t, poly.coeffs if isinstance(poly, np.poly1d) else poly, phi)
+
+
+sweep_poly.from_sciers = True
+scipy.signal.sweep_poly = scipy.signal._waveforms.sweep_poly = sweep_poly
+
+
+# -- scipy.spatial.transform -------------------------------------------------------------------------------------------
+
+def operator(name):
+    """An operator or other special method that calls that of the object of sciers."""
+    def f(self, *args):
+        return out(getattr(self._ours, name)(*map(into, args)))
+
+    return f
+
+
+OPERATORS = ("__bool__", "__getitem__", "__len__", "__mul__", "__pow__", "__repr__", "__rmul__", "__setitem__")
+for name in ("Rotation", "RigidTransform", "Slerp", "RotationSpline"):
+    ours = getattr(sciers.spatial.transform, name)
+    stand_in = proxied(ours, getattr(scipy.spatial.transform, name))
+    for special in OPERATORS:
+        if special in vars(ours):
+            setattr(stand_in, special, operator(special))
+    if "__iter__" in vars(ours):
+        stand_in.__iter__ = lambda self: map(out, self._ours)
+    # Calls of class and static methods count as calls of sciers for scipy_suite_trace.
+    for value in vars(stand_in).values():
+        if isinstance(value, classmethod):
+            value.__func__.from_sciers = True
+    setattr(scipy.spatial.transform, name, stand_in)
 
 
 # -- scipy.signal: filtering -------------------------------------------------------------------------------------------

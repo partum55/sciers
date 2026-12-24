@@ -313,6 +313,10 @@ Everything of `scipy.signal` for filtering, with SciPy's signatures.
   return objects of their own with SciPy's attributes.
 - **Filters are designed, systems discretized and converted in double precision**, also from integers: `invres` of
   integers gives `float64`.
+- **`remez` of hard designs** (long ones with wide gaps between the bands) can give other taps than SciPy's, with a
+  larger or a smaller ripple, without an error in either.
+- **`invresz` of integers** gives `float64` coefficients; SciPy can give integers.
+- **`whittaker_henderson` with an infinite penalty** can give about 1e-17 where SciPy gives a smaller number still.
 - **`remez` is written from the paper of McClellan, Parks and Rabiner**, not translated. It agrees with SciPy to rounding
   where both converge; which hard designs fail to converge, and after how many iterations, differs.
 - **`minimum_phase` with `method='hilbert'`** takes logarithms of values that are zero up to rounding in the stop band,
@@ -332,6 +336,42 @@ Everything of `scipy.signal` for filtering, with SciPy's signatures.
 functions that have it; the responses at frequencies that the functions choose themselves, and the classes of linear
 systems, in Rust.
 
+### Spectra, peaks and waveforms
+
+| SciPy (`scipy.signal`) | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| `find_peaks`, `peak_prominences`, `peak_widths`, `find_peaks_cwt` | yes | yes |
+| `argrelmin`, `argrelmax`, `argrelextrema` | yes | yes |
+| `chirp`, `sawtooth`, `square`, `gausspulse`, `sweep_poly`, `unit_impulse` | yes | yes |
+| `max_len_seq`, `vectorstrength` | yes | yes |
+| `czt`, `zoom_fft`, `czt_points`, `CZT`, `ZoomFFT` | yes (`Czt`) | yes |
+| `lombscargle` | yes | yes |
+| `periodogram` | `csd` with `noverlap` 0 | yes |
+| `welch`, `csd`, `coherence`, `spectrogram`, `stft`, `istft` | yes | yes |
+| `check_COLA`, `check_NOLA` | yes (`check_cola`, `check_nola`) | yes |
+| `ShortTimeFFT`, `closest_STFT_dual_window` | yes (`ShortTimeFft`) | yes |
+
+#### Differences
+
+- **Equally high peaks** closer than `distance`: the last one stays. SciPy leaves it to `numpy.argsort`, which does the
+  same for few peaks and depends on the machine for many.
+- **`chirp` at `float32` times** is computed in double precision; SciPy computes its phase in single precision.
+- **`float16`** waveforms give `float32`.
+- **`prominence_data`** of other dtypes than SciPy asks for is taken if its numbers fit.
+- **Spectra of single precision signals** are computed in double precision and then rounded, so their last digits
+  are not SciPy's. `ShortTimeFFT.istft` is computed in double precision as well.
+- **Round trips** through `stft` and `istft`, or those of `ShortTimeFFT`, can give round-off of the size of `1e-16`
+  where SciPy gives an exact 0: the FFT of `numers` is not exact where SciPy's is.
+- **`csd` and `welch`** pad a shorter signal with zeros also if the two differ in their number of dimensions, where
+  SciPy raises.
+- **`ShortTimeFFT.istft` from some negative `k0`** before the first slice gives the samples; SciPy raises a
+  broadcasting error.
+- **`istft` with `nperseg=1`** and a `boundary` gives the signal, where SciPy gives an empty one.
+
+#### Not yet implemented
+
+`find_peaks_cwt` of complex data or with a complex wavelet, and `check_COLA` and `check_NOLA` of complex windows.
+
 ## `spatial`
 
 | SciPy | Rust (`sciers::spatial`) | Python (`sciers.spatial`) |
@@ -342,9 +382,11 @@ systems, in Rust.
 | `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
 | `Rectangle` | no | yes |
 | `procrustes`, `geometric_slerp` | yes | yes |
+| `transform.Rotation`, `RigidTransform`: every method, one or an array of them of any shape | yes (`transform`) | yes |
+| `transform.Slerp`, `transform.RotationSpline` | yes | yes |
 
 Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
-pairs that SciPy's does.
+pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it gives in SciPy.
 
 ### Differences
 
@@ -358,15 +400,51 @@ pairs that SciPy's does.
 - **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
   weights takes them as they are, as SciPy does).
 - **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+- **`Rotation.random()` without a seed** draws from the global state of `numers.random`, which `np.random.seed` does
+  not set.
+- **The sign of the quaternion of a `mean`** may differ from SciPy's: `q` and `-q` are the same rotation. So may the
+  indices of `reduce` where several elements give the same angle, and the rotation of `align_vectors` where the vectors
+  do not fix one.
+- **A group of order above 2\*\*24** is a `ValueError`.
+- **There is one implementation of rotations**, so none of the private backends of SciPy's.
 
 ### Not yet implemented
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; `transform`; and
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots; and
 the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`
 
-Nothing yet.
+`sciers.cluster` is SciPy's `scipy.cluster`: all of `hierarchy` and `vq`.
+
+| function | notes |
+|---|---|
+| `linkage` and `single` ... `ward`, `optimal_leaf_ordering` | SciPy's algorithms, so ties are merged in the same order |
+| `fcluster`, `fclusterdata`, `leaders`, `cut_tree`, `leaves_list`, `inconsistent`, `cophenet`, `maxdists`, `maxinconsts`, `maxRstat` | |
+| `is_valid_linkage`, `is_valid_im`, `is_monotonic`, `is_isomorphic`, `correspond`, `num_obs_linkage`, `from_mlab_linkage`, `to_mlab_linkage` | |
+| `ClusterNode`, `to_tree`, `DisjointSet`, `dendrogram`, `set_link_color_palette` | in Python; `dendrogram` plots with matplotlib, which `no_plot=True` does not need |
+| `vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
+
+`kmeans` and `kmeans2` take generators of `numers.random` or of NumPy. The streams of the two are the same, so a seed
+gives the clusters that it gives in SciPy. `seed=` is taken as `rng=` is, as an older name with SciPy's meaning.
+
+Differences from SciPy:
+
+- `kmeans2(minit="random")` with more features than observations takes the signs of the singular vectors from `numers`,
+  not from LAPACK, so it draws other starting centroids than SciPy, with the same distribution.
+- `is_isomorphic` is true only for a one-to-one renaming of the clusters. SciPy's also is for some assignments that
+  are not, such as `[1, 2, 3, 4]` and `[5, 6, 5, 6]`.
+- The functions that read a linkage matrix refuse one whose clusters are used twice or before they are formed, also
+  those that SciPy lets read past the end of an array. `fcluster` with `maxclust` needs `t >= 1`.
+- `is_valid_linkage(warning=True)` warns about the first thing that is wrong, not all.
+- `optimal_leaf_ordering` (and `linkage(optimal_ordering=True)`) finds the best order. SciPy's does not trace back
+  which inner leaves gave each minimum, so it often returns a longer path between the leaves, sometimes longer than that
+  of the order it was given.
+- `vq` computes each distance from the differences, not from a product of matrices, which is more accurate for large
+  values and slower for very many features.
+- `cut_tree` fills every column asked for. SciPy leaves the column of one cluster per observation zero unless it is the
+  first.
+- `py_vq`, which SciPy deprecates, is not there.
 
 ## Not planned
 

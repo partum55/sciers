@@ -21,12 +21,15 @@
 //! # Ok::<(), sciers::Error>(())
 //! ```
 //!
+//! Rotations and rigid transforms are in [`transform`].
+//!
 //! [`distance`] and [`KdTree`] follow SciPy's C and C++. See `THIRD_PARTY.md`.
 
 pub mod distance;
 mod geometry;
 mod kdtree;
 mod pairs;
+pub mod transform;
 
 pub use geometry::{geometric_slerp, procrustes};
 pub use kdtree::{KdTree, KdTreeOptions, Node, Search};
