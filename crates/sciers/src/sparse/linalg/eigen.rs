@@ -503,6 +503,12 @@ fn ritz<T: Field>(
 /// The larger, the more wanted. `real` for a real problem, where a pair of conjugates counts alike.
 fn key(which: Which, x: c64, real: bool) -> f64 {
     let im = if real { x.im.abs() } else { x.im };
+    // An imaginary part of the size of rounding is 0: a real spectrum ties.
+    let im = if im.abs() <= 1e-10 * x.norm() {
+        0.0
+    } else {
+        im
+    };
     match which {
         Which::LargestMagnitude => x.norm(),
         Which::SmallestMagnitude => -x.norm(),
@@ -516,7 +522,12 @@ fn key(which: Which, x: c64, real: bool) -> f64 {
 /// The indices of the Ritz values, the most wanted first. Those of both ends take turns, the upper one first.
 fn rank(which: Which, values: &[c64], real: bool) -> Vec<usize> {
     let mut order: Vec<usize> = (0..values.len()).collect();
-    order.sort_by(|&i, &j| key(which, values[j], real).total_cmp(&key(which, values[i], real)));
+    // Ties, such as the imaginary parts of a real spectrum, go to the largest, which converges first. Without this
+    // the choice changes from one restart to the next.
+    order.sort_by(|&i, &j| {
+        let first = key(which, values[j], real).total_cmp(&key(which, values[i], real));
+        first.then_with(|| values[j].norm().total_cmp(&values[i].norm()))
+    });
     if which != Which::BothEnds {
         return order;
     }
@@ -544,20 +555,27 @@ fn invariant<T: Field>(
     p: usize,
 ) -> Result<(Mat<T>, Mat<T>)> {
     let m = h.ncols();
-    let keys: Vec<f64> = order.iter().map(|&i| key(which, values[i], real)).collect();
+    // The key, and the modulus, which decides between equal keys, as in `rank`.
+    let of = |x: c64| (key(which, x, real), x.norm());
+    let keys: Vec<(f64, f64)> = order.iter().map(|&i| of(values[i])).collect();
+    let gap = |a: f64, b: f64| a - b > 1e-8 * a.abs().max(b.abs()).max(1e-30);
     // Cut where the eigenvalues are apart, so that rounding in the reordering cannot take one across.
     let apart = |c: &usize| {
         let (a, b) = (keys[c - 1], keys[*c]);
-        a - b > 1e-8 * a.abs().max(b.abs()).max(1e-30)
+        gap(a.0, b.0) || (a.0 == b.0 && gap(a.1, b.1))
     };
     let cut = (p..m).find(apart).or_else(|| (1..p).rev().find(apart));
     let a = array(h)?;
     let selected = cut.and_then(|c| {
-        let threshold = 0.5 * (keys[c - 1] + keys[c]);
+        let (a_cut, b_cut) = (keys[c - 1], keys[c]);
+        let wanted = move |(k, size): (f64, f64)| match a_cut.0 == b_cut.0 {
+            true => k > a_cut.0 || (k == a_cut.0 && size > 0.5 * (a_cut.1 + b_cut.1)),
+            false => k > 0.5 * (a_cut.0 + b_cut.0),
+        };
         let mut select = |found: &[Complex<f64>]| {
             Ok(found
                 .iter()
-                .map(|x| key(which, c64::new(x.re, x.im), real) > threshold)
+                .map(|x| wanted(of(c64::new(x.re, x.im))))
                 .collect())
         };
         linalg::schur(&a, Some(&mut select)).ok()

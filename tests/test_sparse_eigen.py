@@ -271,3 +271,12 @@ def test_lobpcg_of_a_small_problem():
         w, v = ours.lobpcg(numers.asarray(A), numers.asarray(np.eye(8, 3)))
     np.testing.assert_allclose(np.asarray(w), scipy.linalg.eigvalsh(A)[::-1][:3])
     check(A, w, v)
+
+
+@pytest.mark.parametrize("which", ["LI", "SI"])
+def test_eigs_by_imaginary_part_of_a_real_spectrum(which):
+    """All values tie, and ARPACK gives some of them."""
+    a = np.diag(np.arange(80.0) - 40)
+    w, v = ours.eigs(numers.asarray(a), k=4, which=which)
+    w, v = np.asarray(w), np.asarray(v)
+    np.testing.assert_allclose(a @ v, v * w, atol=1e-8)
