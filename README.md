@@ -70,14 +70,14 @@ r = optimize.minimize(lambda x: ((x - b) ** 2).sum(), [0.0, 0.0])
 r.x  # close to b
 ```
 
-- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: the solvers and decompositions of `scipy.linalg`, minimization, roots and least squares from `scipy.optimize`, `quad` and `solve_ivp` from `scipy.integrate`, the splines and interpolators of `scipy.interpolate`, and 126 functions of `scipy.special`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: all of `scipy.fft`, `scipy.ndimage`, `scipy.signal` and `scipy.cluster`; distances, kd-trees and rotations from `scipy.spatial`; the solvers and decompositions of `scipy.linalg`; minimization, roots and least squares from `scipy.optimize`; `quad` and `solve_ivp` from `scipy.integrate`; the splines and interpolators of `scipy.interpolate`; and 126 functions of `scipy.special`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-Everything but large parts of `linalg`, `optimize`, `integrate`, `interpolate` and `special`. [PROGRESS.md](https://github.com/partum55/sciers/blob/main/PROGRESS.md) shows how much of each
+`scipy.stats`, `scipy.sparse`, the Qhull classes of `scipy.spatial` and parts of the other modules. [PROGRESS.md](https://github.com/partum55/sciers/blob/main/PROGRESS.md) shows how much of each
 module of SciPy is there, by its functions and its own tests, and [COMPATIBILITY.md](https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md) lists what is
 there, what is missing and what differs from SciPy.
 
@@ -100,20 +100,21 @@ let x = linalg::solve(&a, &b)?;
 
 ### Threads
 
-Factorizations of matrices of order 256 and up use a pool of threads: `SCIERS_NUM_THREADS` of them, else
+Large factorizations, distances, tree queries, interpolations and filters use a pool of threads:
+`SCIERS_NUM_THREADS` of them, else
 `NUMERS_NUM_THREADS`, else one per logical processor. The variables are read once, at the first such call. `numers` has
 a pool of its own.
 
 ## Roadmap
 
+- `fft`, `ndimage`, `signal`, `cluster`: done
+- `spatial`: distances, kd-trees and rotations done, convex hulls and triangulations (Qhull) to come
 - `linalg`: solvers and decompositions done, more matrix functions to come
 - `optimize`: minimization, roots, least squares and `curve_fit` done, `linprog` and the global optimizers to come
 - `integrate`: `quad`, `solve_ivp` and the rules for samples done, `solve_bvp`, `LSODA` and `cubature` to come
 - `interpolate`: splines, piecewise polynomials, grids and radial basis functions done, `griddata` to come
 - `special`: 126 functions of real arguments done, complex arguments and the rarer functions to come
-- `signal`
 - `stats`
-- `spatial`
 - `sparse`
 
 ## Contributing

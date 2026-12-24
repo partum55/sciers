@@ -3,11 +3,11 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 13,346
-that SciPy itself passes, sciers passes 6,606; 3,954 pass but also call functions that only SciPy has, 2,031 need what is
-listed as not implemented below, and 755 fail for known differences, most of them dtypes that numers does not have
-(`longdouble`, objects) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists them.
-[PROGRESS.md](PROGRESS.md) counts against all of SciPy.
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 42,434
+that SciPy itself passes, sciers passes 33,778; 5,094 pass but also call functions that only SciPy has, 2,156 need what is
+listed as not implemented below, and 1,406 fail for known differences, most of them dtypes that numers does not have
+(`longdouble`, objects, swapped byte order) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists
+them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
 ## `linalg`
 
