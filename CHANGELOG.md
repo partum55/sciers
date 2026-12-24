@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `linalg`: Schur and QZ forms (`schur`, `qz`, `ordqz`, `rsf2csf`, `hessenberg`), `eig` of a pair, Sylvester, Lyapunov
+  and Riccati equations and the functions of matrices.
 - `sparse.csgraph`: all of `scipy.sparse.csgraph`, with the graph algorithms in Rust.
 - `sparse`: the CSR, CSC, COO, BSR, DIA, DOK and LIL formats as arrays and matrices, construction, `find`, `tril`,
   `triu`, `save_npz` and `load_npz`, with the kernels in Rust.

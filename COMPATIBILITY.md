@@ -23,7 +23,7 @@ them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 | `qr` (without `mode="raw"`) | `qr`, `qr_with` | yes |
 | `svd`, `svdvals` | `svd`, `svdvals` | yes |
 | `eigh`, `eigvalsh` (all of `b`, `type` and the subsets) | `eigh`, `eigh_with` | yes |
-| `eig`, `eigvals` (without `b`) | `eig` | yes |
+| `eig`, `eigvals` | `eig`, `eig_generalized` with `b` | yes |
 | `lstsq` | `lstsq` | yes |
 | `pinv`, `pinvh`, `orth`, `null_space` | `pinv`, `pinvh`, `orth`, `null_space` | yes |
 | `norm` | use `numers::linalg::norm` | yes, by `numers.linalg.norm` |
@@ -57,8 +57,7 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 
 ### Not yet implemented
 
-Generalized problems in `eig`, `schur`, `hessenberg`, `qz`, matrix functions other than `expm`, `solve_sylvester` and
-the other matrix equations, and the `blas` and `lapack` modules.
+The `blas` and `lapack` modules.
 
 ### Structured matrices and the updates of factorizations
 
@@ -100,6 +99,40 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 - `clarkson_woodruff_transform` of a sparse matrix.
 
 ### Schur decompositions, matrix equations and matrix functions
+
+| SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
+| --- | --- | --- |
+| `hessenberg`, `schur`, `rsf2csf`, `qz`, `ordqz` | the same names | yes |
+| `eig`, `eigvals` with `b` | `eig_generalized` | yes |
+| `solve_sylvester`, `solve_continuous_lyapunov`, `solve_lyapunov`, `solve_discrete_lyapunov` | the same names, but for `solve_lyapunov` | yes |
+| `solve_continuous_are`, `solve_discrete_are` | the same names | yes |
+| `sqrtm`, `logm`, `funm`, `signm`, `fractional_matrix_power` | the same names | yes |
+| `cosm`, `sinm`, `tanm`, `coshm`, `sinhm`, `tanhm`, `expm_frechet`, `expm_cond` | the same names | yes |
+
+The Python functions take stacks where SciPy's do. The Rust functions take one matrix.
+
+#### Differences
+
+- **The Schur and QZ forms are not LAPACK's.** The Schur form comes from QR iterations of `sciers`, the QZ form from
+  those of `faer`, so the order of the eigenvalues, and signs and phases in the factors, can differ from SciPy's. The
+  results have the same shapes, dtypes and properties.
+- **`qz` and `ordqz` raise `LinAlgError` where the iterations do not converge**; SciPy's `qz` warns.
+- **Everything is computed in double precision** and given in the precision of the arguments. Where SciPy gives a
+  double precision result for single precision arguments (`logm`, `fractional_matrix_power`, `expm_frechet`), the
+  precision can differ.
+- **`solve_sylvester` and the Lyapunov solvers do not scale against overflow**, as LAPACK's `trsyl` does.
+- **`sqrtm` of a single number is its square root**; SciPy 1.18 gives the exponential of a scalar.
+- **`sqrtm` of a matrix without a square root** (a nilpotent one) warns as SciPy does, and the entries that are not
+  numbers can be `inf` where SciPy has `NaN`.
+- **Long double input of `sqrtm`** is computed and given in double precision.
+- **`lwork`, `overwrite_*` and `method="SPS"` change nothing**: inputs are never written to.
+- **Some matrices that SciPy handles raise `LinAlgError`**: sorting by `schur(sort=...)` and `ordqz` where many
+  eigenvalues are equal up to rounding (rank-deficient or strongly graded matrices), and rarely the iterations of the
+  QZ form of large matrices of nearly uncoupled blocks. No wrong factorization is returned.
+- **Ill-conditioned Riccati equations** can be solved less accurately: on one of SciPy's cases, whose solution is about
+  1e12, the residual is 80 times SciPy's.
+- **`eig` and `svd` agree with LAPACK to rounding, not to the last digit**, so where SciPy's own tests ask for exactly
+  equal arrays or a few units in the last place (`eigs` and `eigsh` with `k` near `n`, one test of `svds`), they fail.
 
 ## `optimize`
 

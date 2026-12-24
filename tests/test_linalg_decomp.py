@@ -307,9 +307,8 @@ def test_bad_arguments():
         for f in (sp, sl):
             with pytest.raises(ValueError):
                 call(f)
-    for call in (lambda: sl.eig(a, a), lambda: sl.qr(a, mode="raw")):
-        with pytest.raises(NotImplementedError):
-            call()
+    with pytest.raises(NotImplementedError):
+        sl.qr(a, mode="raw")
     assert isinstance(sl.svdvals(nm.eye(2)), nm.Array)
 
 

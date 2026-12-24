@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of `sciers::cluster`, `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`,
+Parts of `sciers::cluster`, `sciers::fft`, `sciers::linalg`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`,
 `sciers::signal`, `sciers::spatial` and `sciers::special`, and of the Python package in `python/sciers`, are translations
 of, or closely follow, the software below.
 
@@ -29,6 +29,8 @@ the signatures of SciPy's routines over the Rust kernels, and `_csparsetools.py`
 Yen's algorithm by Tomer Sery, the strongly connected components by Sebastiano Vigna, the reverse Cuthill-McKee ordering
 by Paul Nation (from QuTiP), all under BSD licences, and the Python modules of `python/sciers/sparse/csgraph`. Its
 minimum weight matching is a port of `LAPJVS.P` by Anton Volgenant, with the notice below under "csgraph".
+In `linalg`, the matrix equations, functions of matrices and derivative of the exponential in `schur` follow
+`scipy/linalg` (`_solvers.py`, `_matfuncs.py`, `_matfuncs_inv_ssq.py`, `_matfuncs_sqrtm.py`, `_expm_frechet.py`).
 In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
 "cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.

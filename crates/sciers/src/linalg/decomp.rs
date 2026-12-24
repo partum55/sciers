@@ -23,7 +23,7 @@ fn no_convergence(what: &str) -> Error {
 /// `a` times the power of 2, also returned, that takes its largest element near 1, so that results
 /// do not depend on the scale and squares of elements are numbers. `None` for infinities and NaNs,
 /// on which the iterations below would not end.
-fn scaled<T: Field>(mut a: Mat<T>) -> Option<(Mat<T>, i32)> {
+pub(super) fn scaled<T: Field>(mut a: Mat<T>) -> Option<(Mat<T>, i32)> {
     let mut big = 0.0f64;
     for j in 0..a.ncols() {
         for x in a.col_as_slice(j) {
@@ -47,7 +47,7 @@ fn scaled<T: Field>(mut a: Mat<T>) -> Option<(Mat<T>, i32)> {
 }
 
 /// `x * 2^e`, in two steps as 2^e alone may not be a number.
-fn pow2(x: f64, e: i32) -> f64 {
+pub(super) fn pow2(x: f64, e: i32) -> f64 {
     x * 2f64.powi(e / 2) * 2f64.powi(e - e / 2)
 }
 
@@ -618,7 +618,7 @@ pub fn eig(a: &Array, left: bool, right: bool) -> Result<Eig> {
 }
 
 /// The columns with norm 1, turned so that the largest element is real unless all are.
-fn normalized<T: Field>(v: &Mat<T>) -> Mat<T> {
+pub(super) fn normalized<T: Field>(v: &Mat<T>) -> Mat<T> {
     let mut v = v.clone();
     for j in 0..v.ncols() {
         let col = v.col_as_slice_mut(j);
