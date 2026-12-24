@@ -16,7 +16,8 @@ In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht
 its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`, and so
 do `filters`: `apply`, `design`, `response`, `residue`, `fir`, `lti`, `place`, `spline` (also `_splinemodule.h`) and
 `smooth`. `filters::remez` is not SciPy's: it is written from J. H. McClellan, T. W. Parks and L. R. Rabiner, "A computer
-program for designing optimum FIR linear phase digital filters" (1973).
+program for designing optimum FIR linear phase digital filters" (1973). Its grid and its search for the extremal
+frequencies follow the program published with that paper closely.
 In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial",
 and `transform` follows `scipy/spatial/transform`, whose Euler and Davenport angles are the algorithm of E. Bernardes
 and S. Viollet (PLoS ONE 17(11), 2022).

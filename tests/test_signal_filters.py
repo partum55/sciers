@@ -199,6 +199,32 @@ def test_remez(numtaps):
             same(ours, theirs, 1e-6, 1e-7)
 
 
+def test_remez_ill_conditioned():
+    """Designs where rounding decides: the path to the optimum has to be that of SciPy's program."""
+
+    def ripple(h, bands, desired, weight):
+        errors = []
+        for low, high, d, w in zip(bands[::2], bands[1::2], desired, weight):
+            _, response = ss.freqz(h, worN=np.linspace(low, high, 2000), fs=1.0)
+            errors.append(w * np.abs(np.abs(response) - d).max())
+        return max(errors)
+
+    # Once a ripple of 1.1e-6: the taps have the size 1e5, and the change of variable lost the digits.
+    design = ([0.03371170617952596, 0.04758003846913972, 0.17196056548734445, 0.33900636500515435],
+              [1.0, 0.0], [9.747009253235158, 4.29588101955507])
+    assert ripple(ks.remez(72, design[0], design[1], weight=design[2]), *design) < 2e-7
+    # Once raised, the deviation being all rounding.
+    design = ([0.056836009960701706, 0.19561409524783102, 0.2153140102070889, 0.25837009131068184,
+               0.29339928571907037, 0.3689188936460801], [1.0, 1.0, 1.0],
+              [6.5206173500902675, 6.9925383670345385, 2.9979354152236226])
+    assert ripple(ks.remez(56, design[0], design[1], weight=design[2]), *design) < 1e-8
+    # A constant gain over one band is met exactly by an impulse; SciPy's taps reach 1e19. One iteration,
+    # as later ones compare errors that are all rounding, and whether they raise is chance.
+    impulse = np.zeros(101)
+    impulse[50] = 1.0
+    same(ks.remez(101, [0.05, 0.2], [1.0], maxiter=1), impulse, 0, 1e-12)
+
+
 SYSTEMS = [([1, 2], [1, 3, 2]), ([[1, 2], [3, 4]], [1, 0.5, 0.25]), ([2], [-1, -2], 3.0),
            ([[-1, 0.5], [0, -2]], [[1, 0], [0, 1]], [[1, 1]], [[0, 0]])]
 
