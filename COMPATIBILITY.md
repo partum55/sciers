@@ -568,10 +568,6 @@ representations are in Python.
   a masked array without a masked element.
 - **`longdouble` graphs** are not taken.
 
-### Not yet implemented
-
-`laplacian(form="lo")`, which needs `sparse.linalg.LinearOperator`.
-
 ## `sparse.linalg`
 
 ### Direct solvers
@@ -603,6 +599,34 @@ Not yet implemented: the column orderings `METIS_AT_PLUS_A`, `METIS_ATA`, `PARME
 drop rules `prows`, `secondary`, `dynamic` and `interp`; and the modified ILU (`ILU_MILU` other than `SILU`).
 
 ### Iterative solvers and linear operators
+
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `LinearOperator`, `aslinearoperator` | the trait `LinearOperator` | yes |
+| `cg`, `cgs`, `bicg`, `bicgstab`, `gmres`, `lgmres`, `gcrotmk`, `minres`, `qmr`, `tfqmr` | yes | yes |
+| `lsqr`, `lsmr` | yes | yes |
+| `onenormest`, `expm_multiply`, `funm_multiply_krylov` | yes | yes |
+| `expm`, `norm`, `matrix_power`, `LaplacianNd` | no | yes |
+
+The iterations are in Rust. Sparse and dense matrices are used as they are; operators written in Python are called back,
+with `numers` arrays.
+
+Differences:
+
+- **Rounding:** iterates agree with SciPy's to rounding. Where a method amplifies it, as `lsqr` and `lsmr` do on
+  ill-conditioned problems, the iteration counts can differ by a few.
+- **`gmres` on a singular matrix**, whose Krylov space leaves the least squares problem rank deficient, solves it from
+  its singular values, as `lgmres` and `gcrotmk` do. SciPy divides by the rounding left on the diagonal.
+- **`funm_multiply_krylov` of an eigenvector**, or of any `b` whose Krylov space is invariant early, uses all the vectors
+  found. SciPy drops the last and can give zeros. A complex `f(tH)` of real input is kept.
+- **`expm_multiply` over an interval** picks its parameters for the first time point itself, and by the magnitude of
+  negative steps.
+- **Where SciPy fails, sciers answers:** `lsmr` with a real `x0` and a complex `b`, and `cg` and the like on an operator
+  whose `dtype` is `None`.
+- **No array API:** `LinearOperator` and `aslinearoperator` take no `xp`. `longdouble` is not taken.
+
+Not yet implemented: the 2-norm of a sparse matrix in `norm`, which needs `svds`, and the deprecated namespaces
+`scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
 
 ### Eigenvalues and singular values
 
