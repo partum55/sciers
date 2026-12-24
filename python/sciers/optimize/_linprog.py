@@ -311,18 +311,18 @@ def _linear_constraints(constraints, n):
         except TypeError as e:
             raise ValueError(message) from e
     matrices, lower, upper = [], [], []
-    for constraint in constraints:
-        if not isinstance(constraint, LinearConstraint):
-            try:
+    try:
+        for constraint in constraints:
+            if not isinstance(constraint, LinearConstraint):
                 constraint = LinearConstraint(*constraint)
-            except (TypeError, ValueError) as e:
-                raise ValueError(message) from e
-        matrices.append(_csr_array(constraint.A, dtype=float, copy=True))
-        lower += constraint.lb.tolist()
-        upper += constraint.ub.tolist()
-    if any(A.shape[1] != n for A in matrices):
+            matrices.append(_csr_array(constraint.A, dtype=float, copy=True))
+            lower += constraint.lb.tolist()
+            upper += constraint.ub.tolist()
+        A = matrices[0] if len(matrices) == 1 else _vstack(matrices, format="csr")
+    except (TypeError, ValueError) as e:
+        raise ValueError(message) from e
+    if A.shape != (len(lower), n):
         raise ValueError("The shape of `A` must be (len(b_l), len(c)).")
-    A = matrices[0] if len(matrices) == 1 else _vstack(matrices, format="csr")
     A.sum_duplicates()
     return A, lower, upper
 

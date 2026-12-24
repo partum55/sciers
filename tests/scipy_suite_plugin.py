@@ -1003,3 +1003,16 @@ for module, names in (("arpack", ("eigs", "eigsh")), ("lobpcg", ("lobpcg",)), ("
     package = importlib.import_module(f"scipy.sparse.linalg._eigen.{module}".rstrip("."))
     for name in names:
         setattr(package, name, getattr(scipy.sparse.linalg, name))
+
+
+# -- scipy.optimize: milp ----------------------------------------------------------------------------------------------
+
+# A constraint may be a tuple of a sparse matrix and the limits, which ``into`` leaves as it is.
+def milp(*args, _milp=scipy.optimize.milp, **kwargs):
+    if type(kwargs.get("constraints")) is tuple:
+        kwargs["constraints"] = sin(kwargs["constraints"])
+    return _milp(*args, **kwargs)
+
+
+milp.from_sciers = True
+scipy.optimize.milp = milp

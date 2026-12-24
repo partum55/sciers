@@ -303,7 +303,11 @@ impl Reduced {
                         (low, high) = whole(low, high);
                     }
                     let margin = |b: f64| 1e-9 * (1.0 + b.abs());
-                    if low > upper[j] + margin(upper[j]) || high < lower[j] - margin(lower[j]) {
+                    // No whole number in the range, or none within the bounds.
+                    if low > high
+                        || low > upper[j] + margin(upper[j])
+                        || high < lower[j] - margin(lower[j])
+                    {
                         return None;
                     }
                     let moved = (low > lower[j], high < upper[j]);
@@ -537,13 +541,11 @@ pub fn linprog(program: &LinearProgram, options: &ProgramOptions) -> Result<Prog
     }
 
     let mut row_dual = vec![0.0; m];
-    for ((&i, &r), y) in reduced
-        .rows
-        .iter()
-        .zip(&reduced.row_scale)
-        .zip(simplex.duals())
-    {
-        row_dual[i] = y * r / reduced.cost_scale;
+    for (k, y) in simplex.duals().into_iter().enumerate() {
+        // A row whose own variable is basic has no price; what is left of it is rounding.
+        if simplex.at()[reduced.columns.len() + k] != At::Basic {
+            row_dual[reduced.rows[k]] = y * reduced.row_scale[k] / reduced.cost_scale;
+        }
     }
     // The reduced cost of variable `j` for the duals `y`.
     let reduced_cost = |j: usize, y: &[f64]| {
@@ -556,6 +558,9 @@ pub fn linprog(program: &LinearProgram, options: &ProgramOptions) -> Result<Prog
     for (at, &j) in reduced.columns.iter().enumerate() {
         if simplex.at()[at] != At::Basic {
             d[j] = reduced_cost(j, &row_dual);
+            if d[j].abs() <= 1e-12 * (1.0 + program.cost[j].abs()) {
+                d[j] = 0.0;
+            }
         }
     }
     for step in reduced.steps.iter().rev() {
