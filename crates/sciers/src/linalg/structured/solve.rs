@@ -8,6 +8,7 @@ use numers::ufunc::{self, Arg, Ufunc};
 use numers::{Array, DType, Error, Result};
 
 use super::{dims, invalid, length};
+use crate::fft::next_fast_len;
 use crate::field::{Field, load, store, with_field, work_dtype};
 
 /// A Hermitian band matrix, or its Cholesky factor: column by column, the diagonal and the `kd`
@@ -287,10 +288,12 @@ pub fn matmul_toeplitz(c: &Array, r: &Array, x: &Array) -> Result<Array> {
         return Array::zeros(dtype, &shape, numers::Order::C);
     }
     // The circulant matrix that has the Toeplitz matrix in its corner.
+    // Zeros between `c` and `r` bring it to a length whose transform is fast.
+    let p = next_fast_len(rows + cols - 1, dtype != DType::C128);
     let back = r.flip(None)?.slice(0, 0, 1, cols - 1)?;
-    let column = numers::shape::concatenate(&[c, &back], Some(0))?.astype(dtype)?;
+    let zeros = Array::zeros(dtype, &[p - (rows + cols - 1)], numers::Order::C)?;
+    let column = numers::shape::concatenate(&[c, &zeros, &back], Some(0))?.astype(dtype)?;
     let x = reshaped(x, &[cols, nrhs])?.astype(dtype)?;
-    let p = rows + cols - 1;
     let wave = |a: &Array| match dtype {
         DType::C128 => numers::fft::fft(a, Some(p), 0, Norm::Backward),
         _ => numers::fft::rfft(a, Some(p), 0, Norm::Backward),

@@ -18,6 +18,7 @@ use faer::{Mat, MatMut, Par};
 use numers::ufunc::{self, Arg, Ufunc};
 use numers::{Array, DType, Error, Order, Result};
 
+use super::update::givens;
 use super::{adjoint, dims, invalid, length, matrix, product};
 use crate::field::{Field, load, push, store, with_field, work_dtype};
 use crate::linalg::decomp::{Vectors, qr_one, svd_one};
@@ -36,12 +37,27 @@ fn array<T: Field>(m: &Mat<T>) -> Result<Array> {
 /// Hermitian band matrix, held as `a_band[i - j, j] = a[i, j]` if `lower`, else
 /// `a_band[u + i - j, j] = a[i, j]`.
 ///
-/// The band is filled into a whole matrix, so this takes the time and memory of
+/// The eigenvalues of a narrow band alone come from its reduction to a tridiagonal matrix.
+/// Otherwise the band is filled into a whole matrix, which takes the time and memory of
 /// [`eigh`](crate::linalg::eigh).
+// ponytail: dense eigenvectors, accumulate the rotations of the reduction if memory matters.
 pub fn eig_banded(a_band: &Array, lower: bool, vectors: bool, subset: Subset) -> Result<Eigh> {
     let (rows, n) = dims(a_band)?;
     if rows == 0 {
         return Err(invalid("a_band needs at least one row"));
+    }
+    if !vectors && 4 * (rows - 1) < n {
+        let (d, e) = with_field!(work_dtype(&[a_band])?, T => {
+            let band = load::<T>(a_band, a_band.shape())?;
+            reduced(&band, rows, n, lower)
+        });
+        let dtype = match work_dtype(&[a_band])? {
+            DType::F32 | DType::C64 => DType::F32,
+            _ => DType::F64,
+        };
+        let d = Array::from_vec(d, &[n])?.astype(dtype)?;
+        let e = Array::from_vec(e, &[n - 1])?.astype(dtype)?;
+        return eigh_tridiagonal(&d, &e, false, subset);
     }
     let full = with_field!(work_dtype(&[a_band])?, T => {
         let band = load::<T>(a_band, a_band.shape())?;
@@ -65,6 +81,64 @@ pub fn eig_banded(a_band: &Array, lower: bool, vectors: bool, subset: Subset) ->
         ..Default::default()
     };
     eigh_with(&full, None, options)
+}
+
+/// The diagonal, and the moduli of the elements beside it, of a tridiagonal matrix with the
+/// eigenvalues of a Hermitian band matrix, by Givens rotations (H. R. Schwarz, "Tridiagonalization
+/// of a symmetric band matrix", Numer. Math. 12, 1968).
+fn reduced<T: Field>(band: &[T], rows: usize, n: usize, lower: bool) -> (Vec<f64>, Vec<f64>) {
+    let b = rows - 1;
+    // `a[i, j]` with `i >= j` is `w[j * width + i - j]`; one diagonal more holds the bulge.
+    let width = b + 2;
+    let mut w = vec![T::zero(); width * n];
+    for j in 0..n {
+        for i in 0..rows.min(n - j) {
+            w[j * width + i] = match lower {
+                true => band[i * n + j],
+                false => band[(b - i) * n + j + i].conj(),
+            };
+        }
+        w[j * width] = T::parts(w[j * width].re(), 0.0);
+    }
+    for column in 0..n.saturating_sub(2) {
+        for distance in (2..=b.min(n - 1 - column)).rev() {
+            // Zeroes `a[p, k]`, and then what that puts below the band, further down each time.
+            let (mut p, mut k) = (column + distance, column);
+            while p < n {
+                let q = p - 1;
+                let at = |i: usize, j: usize| j * width + i - j;
+                let (c, s, d) = givens(w[at(q, k)], w[at(p, k)]);
+                if s != T::zero() {
+                    let c = T::parts(c, 0.0);
+                    (w[at(q, k)], w[at(p, k)]) = (d, T::zero());
+                    for j in k + 1..q {
+                        let (x, y) = (w[at(q, j)], w[at(p, j)]);
+                        (w[at(q, j)], w[at(p, j)]) = (c * x + s * y, c * y - s.conj() * x);
+                    }
+                    let (x, z, y) = (w[at(q, q)], w[at(p, q)], w[at(p, p)]);
+                    // The rows of the block of order 2 rotated, then its columns.
+                    let (top, right) = (c * x + s * z, c * z.conj() + s * y);
+                    let (left, bottom) = (c * z - s.conj() * x, c * y - s.conj() * z.conj());
+                    w[at(q, q)] = T::parts((c * top + s.conj() * right).re(), 0.0);
+                    w[at(p, p)] = T::parts((c * bottom - s * left).re(), 0.0);
+                    w[at(p, q)] = c * left + s.conj() * bottom;
+                    for i in p + 1..n.min(p + b + 1) {
+                        let (x, y) = (w[at(i, q)], w[at(i, p)]);
+                        (w[at(i, q)], w[at(i, p)]) = (c * x + s.conj() * y, c * y - s * x);
+                    }
+                }
+                (p, k) = (p + b, q);
+            }
+        }
+    }
+    let d = (0..n).map(|j| w[j * width].re()).collect();
+    let e = (1..n)
+        .map(|j| match b {
+            0 => 0.0,
+            _ => w[(j - 1) * width + 1].modulus(),
+        })
+        .collect();
+    (d, e)
 }
 
 /// A symmetric tridiagonal matrix, scaled so that its largest element is near 1.
@@ -197,8 +271,11 @@ fn whole_tridiagonal<T: Field>(
 ) -> Result<(Vec<T>, Option<Mat<T>>)> {
     let n = d.len();
     let mut w = vec![T::zero(); n];
-    let mut v = vectors.then(|| Mat::<T>::zeros(n, n));
-    let job = if vectors {
+    // `faer` finds the vectors too faster than the values alone, so up to an order whose vectors
+    // take little memory it is asked for both.
+    let both = vectors || n <= 2000;
+    let mut v = both.then(|| Mat::<T>::zeros(n, n));
+    let job = if both {
         ComputeEigenvectors::Yes
     } else {
         ComputeEigenvectors::No
@@ -222,7 +299,7 @@ fn whole_tridiagonal<T: Field>(
         Default::default(),
     )
     .map_err(|_| Error::LinAlg("Eigenvalues did not converge".into()))?;
-    Ok((w, v))
+    Ok((w, v.filter(|_| vectors)))
 }
 
 /// `scipy.linalg.eigh_tridiagonal`: the ascending eigenvalues, and the eigenvectors if `vectors`,
@@ -785,8 +862,12 @@ pub fn orthogonal_procrustes(a: &Array, b: &Array) -> Result<(Array, Array)> {
     Ok((r, scale))
 }
 
-fn norm(values: impl Iterator<Item = f64>) -> f64 {
-    values.fold(0.0, f64::hypot)
+fn norm(values: impl Iterator<Item = f64> + Clone) -> f64 {
+    let top = values.clone().fold(0.0, f64::max);
+    if top == 0.0 || !top.is_finite() {
+        return values.fold(top, f64::hypot);
+    }
+    top * values.map(|x| (x / top) * (x / top)).sum::<f64>().sqrt()
 }
 
 /// Scales rows and columns `lo..=hi` of `a` by powers of 2, as `d^-1 a d`, until their 2-norms

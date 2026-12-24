@@ -24,6 +24,28 @@ fn gather(
     values.take(&Array::from_vec(indices, &[rows, cols])?, None)
 }
 
+/// The matrix whose rows are the `len` elements of `values` from each of `starts` on.
+fn windows(
+    values: &Array,
+    starts: impl ExactSizeIterator<Item = usize>,
+    len: usize,
+) -> Result<Array> {
+    let shape = [starts.len(), len];
+    if shape[0] == 0 || len == 0 {
+        return Array::zeros(values.dtype(), &shape, Order::C);
+    }
+    let rows: Vec<Array> = starts
+        .map(|s| values.slice(0, s, 1, len))
+        .collect::<Result<_>>()?;
+    let rows: Vec<&Array> = rows.iter().collect();
+    numers::shape::reshape(
+        &numers::shape::concatenate(&rows, Some(0))?,
+        &shape,
+        Order::C,
+        None,
+    )
+}
+
 /// `a` and `b` in one vector, of the dtype that holds both.
 fn joined(a: &Array, b: &Array) -> Result<Array> {
     numers::shape::concatenate(&[a, b], Some(0))
@@ -49,7 +71,7 @@ fn call(op: Ufunc, args: &[&Array]) -> Result<Array> {
 pub fn toeplitz(c: &Array, r: &Array) -> Result<Array> {
     let (m, n) = (length(c)?, length(r)?);
     let values = joined(&c.flip(None)?, &tail(r)?)?;
-    gather(&values, m, n, |i, j| m - 1 - i + j)
+    windows(&values, (0..m).rev(), n)
 }
 
 /// `scipy.linalg.hankel`: the matrix with constant anti-diagonals, the first column `c` and the
@@ -57,13 +79,14 @@ pub fn toeplitz(c: &Array, r: &Array) -> Result<Array> {
 pub fn hankel(c: &Array, r: &Array) -> Result<Array> {
     let (m, n) = (length(c)?, length(r)?);
     let values = joined(c, &tail(r)?)?;
-    gather(&values, m, n, |i, j| i + j)
+    windows(&values, 0..m, n)
 }
 
 /// `scipy.linalg.circulant`: the matrix whose columns are `c`, rotated down by one more each.
 pub fn circulant(c: &Array) -> Result<Array> {
     let n = length(c)?;
-    gather(c, n, n, |i, j| (i + n - j) % n)
+    let back = c.flip(None)?;
+    windows(&joined(&back, &back)?, (0..n).rev(), n)
 }
 
 /// What the rows of a [`convolution_matrix`] cover, as the modes of a convolution.
@@ -516,17 +539,37 @@ pub fn count_sketch(a: &Array, targets: &Array, signs: &Array, rows: usize) -> R
 /// that is not 0 lies.
 pub fn bandwidth(a: &Array) -> Result<(usize, usize)> {
     let (m, n) = dims(a)?;
-    let v: Vec<numers::Complex<f64>> = a.astype(DType::C128)?.to_vec().expect("cast to this dtype");
+    with_field!(work_dtype(&[a])?, T => {
+        type Item = <T as Field>::Item;
+        if let Some(v) = a.as_slice::<Item>() {
+            return Ok(widths(v, m, n));
+        }
+        // A matrix in column-major order is its transpose in row-major order.
+        if let Some(v) = a.t().as_slice::<Item>() {
+            let (up, low) = widths(v, n, m);
+            return Ok((low, up));
+        }
+        let v = load::<T>(a, a.shape())?;
+        Ok(widths(&v.into_iter().map(T::item).collect::<Vec<_>>(), m, n))
+    })
+}
+
+/// The bandwidths of a row-major matrix, looking from its corners inward.
+fn widths<T: Copy + PartialEq + Default>(v: &[T], m: usize, n: usize) -> (usize, usize) {
+    let zero = T::default();
     let (mut low, mut up) = (0, 0);
-    for i in 0..m {
-        for (j, x) in v[i * n..][..n].iter().enumerate() {
-            if x.re != 0.0 || x.im != 0.0 {
-                low = low.max(i.saturating_sub(j));
-                up = up.max(j.saturating_sub(i));
-            }
+    for i in (1..m).rev() {
+        let end = n.min(i.saturating_sub(low));
+        if let Some(j) = (0..end).find(|&j| v[i * n + j] != zero) {
+            low = i - j;
         }
     }
-    Ok((low, up))
+    for i in 0..m {
+        if let Some(j) = (n.min(i + up + 1)..n).rev().find(|&j| v[i * n + j] != zero) {
+            up = j - i;
+        }
+    }
+    (low, up)
 }
 
 /// Whether the square matrix `a` equals `b`, to within `atol + rtol * |b|` if either is given
@@ -542,11 +585,7 @@ fn close(a: &Array, b: &Array, atol: f64, rtol: f64) -> Result<bool> {
         }));
     }
     let same = call(Ufunc::Equal, &[a, b])?;
-    let same: Vec<i64> = same
-        .astype(DType::I64)?
-        .to_vec()
-        .expect("cast to this dtype");
-    Ok(same.iter().all(|&x| x != 0))
+    Ok(same.count_nonzero()? == same.shape().iter().product())
 }
 
 fn square(a: &Array) -> Result<()> {

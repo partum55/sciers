@@ -64,6 +64,43 @@ the like), and the `blas` and `lapack` modules.
 
 ### Structured matrices and the updates of factorizations
 
+| SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
+| --- | --- | --- |
+| `toeplitz`, `circulant`, `hankel`, `leslie`, `companion`, `fiedler`, `fiedler_companion`, `block_diag`, `convolution_matrix`, `khatri_rao` | the same names | yes |
+| `hadamard`, `helmert`, `hilbert`, `invhilbert`, `pascal`, `invpascal`, `dft` | the same names | yes |
+| `bandwidth`, `issymmetric`, `ishermitian` | the same names | yes |
+| `cholesky_banded`, `cho_solve_banded`, `solveh_banded`, `solve_toeplitz`, `matmul_toeplitz`, `solve_circulant` | the same names | yes |
+| `eig_banded`, `eigvals_banded`, `eigh_tridiagonal`, `eigvalsh_tridiagonal` | `eig_banded`, `eigh_tridiagonal` | yes |
+| `ldl`, `polar`, `rq`, `qr_multiply`, `cossin`, `diagsvd`, `subspace_angles`, `orthogonal_procrustes`, `matrix_balance` | the same names | yes |
+| `qr_insert`, `qr_delete`, `qr_update` | `qr_insert_rows`, `qr_insert_cols`, `qr_delete_rows`, `qr_delete_cols`, `qr_update` | yes |
+| `clarkson_woodruff_transform` (dense input) | `count_sketch`, with the rows and signs given | yes |
+
+The Python functions take stacks where SciPy's do. The Rust functions take one matrix, but for `block_diag` and
+`fiedler`, which take stacks.
+
+#### Differences
+
+- **`overwrite_a`, `overwrite_qr` and the other `overwrite_*` arguments change nothing**: inputs are never written to.
+  The one exception in meaning is `qr_multiply(mode="left", overwrite_c=True)`, which multiplies by all of `q` as SciPy's
+  does.
+- **`bandwidth` of a matrix with more columns than rows counts its last row**, which SciPy 1.18 skips.
+- **`matrix_balance` follows the published algorithm**, not LAPACK's `gebal`; scalings can differ by a power of 2 on
+  some matrices.
+- **`ldl`, `rq`, `qr_multiply`, `cossin`, `polar` and the updates are not LAPACK's**, so signs and phases, and the
+  pivots that `ldl` picks for complex matrices, can differ. The results have the same shapes, dtypes and properties.
+- **`eig_banded` finds eigenvectors on the dense matrix**, so they need memory of order `n * n`. Eigenvalues alone of a
+  narrow band come from its reduction to a tridiagonal matrix. `max_ev` changes nothing.
+- **`eigh_tridiagonal` computes subsets by bisection and inverse iteration** and everything by the QL family of `faer`.
+  `lapack_driver` and `tol` are checked or accepted and change nothing.
+- **`solve_toeplitz` computes in double precision**, as SciPy's does.
+- **`ComplexWarning`** of `ldl` is `sciers.linalg._structured.ComplexWarning`: numers has none.
+
+#### Not yet implemented
+
+- `pascal` and `invpascal` with `exact=True` of orders whose elements do not fit 64 bits (above 34 or so; SciPy gives
+  Python integers), and `invhilbert(exact=True)` above order 14. `exact=False` works.
+- `clarkson_woodruff_transform` of a sparse matrix.
+
 ### Schur decompositions, matrix equations and matrix functions
 
 ## `optimize`

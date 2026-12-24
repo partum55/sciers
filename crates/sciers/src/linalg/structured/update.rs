@@ -18,7 +18,7 @@ struct Qr<T> {
 }
 
 /// `(c, s, d)` with `[[c, s], [-s.conj(), c]] @ [a, b] = [d, 0]`.
-fn givens<T: Field>(a: T, b: T) -> (f64, T, T) {
+pub(super) fn givens<T: Field>(a: T, b: T) -> (f64, T, T) {
     if b == T::zero() {
         return (1.0, T::zero(), a);
     }
@@ -31,6 +31,22 @@ fn givens<T: Field>(a: T, b: T) -> (f64, T, T) {
     let phase = T::parts(a.re() / size_a, a.im() / size_a);
     let s = phase * T::parts(b.re() / size, -b.im() / size);
     (size_a / size, s, phase * T::parts(size, 0.0))
+}
+
+/// The transpose of a row-major `rows` by `cols` matrix, in blocks that stay in the cache.
+fn transposed<T: Field>(a: &[T], rows: usize, cols: usize) -> Vec<T> {
+    const BLOCK: usize = 32;
+    let mut out = vec![T::zero(); a.len()];
+    for top in (0..rows).step_by(BLOCK) {
+        for left in (0..cols).step_by(BLOCK) {
+            for i in top..rows.min(top + BLOCK) {
+                for j in left..cols.min(left + BLOCK) {
+                    out[j * rows + i] = a[i * cols + j];
+                }
+            }
+        }
+    }
+    out
 }
 
 /// `x, y = c x + s y, c y - t x`.
@@ -63,14 +79,12 @@ impl<T: Field> Qr<T> {
         if k != rows || (m != k && rows != n) {
             return Err(invalid("Q and R do not have compatible shapes."));
         }
-        let qv = load::<T>(q, q.shape())?;
+        let qv = transposed(&load::<T>(q, q.shape())?, m, k);
         let rv = load::<T>(r, r.shape())?;
         Ok(Qr {
             m,
             n,
-            q: (0..k)
-                .map(|j| (0..m).map(|i| qv[i * k + j]).collect())
-                .collect(),
+            q: (0..k).map(|j| qv[j * m..][..m].to_vec()).collect(),
             r: (0..k).map(|i| rv[i * n..][..n].to_vec()).collect(),
         })
     }
@@ -82,10 +96,7 @@ impl<T: Field> Qr<T> {
 
     fn arrays(self) -> Result<(Array, Array)> {
         let (m, k, n) = (self.m, self.q.len(), self.n);
-        let mut q = Vec::with_capacity(m * k);
-        for i in 0..m {
-            q.extend(self.q.iter().map(|col| col[i]));
-        }
+        let q = transposed(&self.q.concat(), k, m);
         let r: Vec<T> = self.r.into_iter().flatten().collect();
         Ok((store(q, &[m, k])?, store(r, &[k, n])?))
     }

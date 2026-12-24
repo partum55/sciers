@@ -177,6 +177,29 @@ def test_circulant_systems(dtype):
          sl.solve_circulant(singular, np.arange(4), singular="lstsq"), rtol=1e-10)
 
 
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("lower", [False, True])
+@pytest.mark.parametrize("n, u", [(5, 0), (6, 1), (20, 2), (41, 7), (120, 3)])
+def test_narrow_band_eigenvalues(dtype, lower, n, u):
+    # Narrow enough for the reduction of the band itself.
+    a, ab = band(n, u, dtype, lower)
+    every = np.linalg.eigvalsh(a)
+    w = ours.eigvals_banded(ab, lower=lower)
+    same(w, sl.eigvals_banded(ab, lower=lower), rtol=10 * tol(dtype))
+    np.testing.assert_allclose(w, every, rtol=10 * tol(dtype))
+    same(ours.eigvals_banded(ab, lower=lower, select="i", select_range=(1, 3)), every[1:4].astype(w.dtype),
+         rtol=10 * tol(dtype))
+
+
+def test_bandwidth_of_any_layout():
+    a = np.zeros((7, 9))
+    for i, j in [(6, 1), (0, 4), (3, 3)]:
+        a[i, j] = 1
+    for x in (a, a.T, np.asfortranarray(a), a[::2, ::2], a[::-1]):
+        assert ours.bandwidth(nm.asarray(x)) == sl.bandwidth(np.ascontiguousarray(x))
+    assert ours.bandwidth(nm.asarray(a).T) == sl.bandwidth(np.ascontiguousarray(a.T))
+
+
 @pytest.mark.parametrize("n", [1, 2, 40, 300])
 def test_tridiagonal_eigen(n):
     d, e = random(n), random(n - 1)
