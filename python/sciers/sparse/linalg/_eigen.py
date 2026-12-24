@@ -473,6 +473,8 @@ def svds(A, k=6, ncv=None, tol=0, which="LM", v0=None, maxiter=None, return_sing
     solver = str(solver).lower()
     if solver not in ("arpack", "lobpcg", "propack"):
         raise ValueError("solver must be one of {'arpack', 'lobpcg', 'propack'}.")
+    if getattr(getattr(A, "dtype", None), "kind", None) == "O":
+        raise ValueError("`A` must be of numeric data type.")
     A = aslinearoperator(A)
     if not np.issubdtype(A.dtype, np.number):
         raise ValueError("`A` must be of numeric data type.")

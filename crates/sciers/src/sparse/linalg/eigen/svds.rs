@@ -9,7 +9,7 @@ use numers::{Array, DType, Error, Result};
 
 use super::{
     EigenOptions, LinearOperator, LobpcgOptions, Random, Which, array, dtype_of, eigsh, lobpcg,
-    matrix, mul, negligible, orthogonalize,
+    matrix, mul, orthogonalize,
 };
 use crate::field::{Field, load, store, with_field};
 use crate::linalg::decomp;
@@ -159,15 +159,17 @@ fn gram<T: Field>(a: &dyn LinearOperator, k: usize, options: SvdsOptions) -> Res
     let mut warnings = Vec::new();
     let vectors = if options.solver == SvdSolver::Lobpcg {
         let x = match options.v0 {
-            Some(v0) if v0.len() == short * k => array(matrix::<T>(&v0, short, k)?.as_ref())?,
+            Some(v0) if v0.len() == short * k => v0
+                .ravel(numers::Order::C)?
+                .reshape(&[short, k])
+                .expect("as many elements"),
             _ => {
                 let mut random = Random::new();
                 let x: Vec<T> = random.vector(short * k);
                 store(x, &[short, k])?
             }
         };
-        // Its dtype is that of the operator.
-        let x = x.astype(dtype_of(a)?)?;
+        // A `v0` of higher precision than the operator sets that of the iteration, as with SciPy.
         let found = lobpcg(
             &gram,
             &x,
@@ -254,7 +256,7 @@ fn append<T: Field>(q: &mut Mat<T>, j: usize, mut w: Vec<T>, random: &mut Random
         let basis = q.as_ref().subcols(0, j);
         let correction = orthogonalize(basis, basis, &mut w, &mut c);
         let left = nrm2(&w);
-        let ok = j < n && left > 0.0 && !negligible::<T>(left, correction, nrm2(&c).hypot(left));
+        let ok = j < n && left > correction;
         if attempt == 0 {
             h = c;
             if ok {
@@ -286,8 +288,20 @@ fn bidiagonalization<T: Field>(
     // The bidiagonalization is that of `A`, or of `A^H` for a wide one, so that the right basis is in the smaller space.
     let wide = m < n;
     let (rows, cols) = (m.max(n), m.min(n));
-    let times = |x: &[T]| if wide { apply_adjoint(a, x) } else { apply(a, x) };
-    let adjoint = |x: &[T]| if wide { apply(a, x) } else { apply_adjoint(a, x) };
+    let times = |x: &[T]| {
+        if wide {
+            apply_adjoint(a, x)
+        } else {
+            apply(a, x)
+        }
+    };
+    let adjoint = |x: &[T]| {
+        if wide {
+            apply(a, x)
+        } else {
+            apply_adjoint(a, x)
+        }
+    };
     // The dimension of the basis.
     let d = options
         .maxiter
@@ -352,11 +366,7 @@ fn bidiagonalization<T: Field>(
             let s: Vec<f64> = chosen.iter().map(|&i| s[i]).collect();
             let right = mul(v.as_ref().subcols(0, d), right.as_ref());
             let left = mul(u.as_ref(), left.as_ref());
-            let (left, right) = if wide {
-                (right, left)
-            } else {
-                (left, right)
-            };
+            let (left, right) = if wide { (right, left) } else { (left, right) };
             let vh = right.adjoint().to_owned();
             return Ok(Svds {
                 u: (!options.no_u).then(|| array(left.as_ref())).transpose()?,

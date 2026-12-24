@@ -231,11 +231,6 @@ pub(crate) fn orthogonalize<T: Field>(
     correction
 }
 
-/// Whether a vector of norm `beta`, left of one of the norm `total`, is rounding.
-pub(crate) fn negligible<T: Field>(beta: f64, correction: f64, total: f64) -> bool {
-    beta <= correction || beta <= 100.0 * T::EPS * total
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     /// Mode 1: `OP = A`.
@@ -361,7 +356,9 @@ impl<T: Field> Krylov<T> {
                 "the operator gives values that are not finite".into(),
             ));
         }
-        if beta == 0.0 || negligible::<T>(beta, correction, nrm2(h).hypot(beta)) {
+        // The second pass of Gram-Schmidt removing as much as it leaves: `w` was in the span (Daniel et al., 1976).
+        // Nothing relative to `OP`, whose values can be of any size next to a shift.
+        if beta <= correction {
             return Ok(None);
         }
         self.set(j, w, bw, beta);
@@ -408,8 +405,10 @@ impl<T: Field> Krylov<T> {
         Ok(())
     }
 
-    /// Adds the columns `from + 1 ..= m`.
-    fn expand(&mut self, p: &Problem<'_>, from: usize) -> Result<()> {
+    /// Adds the columns `from + 1 ..= m`. Of a symmetric operator the projected matrix is taken as Lanczos does: what
+    /// stands above the diagonal is the transpose of what stands below, and the coefficients that only remove rounding
+    /// are not recorded, which next to a shift can be far larger than the other values.
+    fn expand(&mut self, p: &Problem<'_>, from: usize, symmetric: bool) -> Result<()> {
         for j in from..self.h.ncols() {
             let x = self.v.col_as_slice(j).to_vec();
             let w = match &self.bv {
@@ -419,7 +418,11 @@ impl<T: Field> Krylov<T> {
             let mut h = zeros::<T>(j + 1);
             let beta = self.append(p, j + 1, w, &mut h)?;
             for (i, &h) in h.iter().enumerate() {
-                self.h[(i, j)] = h;
+                self.h[(i, j)] = match symmetric {
+                    true if i < j => self.h[(j, i)].conj(),
+                    true => T::parts(h.re(), 0.0),
+                    false => h,
+                };
             }
             self.h[(j + 1, j)] = T::parts(beta.unwrap_or(0.0), 0.0);
             if beta.is_none() {
@@ -429,8 +432,9 @@ impl<T: Field> Krylov<T> {
         Ok(())
     }
 
-    /// Keeps the invariant subspace `q` of the projected matrix, on which it is `t`.
-    fn restart(&mut self, q: MatRef<'_, T>, t: MatRef<'_, T>) {
+    /// Keeps the invariant subspace `q` of the projected matrix, on which it is `t`. The first `locked` of its vectors
+    /// have converged: their coupling to the rest of the basis is dropped.
+    fn restart(&mut self, q: MatRef<'_, T>, t: MatRef<'_, T>, locked: usize) {
         let (m, p) = (self.h.ncols(), q.ncols());
         let beta = self.h[(m, m - 1)];
         for v in std::iter::once(&mut self.v).chain(&mut self.bv) {
@@ -441,28 +445,44 @@ impl<T: Field> Krylov<T> {
         }
         self.h.fill(T::zero());
         self.h.as_mut().submatrix_mut(0, 0, p, p).copy_from(t);
-        for j in 0..p {
+        for j in locked..p {
             self.h[(p, j)] = beta * q[(m - 1, j)];
         }
     }
 }
 
-/// The Ritz values of the projected matrix and their unit vectors.
-fn ritz<T: Field>(h: MatRef<'_, T>, symmetric: bool) -> Result<(Vec<c64>, Mat<c64>)> {
+/// The Ritz values of the projected matrix and their unit vectors. The first `locked` of a symmetric one are decoupled,
+/// and the rest is solved alone, so that its accuracy is not that of the size of the locked values.
+fn ritz<T: Field>(
+    h: MatRef<'_, T>,
+    symmetric: bool,
+    locked: usize,
+) -> Result<(Vec<c64>, Mat<c64>)> {
     let m = h.ncols();
     let fail = || Error::LinAlg("the eigenvalues of the projected matrix did not converge".into());
     let wide = |x: T| c64::new(x.re(), x.im());
     if symmetric {
-        let half = T::parts(0.5, 0.0);
-        let s = Mat::from_fn(m, m, |i, j| (h[(i, j)] + h[(j, i)].conj()) * half);
+        let (half, l) = (T::parts(0.5, 0.0), locked);
+        let s = Mat::from_fn(m - l, m - l, |i, j| {
+            (h[(l + i, l + j)] + h[(l + j, l + i)].conj()) * half
+        });
         let e = s
             .as_ref()
             .self_adjoint_eigen(Side::Lower)
             .map_err(|_| fail())?;
-        let values = e.S().column_vector();
-        let values = (0..m).map(|i| c64::new(values[i].re(), 0.0)).collect();
-        let vectors = e.U();
-        return Ok((values, Mat::from_fn(m, m, |i, j| wide(vectors[(i, j)]))));
+        let found = e.S().column_vector();
+        let values = (0..m)
+            .map(|i| match i.checked_sub(l) {
+                Some(i) => c64::new(found[i].re(), 0.0),
+                None => c64::new(h[(i, i)].re(), 0.0),
+            })
+            .collect();
+        let u = e.U();
+        let vectors = Mat::from_fn(m, m, |i, j| match (i < l, j < l) {
+            (false, false) => wide(u[(i - l, j - l)]),
+            _ => c64::new(if i == j { 1.0 } else { 0.0 }, 0.0),
+        });
+        return Ok((values, vectors));
     }
     let owned = h.to_owned();
     let (w, _, y) = T::eig(owned.as_ref(), false, true, faer::Par::Seq).ok_or_else(fail)?;
@@ -559,6 +579,54 @@ fn invariant<T: Field>(
     ))
 }
 
+/// Puts the converged values `found` at the front of the real or complex Schur form `t` on the basis `q`, and gives how
+/// many of its first vectors have a negligible coupling `beta q[m - 1, j]` to the rest of the Krylov basis.
+fn lock<T: Field>(
+    q: Mat<T>,
+    t: Mat<T>,
+    found: &[c64],
+    beta: f64,
+    tol: f64,
+    eps23: f64,
+) -> Result<(Mat<T>, Mat<T>, usize)> {
+    if found.is_empty() {
+        return Ok((q, t, 0));
+    }
+    let (m, p) = (q.nrows(), q.ncols());
+    let mut select = |values: &[Complex<f64>]| {
+        Ok(values
+            .iter()
+            .map(|x| {
+                let x = c64::new(x.re, x.im);
+                found
+                    .iter()
+                    .any(|&c| (c - x).norm() <= 1e-6 * c.norm().max(eps23))
+            })
+            .collect())
+    };
+    let Ok(schur) = linalg::schur(&array(t.as_ref())?, Some(&mut select)) else {
+        return Ok((q, t, 0));
+    };
+    let q = mul(q.as_ref(), matrix::<T>(&schur.z, p, p)?.as_ref());
+    let t = matrix::<T>(&schur.t, p, p)?;
+    let mut locked = 0;
+    while locked < p {
+        // A 2 by 2 block of a real form is a pair of conjugates.
+        let j = locked;
+        let pair = j + 1 < p && t[(j + 1, j)] != T::zero();
+        let mut size = t[(j, j)].modulus();
+        if pair {
+            size = size.hypot((t[(j + 1, j)] * t[(j, j + 1)]).modulus().sqrt());
+        }
+        let end = j + 1 + usize::from(pair);
+        if !(j..end).all(|j| beta * q[(m - 1, j)].modulus() <= tol * size.max(eps23)) {
+            break;
+        }
+        locked = end;
+    }
+    Ok((q, t, locked))
+}
+
 /// `V y` for a vector `y` of the projected problem: its real part and, for a real `T`, its imaginary one.
 fn combine<T: Field>(v: MatRef<'_, T>, y: &[c64]) -> (Vec<T>, Option<Vec<T>>) {
     let part = |f: fn(c64) -> T| {
@@ -605,12 +673,14 @@ fn iterate<T: Field>(
         2.0 * T::EPS
     };
     let eps23 = (2.0 * T::EPS).powf(2.0 / 3.0);
-    let (mut from, mut iterations) = (0, 0);
+    // As accurate as a pair can be relative to its own value.
+    let own = tol.max(16.0 * T::EPS);
+    let (mut from, mut iterations, mut locked, mut purged) = (0, 0, 0, 0);
     loop {
-        krylov.expand(problem, from)?;
+        krylov.expand(problem, from, symmetric)?;
         iterations += 1;
         let h = krylov.h.as_ref().submatrix(0, 0, ncv, ncv);
-        let (values, vectors) = ritz(h, symmetric)?;
+        let (values, vectors) = ritz(h, symmetric, locked)?;
         let beta = krylov.h[(ncv, ncv - 1)].re();
         let order = rank(which, &values, real);
         let mut need = k;
@@ -620,14 +690,23 @@ fn iterate<T: Field>(
                 need += 1;
             }
         }
-        // The estimate of a pair that has converged is rounding of the size of the projected matrix, which can be above
-        // the tolerance of a small eigenvalue; ARPACK's tridiagonal and Hessenberg solvers give it as zero.
-        let largest = values.iter().fold(0.0, |a: f64, x| a.max(x.norm()));
+        let residual: Vec<f64> = (0..ncv)
+            .map(|i| beta * vectors[(ncv - 1, i)].norm())
+            .collect();
+        let done: Vec<bool> = (0..ncv)
+            .map(|i| residual[i] <= own * values[i].norm().max(eps23))
+            .collect();
+        // The estimate of a pair that has converged is rounding of the size of the projected matrix without the locked
+        // part, which can be far above the tolerance of a small eigenvalue; ARPACK's tridiagonal and Hessenberg solvers
+        // give it as zero.
+        let largest = (0..ncv)
+            .filter(|&i| !done[i])
+            .fold(0.0, |a: f64, i| a.max(values[i].norm()));
         let converged: Vec<bool> = (0..ncv)
             .map(|i| {
-                let size = values[i].norm().max(eps23);
-                let rounding = (16.0 * T::EPS * largest).min(1e4 * T::EPS * size);
-                beta * vectors[(ncv - 1, i)].norm() <= (tol * size).max(rounding)
+                done[i]
+                    || residual[i]
+                        <= (tol * values[i].norm().max(eps23)).max(16.0 * T::EPS * largest)
             })
             .collect();
         let count = order[..need].iter().filter(|&&i| converged[i]).count();
@@ -649,20 +728,50 @@ fn iterate<T: Field>(
             keep = 2;
         }
         let keep = keep.min(ncv - 1);
+        // A converged value far above the others, next to which the shift lies, leaves rounding of its size in the
+        // Ritz vectors computed with it: they are dropped once, and built again orthogonal to its vector.
+        let rest = (0..ncv)
+            .filter(|&i| !done[i])
+            .fold(0.0, |a: f64, i| a.max(values[i].norm()));
+        let dominant: Vec<usize> = order[..keep]
+            .iter()
+            .copied()
+            .filter(|&i| done[i] && values[i].norm() > 1e4 * rest)
+            .collect();
+        let purge = dominant.len() > purged;
+        purged = purged.max(dominant.len());
         let (q, t) = if symmetric {
-            let q = Mat::from_fn(ncv, keep, |i, j| {
-                let x = vectors[(i, order[j])];
+            // The locked pairs first.
+            let mut kept = if purge {
+                dominant
+            } else {
+                order[..keep].to_vec()
+            };
+            kept.sort_by_key(|&i| !done[i]);
+            locked = kept.iter().filter(|&&i| done[i]).count();
+            let q = Mat::from_fn(ncv, kept.len(), |i, j| {
+                let x = vectors[(i, kept[j])];
                 T::parts(x.re, x.im)
             });
-            let t = Mat::from_fn(keep, keep, |i, j| {
-                T::parts(if i == j { values[order[i]].re } else { 0.0 }, 0.0)
+            let t = Mat::from_fn(kept.len(), kept.len(), |i, j| {
+                T::parts(if i == j { values[kept[i]].re } else { 0.0 }, 0.0)
             });
             (q, t)
         } else {
-            invariant(h, &values, &order, which, real, keep)?
+            let (mut q, mut t) = invariant(h, &values, &order, which, real, keep)?;
+            let found: Vec<c64> = match purge {
+                true => dominant.iter().map(|&i| values[i]).collect(),
+                false => (0..ncv).filter(|&i| done[i]).map(|i| values[i]).collect(),
+            };
+            (q, t, locked) = lock(q, t, &found, beta, own, eps23)?;
+            if purge && locked > 0 {
+                q = q.as_ref().subcols(0, locked).to_owned();
+                t = t.as_ref().submatrix(0, 0, locked, locked).to_owned();
+            }
+            (q, t)
         };
         from = q.ncols();
-        krylov.restart(q.as_ref(), t.as_ref());
+        krylov.restart(q.as_ref(), t.as_ref(), locked);
     }
 }
 

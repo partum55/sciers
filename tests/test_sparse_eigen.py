@@ -111,6 +111,16 @@ def test_eigs_shift_invert(form, dtype, sigma, part, general):
     check(A, w, v, M, rtol=1e-6)
 
 
+@pytest.mark.parametrize("off", [0.0, 1e-10, 1e-6])
+def test_shift_next_to_an_eigenvalue(off):
+    A = matrix("symmetric", n=200)
+    every = scipy.linalg.eigvalsh(A)
+    w, v = ours.eigsh(sciers.sparse.csc_array(numers.asarray(A)), 6, sigma=every[100] + off)
+    np.testing.assert_allclose(np.asarray(w), every[np.sort(np.argsort(np.abs(every - every[100] - off))[:6])],
+                               atol=1e-12)
+    check(A, w, v, rtol=1e-12)
+
+
 def test_shift_invert_of_an_operator_with_gmres():
     A = matrix("spd")
     w = ours.eigsh(as_ours(A, "operator"), 3, sigma=1.0, return_eigenvectors=False, tol=1e-10)
