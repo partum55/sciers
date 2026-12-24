@@ -160,10 +160,6 @@ EDGES = [0.0, 0.5, 1.0, -1.0, 2.0, np.inf, -np.inf, np.nan]
 def test_edges_as_scipy(name):
     f, g = getattr(so, name), getattr(sp, name)
     args = [x.ravel() for x in np.meshgrid(*[EDGES] * g.nin)]
-    if name == "ellipeinc":
-        # SciPy gives +inf at m = -inf for a negative angle too.
-        keep = ~((args[1] == -np.inf) & (args[0] < 0))
-        args = [x[keep] for x in args]
     np.testing.assert_allclose(np.asarray(f(*args)), g(*args), rtol=1e-12, atol=1e-15)
 
 

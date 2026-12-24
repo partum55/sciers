@@ -1003,3 +1003,21 @@ for module, names in (("arpack", ("eigs", "eigsh")), ("lobpcg", ("lobpcg",)), ("
     package = importlib.import_module(f"scipy.sparse.linalg._eigen.{module}".rstrip("."))
     for name in names:
         setattr(package, name, getattr(scipy.sparse.linalg, name))
+
+# -- scipy.special: errors ---------------------------------------------------------------------------------------------
+
+# SciPy's classes, and both states set together: its tests of them also raise errors through a function of its own.
+our_errors = sys.modules["sciers.special._errors"]
+our_errors.SpecialFunctionError = sciers.special.SpecialFunctionError = scipy.special.SpecialFunctionError
+our_errors.SpecialFunctionWarning = sciers.special.SpecialFunctionWarning = scipy.special.SpecialFunctionWarning
+our_seterr, their_seterr = our_errors.seterr, scipy.special.seterr.__wrapped__
+
+
+def seterr(**kwargs):
+    old = our_seterr(**kwargs)
+    their_seterr(**kwargs)
+    return old
+
+
+our_errors.seterr = seterr
+scipy.special.seterr = scipy.special._ufuncs.seterr = swapped(seterr, their_seterr)

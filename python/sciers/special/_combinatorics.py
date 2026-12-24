@@ -84,11 +84,14 @@ def _multifactorial(name, n, k, exact, extend):
         if k == 0:
             raise ValueError("Parameter k cannot be zero!")
     scalar = _nm.isscalar(n) or n is None
-    value = _nm.asarray(_nm.nan if n is None else n)
-    kind = value.dtype.kind
+    try:
+        value = _nm.asarray(_nm.nan if n is None else n)
+        kind = value.dtype.kind
+    except TypeError:
+        kind = "O"
     if kind not in "iufc":
-        raise ValueError(f"Unsupported data type for `n` in {name}: {value.dtype}\n")
-    if kind in "fc" and extend != "complex" and not (scalar and _nm.isnan(value)):
+        raise ValueError(f"Unsupported data type for `n` in {name}: {type(n)}\n")
+    if kind in "fc" and extend != "complex" and n is not None:
         raise ValueError(needs_complex)
     if extend == "complex":
         raise NotImplementedError("extend='complex' is not implemented")
@@ -113,7 +116,8 @@ def _multifactorial(name, n, k, exact, extend):
     power = _nm.asarray(float(k)) ** ((n - r) / k)
     ratio = _call("gamma", n / k + 1) / _call("gamma", r / k + 1)
     result = _nm.where(n >= 0, power * ratio * _nm.maximum(r, 1), 0.0)
-    return result[()]
+    # An array for an array, of no dimensions too, and a scalar for a scalar.
+    return result[()] if scalar else result
 
 
 def factorial2(n, exact=False, extend="zero"):

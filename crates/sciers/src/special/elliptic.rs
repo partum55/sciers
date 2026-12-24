@@ -396,7 +396,9 @@ fn edge(v: &[c64], zeros: usize) -> Option<c64> {
     if v.iter().any(|v| v.has_nan()) || on_cut(v) {
         Some(c64::NAN)
     } else if v.iter().any(|v| v.size().is_infinite()) {
-        Some(c64::of(0.0))
+        // SciPy has no value for an infinity in the left half plane.
+        let left = v.iter().any(|v| v.size().is_infinite() && v.re < 0.0);
+        Some(if left { c64::NAN } else { c64::of(0.0) })
     } else if v.iter().filter(|v| v.size() == 0.0).count() >= zeros {
         Some(c64::of(f64::INFINITY))
     } else {
@@ -508,8 +510,9 @@ pub fn ellipkinc(phi: f64, m: f64) -> f64 {
         return phi;
     }
     if m == 1.0 {
+        // SciPy has +inf for a negative angle too.
         if phi.abs() >= FRAC_PI_2 {
-            return f64::INFINITY.copysign(phi);
+            return f64::INFINITY;
         }
         return phi.tan().asinh();
     }
@@ -539,7 +542,8 @@ pub fn ellipeinc(phi: f64, m: f64) -> f64 {
         return phi;
     }
     if m == f64::NEG_INFINITY {
-        return f64::INFINITY.copysign(phi);
+        // SciPy has +inf for a negative angle too.
+        return f64::INFINITY;
     }
     if m == 0.0 || phi == 0.0 {
         return phi;

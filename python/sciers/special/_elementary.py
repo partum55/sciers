@@ -2,7 +2,7 @@
 
 import numers as _nm
 
-from ._base import _elementwise
+from ._base import _elementwise, _into
 
 __all__ = ["agm", "boxcox1p", "cbrt", "cosdg", "cosm1", "cotdg", "diric", "ellipeinc", "ellipj", "ellipkinc", "elliprc",
            "elliprd", "elliprf", "elliprg", "elliprj", "exp2", "exp10", "expm1", "inv_boxcox1p", "log1p", "powm1",
@@ -47,6 +47,6 @@ def sinc(x):
     return _nm.sinc(x)
 
 
-def softplus(x, **kwargs):
+def softplus(x, *, out=None):
     """``log(1 + exp(x))``."""
-    return _nm.logaddexp(0, x, **kwargs)
+    return _into(_nm.logaddexp(0, x), out)

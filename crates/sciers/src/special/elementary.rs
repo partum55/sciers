@@ -206,13 +206,24 @@ pub fn log1p(x: f64) -> f64 {
 /// `cos(x) - 1`
 pub fn cosm1(x: f64) -> f64 {
     let s = (0.5 * x).sin();
-    -2.0 * s * s
+    // 0 and not -0 at 0.
+    0.0 - 2.0 * s * s
 }
 
 /// [`expm1`] of a complex number.
 pub fn cexpm1(z: c64) -> c64 {
     if z.im == 0.0 {
         return c64::new(z.re.exp_m1(), z.im);
+    }
+    // At the infinities, as the exponential goes in the direction of `y`.
+    if z.re == f64::NEG_INFINITY {
+        return c64::new(-1.0, 0.0);
+    }
+    if z.re == f64::INFINITY {
+        return match z.im.is_finite() {
+            true => c64::new(z.re * z.im.cos(), z.re * z.im.sin()),
+            false => c64::new(z.re, f64::NAN),
+        };
     }
     // exp(x) cos(y) - 1 = (exp(x) - 1) cos(y) + (cos(y) - 1)
     let e = z.re.exp();

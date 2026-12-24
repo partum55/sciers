@@ -322,7 +322,10 @@ def factorial(n, exact=False, extend="zero"):
     if n is None:
         return _nm.float64(_nm.nan)
     scalar = _nm.isscalar(n)
-    n = _nm.asarray(n)
+    try:
+        n = _nm.asarray(n)
+    except TypeError:  # objects, such as None
+        raise ValueError("Unsupported data type for `n` in factorial: object") from None
     if n.dtype.kind == "c":
         raise ValueError("In order to use non-integer arguments, you must opt into this by passing "
                          "`extend='complex'`.")
