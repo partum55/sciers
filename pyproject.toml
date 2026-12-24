@@ -4,13 +4,13 @@ build-backend = "maturin"
 
 [project]
 name = "sciers"
-version = "0.1.0"
+version = "0.2.0"
 description = "SciPy for Python, written in Rust on top of numers.Array"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "crates/sciers/THIRD_PARTY.md", "THIRD_PARTY_DEPENDENCIES.md"]
 requires-python = ">=3.12"
-dependencies = ["numers>=1.1"]
+dependencies = ["numers>=2"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3.12",

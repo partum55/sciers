@@ -4,7 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- **sciers is built on numers 2.0.** Rust programs that pass arrays to sciers or take them from it need numers 2.
+## [0.2.0] - 2026-12-24
+
+- **sciers is built on numers 2.0.** Rust programs that pass arrays to sciers or take them from it need numers 2,
+  and the Python package needs `numers>=2`.
   The Python modules pass arrays through `numers-pyo3`, and sciers has no `unsafe` code.
 - `sparse.linalg`: `eigs`, `eigsh`, `lobpcg` and `svds`, with restarted Lanczos, Arnoldi and bidiagonalization in Rust.
   With them, all of `scipy.sparse`.

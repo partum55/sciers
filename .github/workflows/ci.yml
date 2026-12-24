@@ -23,7 +23,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }} # every commit on main gets checked
 
-# Every job that builds runs `cargo update -p numers` first: tests and releases take the newest numers 1.x, not the one
+# Every job that builds runs `cargo update -p numers` first: tests and releases take the newest numers 2.x, not the one
 # in Cargo.lock.
 jobs:
   rust:

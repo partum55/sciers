@@ -1,6 +1,20 @@
 # For THIRD_PARTY_DEPENDENCIES.md, the licenses that ship in the wheels. Run again when dependencies change:
 #   cargo about generate --manifest-path crates/sciers-py/Cargo.toml about.hbs -o THIRD_PARTY_DEPENDENCIES.md
-accepted = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "Unicode-3.0", "Zlib"]
+accepted = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0", "Zlib"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }
+
+# numers carries the notices of the code it follows (NumPy, Philox, MT19937, ...) in its THIRD_PARTY.md.
+[numers.clarify]
+license = "MIT AND BSD-3-Clause"
+
+[[numers.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "ba88b793d898b92e7d888092b32faf5c1af0523fca15e2ec2715dee93efe12e6"
+
+[[numers.clarify.files]]
+path = "THIRD_PARTY.md"
+license = "BSD-3-Clause"
+checksum = "52331227d69ce6289f55824b9cf19d9cced003d6445eda9daf7160900fb966dc"
