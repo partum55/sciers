@@ -640,4 +640,4 @@ SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `appr
 ## Not yet implemented
 
 - `stats`
-- `sparse`
+- the eigenvalue and singular value solvers of `sparse.linalg`: `eigs`, `eigsh`, `lobpcg`, `svds`
