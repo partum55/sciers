@@ -93,7 +93,8 @@ def run_part(module, swap, folder, part=0, select=None):
                            "no:cacheprovider", f"--junitxml={report}", "-o", "junit_family=xunit1", str(path), *(["-k", select] if select else [])],
                           check=False, cwd=folder, capture_output=True, text=True, env=env)
     if not report.exists():
-        return {f"{module}::<collection>": f"pytest left no report: {done.stdout[-500:]}{done.stderr[-500:]}"}
+        # pytest did not start, so a table without this module would look clean.
+        raise RuntimeError(f"{module}: pytest left no report: {done.stdout[-500:]}{done.stderr[-500:]}")
     results = {}
     for case in ET.parse(report).iter("testcase"):
         bad = next((e for e in map(case.find, ("failure", "error")) if e is not None), None)
