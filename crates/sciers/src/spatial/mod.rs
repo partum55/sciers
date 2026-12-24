@@ -34,20 +34,4 @@ pub mod transform;
 pub use geometry::{geometric_slerp, procrustes};
 pub use kdtree::{KdTree, KdTreeOptions, Node, Search};
 
-use faer::Par;
-use rayon::prelude::*;
-
-use crate::par;
-
-/// The number of elementary operations from which they pay for waking the threads.
-const WORK: usize = 1 << 17;
-
-/// `f` on every item with its index, on the pool if there is enough `work`.
-fn for_each<T: Send>(items: Vec<T>, work: usize, f: impl Fn(usize, T) + Sync + Send) {
-    // `par::with` asks for the order of a matrix; any large one stands for "enough".
-    let order = if work >= WORK { usize::MAX } else { 0 };
-    par::with(order, |par| match par {
-        Par::Seq => items.into_iter().enumerate().for_each(|(i, x)| f(i, x)),
-        _ => items.into_par_iter().enumerate().for_each(|(i, x)| f(i, x)),
-    })
-}
+use crate::par::for_each;
