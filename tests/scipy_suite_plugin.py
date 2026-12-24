@@ -982,3 +982,24 @@ def into(x, _into=into):
 
 def out(x, _out=out):
     return sout(x) if isinstance(x, sciers.sparse._base._spbase) else _out(x)
+
+
+# -- scipy.sparse.linalg: eigenvalues and singular values --------------------------------------------------------------
+
+# SciPy's tests take the functions from the packages that define them, and expect SciPy's exceptions, which have to hold
+# NumPy's arrays.
+their_arpack = importlib.import_module("scipy.sparse.linalg._eigen.arpack")
+our_eigen = sys.modules["sciers.sparse.linalg._eigen"]
+
+
+class ArpackNoConvergence(their_arpack.ArpackNoConvergence):
+    def __init__(self, msg, eigenvalues, eigenvectors):
+        super().__init__(msg, out(eigenvalues), out(eigenvectors))
+
+
+our_eigen.ArpackError, our_eigen.ArpackNoConvergence = their_arpack.ArpackError, ArpackNoConvergence
+our_eigen.LinAlgError = np.linalg.LinAlgError
+for module, names in (("arpack", ("eigs", "eigsh")), ("lobpcg", ("lobpcg",)), ("", ("svds",))):
+    package = importlib.import_module(f"scipy.sparse.linalg._eigen.{module}".rstrip("."))
+    for name in names:
+        setattr(package, name, getattr(scipy.sparse.linalg, name))

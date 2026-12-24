@@ -75,7 +75,10 @@ impl<'c, 'py> Operator<'c, 'py> {
         })
     }
 
-    fn optional(a: Option<&Bound<'py, PyAny>>, caller: &'c Caller<'py>) -> PyResult<Option<Self>> {
+    pub(crate) fn optional(
+        a: Option<&Bound<'py, PyAny>>,
+        caller: &'c Caller<'py>,
+    ) -> PyResult<Option<Self>> {
         a.map(|a| Operator::new(a, caller)).transpose()
     }
 
@@ -139,7 +142,7 @@ impl LinearOperator for Operator<'_, '_> {
     }
 }
 
-fn as_dyn<'a>(a: &'a Option<Operator<'_, '_>>) -> Option<&'a dyn LinearOperator> {
+pub(crate) fn as_dyn<'a>(a: &'a Option<Operator<'_, '_>>) -> Option<&'a dyn LinearOperator> {
     a.as_ref().map(|a| a as &dyn LinearOperator)
 }
 
