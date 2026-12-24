@@ -793,7 +793,7 @@ pub fn diagsvd(s: &Array, m: usize, n: usize) -> Result<Array> {
     if (k != m && k != n) || k > m.min(n) {
         return Err(invalid("Length of s must be M or N."));
     }
-    let out = Array::zeros(s.dtype(), &[m, n], Order::C)?;
+    let mut out = Array::zeros(s.dtype(), &[m, n], Order::C)?;
     for i in 0..k {
         out.set_scalar(&[i, i], s.get_scalar(&[i])?)?;
     }

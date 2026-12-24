@@ -1,7 +1,6 @@
-//! `sciers._sciers`: the Python face of the `sciers` core. Only `bridge` may use `unsafe`.
-#![deny(unsafe_code)]
+//! `sciers._sciers`: the Python face of the `sciers` core. There is no `unsafe` code.
+#![forbid(unsafe_code)]
 
-#[allow(unsafe_code)]
 mod bridge;
 mod caller;
 mod cluster;
