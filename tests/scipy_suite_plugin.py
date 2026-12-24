@@ -724,3 +724,55 @@ def out(x):
     if type(x) is sciers.sparse.csgraph._flow.MaximumFlowResult:
         return type(x)(out_plain(x.flow_value), out_plain(x.flow))
     return out_plain(x)
+
+
+# -- scipy.sparse.linalg: direct solvers -------------------------------------------------------------------------------
+
+# Their arguments are the stand-ins and SciPy's own sparse objects, their results sparse objects, factorizations and
+# functions that solve.
+
+
+class SuperLUStand:
+    """The stand-in for a factorization."""
+
+    def __init__(self, ours):
+        self._ours = ours
+
+    def __getattr__(self, name):
+        value = getattr(self._ours, name)
+        return direct_call(name, value) if inspect.isroutine(value) else sout(value)
+
+
+def direct_call(name, function):
+    def f(*args, **kwargs):
+        return sparse_call(name, function, args, kwargs)
+
+    f.__name__, f.from_sciers = name, True
+    return f
+
+
+sout_before = sout
+
+
+def sout(x):
+    if isinstance(x, sciers.sparse.linalg.SuperLU):
+        return SuperLUStand(x)
+    if inspect.ismethod(x) and isinstance(x.__self__, sciers.sparse.linalg.SuperLU):
+        return direct_call(x.__name__, x)  # what ``factorized`` returns
+    return sout_before(x)
+
+
+scipy.sparse.linalg.SuperLU = SuperLUStand
+for name in sciers.sparse.linalg._direct.__all__:
+    ours = getattr(sciers.sparse.linalg, name)
+    theirs = getattr(scipy.sparse.linalg, name)
+    if name == "SuperLU":
+        continue
+    if inspect.isclass(ours):  # the warning
+        setattr(sciers.sparse.linalg._direct, name, theirs)
+        continue
+    new = direct_call(name, ours)
+    for module in [scipy.sparse.linalg, *(sys.modules[f"scipy.sparse.linalg.{key}"]
+                                          for key in ("_dsolve", "_dsolve.linsolve", "_matfuncs"))]:
+        if hasattr(module, name):
+            setattr(module, name, new)

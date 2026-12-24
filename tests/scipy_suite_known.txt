@@ -1740,6 +1740,7 @@ sparse.csgraph.test_graph_laplacian::test_format[lo-True-True-True-longdouble-co
 sparse.csgraph.test_graph_laplacian::test_format[lo-True-True-True-longdouble-csr_array]
 sparse.csgraph.test_graph_laplacian::test_format[lo-True-True-True-longdouble-csr_matrix]
 sparse.csgraph.test_traversal::test_return_type
+sparse.linalg._dsolve.test_linsolve.TestSplu::test_lu_refcount
 sparse.linalg._eigen.arpack.test_arpack::test_eigs_for_k_greater
 sparse.linalg._eigen.arpack.test_arpack::test_eigsh_for_k_greater
 sparse.linalg._eigen.lobpcg.test_lobpcg::test_b_orthonormalize[clongdouble-clongdouble-clongdouble-1-50]

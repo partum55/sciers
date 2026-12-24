@@ -268,3 +268,10 @@ Alan Miller, released into the public domain.
 
 The factorizations, the eigenproblems of banded and tridiagonal matrices, the updates of QR factorizations and `matrix_balance` are
 written from the books and papers that their modules name, not from LAPACK's or SciPy's code.
+
+## sparse: direct solvers
+
+`python/sciers/sparse/linalg/_direct.py` follows `scipy/sparse/linalg/_dsolve/linsolve.py` and, for the names of
+SuperLU's options and their checks, `_superluobject.c`, under SciPy's license above. The LU of
+`sparse::linalg::direct` is written from the papers that its module names; SuperLU was read for its behaviour, such as
+which entry is the pivot, and none of its code is here.
