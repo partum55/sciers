@@ -1,7 +1,8 @@
 //! The design of equiripple FIR filters by the Remez exchange of Parks and McClellan.
 //!
 //! Written from the algorithm (J. H. McClellan, T. W. Parks and L. R. Rabiner, 1973), not from
-//! SciPy's `_sigtools`. The dense grid is that of their program, so that the filters are the same.
+//! SciPy's `_sigtools`. The grid and the search for the extremal frequencies are those of their
+//! program: where a design is ill-conditioned, another way to the optimum ends in another filter.
 
 use std::f64::consts::PI;
 
@@ -67,136 +68,112 @@ struct Grid {
     f: Vec<f64>,
     des: Vec<f64>,
     weight: Vec<f64>,
-    /// Whether a new band starts at the point.
-    starts: Vec<bool>,
 }
 
-/// Of the local extrema of the error, `count` whose signs alternate, the largest ones.
-fn exchange(grid: &Grid, error: &[f64], old: &[usize], count: usize) -> Option<Vec<usize>> {
-    let n = error.len();
-    let mut found: Vec<usize> = Vec::new();
-    for i in 0..n {
-        let e = error[i];
-        let sign = e.signum();
-        let left = if i == 0 || grid.starts[i] {
-            f64::NEG_INFINITY
-        } else {
-            sign * error[i - 1]
-        };
-        let right = if i + 1 == n || grid.starts[i + 1] {
-            f64::NEG_INFINITY
-        } else {
-            sign * error[i + 1]
-        };
-        let extremum = sign * e >= left && sign * e > right;
-        if !extremum && old.binary_search(&i).is_err() {
-            continue;
+/// From the point `at`, of error `best`, the last of `onwards` up to which the error keeps growing.
+fn climb(
+    error: impl Fn(usize) -> f64,
+    mut at: usize,
+    mut best: f64,
+    onwards: impl Iterator<Item = usize>,
+) -> (usize, f64) {
+    for i in onwards {
+        let e = error(i);
+        if e <= best {
+            break;
         }
-        match found.last_mut() {
-            // Of neighbours with the same sign, the larger one.
-            Some(last) if (error[*last] >= 0.0) == (e >= 0.0) => {
-                if e.abs() > error[*last].abs() {
-                    *last = i;
-                }
-            }
-            _ => found.push(i),
-        }
+        (at, best) = (i, e);
     }
-    let size = |i: usize| error[i].abs();
-    while found.len() > count {
-        let last = found.len() - 1;
-        let end = if size(found[0]) < size(found[last]) {
-            0
-        } else {
-            last
-        };
-        if found.len() == count + 1 {
-            found.remove(end);
-            continue;
-        }
-        let least = (0..=last)
-            .min_by(|&i, &j| size(found[i]).total_cmp(&size(found[j])))
-            .expect("not empty");
-        if least == 0 || least == last {
-            found.remove(least);
-        } else {
-            // Its neighbours have the other sign, so one of them goes too.
-            let other = if size(found[least - 1]) < size(found[least + 1]) {
-                least - 1
-            } else {
-                least
-            };
-            found.drain(other..other + 2);
-        }
-    }
-    (found.len() == count).then_some(found)
+    (at, best)
 }
 
-/// The reference with the point of the largest error in place of a neighbour of the same sign,
-/// for where the error has too few changes of sign, as at the start of a deviation of 0.
-fn single_exchange(error: &[f64], old: &[usize], deviation: f64) -> Vec<usize> {
-    let largest = (0..error.len())
-        .max_by(|&i, &j| error[i].abs().total_cmp(&error[j].abs()))
-        .expect("a grid");
-    let positive = error[largest] >= 0.0;
-    // The sign of the error at the point `j` of the reference.
-    let sign = |j: usize| j.is_multiple_of(2) == (deviation >= 0.0);
+/// The next reference, by the search of the paper's program. In turn, each point moves to where the
+/// error of its sign grows past the deviation, between its neighbours; then one point beyond an end
+/// may take the place of the point at the other end. `error` is that of the last approximation,
+/// whose errors at the `old` points are `dev` with alternating signs.
+fn exchange(error: impl Fn(usize) -> f64, ngrid: usize, old: &[usize], dev: f64) -> Vec<usize> {
+    let (count, level) = (old.len(), dev.abs());
+    // The error with the sign that the point `j` of the reference has turned into a maximum.
+    let signed = |j: usize, i: usize| {
+        let sign = if j.is_multiple_of(2) { 1.0 } else { -1.0 };
+        sign * dev.signum() * error(i)
+    };
     let mut new = old.to_vec();
-    let at = new.partition_point(|&i| i < largest);
-    if new.get(at) == Some(&largest) {
-        return new;
+    let mut levels = vec![level; count];
+    // The first point that the point `j` may move to, and whether a point has moved.
+    let (mut floor, mut moved) = (0, false);
+    for j in 0..count {
+        let here = old[j];
+        let ceiling = old.get(j + 1).copied().unwrap_or(ngrid);
+        let error = |i: usize| signed(j, i);
+        let larger = |&i: &usize| error(i) > level;
+        let up = |i: usize| climb(error, i, error(i), i + 1..ceiling);
+        let down = |i: usize| climb(error, i, error(i), (floor..i).rev());
+        let found = if here + 1 < ceiling && larger(&(here + 1)) {
+            Some(up(here + 1))
+        } else {
+            // The neighbour below. Until a point has moved, any point between the neighbours.
+            let reach = if moved { 1 } else { ngrid };
+            let below = (floor..here).rev().take(reach).find(larger).map(down);
+            // And then any point further above.
+            let above = || (!moved).then(|| (here + 2..ceiling).find(larger)).flatten();
+            below.or_else(|| above().map(up))
+        };
+        floor = here + 1;
+        if let Some((i, best)) = found {
+            // A point that went up bounds the next one where it is now.
+            floor = floor.max(i + 1);
+            (new[j], levels[j], moved) = (i, best, true);
+        }
     }
-    if at == 0 {
-        if sign(0) == positive {
-            new[0] = largest;
-        } else {
-            new.pop();
-            new.insert(0, largest);
-        }
-    } else if at == new.len() {
-        if sign(at - 1) == positive {
-            new[at - 1] = largest;
-        } else {
-            new.remove(0);
-            new.push(largest);
-        }
-    } else if sign(at - 1) == positive {
-        new[at - 1] = largest;
-    } else {
-        new[at] = largest;
+
+    // A point before the first one with the other sign, and one after the last.
+    let (start, end) = (old[0].min(new[0]), old[count - 1].max(new[count - 1]));
+    let before = |i: usize| signed(1, i);
+    let first = (0..start)
+        .find(|&i| before(i) > levels[count - 1] * 1.00001)
+        .map(|i| climb(before, i, before(i), i + 1..start));
+    let bar = first.map_or(levels[0], |(_, best)| levels[0].max(best));
+    let after = |i: usize| signed(count, i);
+    let last = (end + 1..ngrid)
+        .rev()
+        .find(|&i| after(i) > bar * 1.00001)
+        .map(|i| climb(after, i, after(i), (end + 1..i).rev()));
+    if let Some((i, _)) = last {
+        new.remove(0);
+        new.push(i);
+    } else if let Some((i, _)) = first {
+        new.pop();
+        new.insert(0, i);
     }
     new
 }
 
-/// The series in `T_k(x)` of the series `c` in `T_k(a x + b)`.
+/// The series in `T_k(x)` of the series `c` in `T_k(a x + b)`, by Clenshaw's recurrence
+/// `p_k = c_k + 2 (a x + b) p_(k+1) - p_(k+2)` on series in `x`, which loses less to rounding than
+/// summing the expansions of the `T_k(a x + b)`.
 fn substitute(c: &[f64], a: f64, b: f64) -> Vec<f64> {
     let n = c.len();
-    let mut out = vec![0.0; n];
-    let mut previous = vec![0.0; n];
-    let mut current = vec![0.0; n];
-    for (k, &ck) in c.iter().enumerate() {
-        if k == 0 {
-            current[0] = 1.0;
-        } else {
-            // T_k(t) = 2 t T_(k-1)(t) - T_(k-2)(t), with x T_j = (T_(j+1) + T_|j-1|) / 2.
-            let twice = if k == 1 { 1.0 } else { 2.0 };
-            let mut next = vec![0.0; n];
-            for j in 0..k {
-                next[j] += twice * b * current[j];
-                let half = twice * a * current[j] / 2.0;
-                next[j + 1] += if j == 0 { 2.0 * half } else { half };
-                if j > 0 {
-                    next[j - 1] += half;
-                }
-                if k > 1 {
-                    next[j] -= previous[j];
-                }
+    let (mut next, mut after) = (vec![0.0; n], vec![0.0; n]);
+    for (k, &ck) in c.iter().enumerate().rev() {
+        let factor = if k == 0 { 1.0 } else { 2.0 };
+        // `factor (a x + b) next - after`, with `x T_j = (T_(j+1) + T_|j-1|) / 2`.
+        let mut p: Vec<f64> = next
+            .iter()
+            .zip(&after)
+            .map(|(&v, &w)| factor * b * v - w)
+            .collect();
+        for (j, &v) in next.iter().enumerate().take(n - 1) {
+            let half = factor * a * v / 2.0;
+            p[j + 1] += if j == 0 { 2.0 * half } else { half };
+            if j > 0 {
+                p[j - 1] += half;
             }
-            previous = std::mem::replace(&mut current, next);
         }
-        out.iter_mut().zip(&current).for_each(|(o, t)| *o += ck * t);
+        p[0] += ck;
+        after = std::mem::replace(&mut next, p);
     }
-    out
+    next
 }
 
 /// The `alpha` of `A(f) = sum alpha[k] cos(2 pi k f)`, which `a` interpolates, sampled between the
@@ -213,15 +190,21 @@ fn cosine_series(a: &Barycentric, n: usize, low: f64, high: f64) -> Vec<f64> {
     let samples: Vec<f64> = (0..n)
         .map(|j| a.at(middle + half * (2.0 * PI * j as f64 / count as f64).cos()))
         .collect();
-    let series: Vec<f64> = (0..n)
+    // The transform of the differences from the first sample, so that a constant comes out
+    // exactly: the change of variable below can magnify its rounding by many orders.
+    let mut series: Vec<f64> = (0..n)
         .map(|k| {
             let sum: f64 = (1..n)
-                .map(|j| samples[j] * (2.0 * PI * ((k * j) % count) as f64 / count as f64).cos())
+                .map(|j| {
+                    let turn = ((k * j) % count) as f64 / count as f64;
+                    (samples[j] - samples[0]) * (2.0 * PI * turn).cos()
+                })
                 .sum();
-            let value = (samples[0] + 2.0 * sum) / count as f64;
+            let value = 2.0 * sum / count as f64;
             if k == 0 { value } else { 2.0 * value }
         })
         .collect();
+    series[0] += samples[0];
     if whole {
         series
     } else {
@@ -274,7 +257,6 @@ pub fn remez(
         f: Vec::new(),
         des: Vec::new(),
         weight: Vec::new(),
-        starts: Vec::new(),
     };
     let most = grid_density * (numtaps.div_ceil(2) + 2);
     for (band, edges) in bands.as_chunks::<2>().0.iter().enumerate() {
@@ -308,7 +290,6 @@ pub fn remez(
             }
             grid.des.push(d);
             grid.weight.push(w);
-            grid.starts.push(i == start);
         }
     }
     let mut ngrid = grid.f.len();
@@ -326,7 +307,6 @@ pub fn remez(
     grid.f.truncate(ngrid);
     grid.des.truncate(ngrid);
     grid.weight.truncate(ngrid);
-    grid.starts.truncate(ngrid);
     // The other types are a fixed factor times a sum of cosines.
     for i in 0..ngrid {
         let f = grid.f[i];
@@ -380,16 +360,9 @@ pub fn remez(
             return Err(failed());
         }
         deviation = dev.abs();
-        let error: Vec<f64> = (0..ngrid)
-            .map(|i| grid.weight[i] * (grid.des[i] - approximation.at(x[i])))
-            .collect();
-        let largest = error.iter().fold(0.0f64, |m, e| m.max(e.abs()));
-        if largest - deviation <= 1e-9 * deviation || iteration >= maxiter {
-            break;
-        }
-        let next = exchange(&grid, &error, &extrema, r + 1)
-            .unwrap_or_else(|| single_exchange(&error, &extrema, dev));
-        if next == extrema {
+        let error = |i: usize| grid.weight[i] * (grid.des[i] - approximation.at(x[i]));
+        let next = exchange(error, ngrid, &extrema, dev);
+        if next == extrema || iteration >= maxiter {
             break;
         }
         extrema = next;

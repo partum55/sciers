@@ -313,12 +313,15 @@ Everything of `scipy.signal` for filtering, with SciPy's signatures.
   return objects of their own with SciPy's attributes.
 - **Filters are designed, systems discretized and converted in double precision**, also from integers: `invres` of
   integers gives `float64`.
-- **`remez` of hard designs** (long ones with wide gaps between the bands) can give other taps than SciPy's, with a
-  larger or a smaller ripple, without an error in either.
 - **`invresz` of integers** gives `float64` coefficients; SciPy can give integers.
 - **`whittaker_henderson` with an infinite penalty** can give about 1e-17 where SciPy gives a smaller number still.
-- **`remez` is written from the paper of McClellan, Parks and Rabiner**, not translated. It agrees with SciPy to rounding
-  where both converge; which hard designs fail to converge, and after how many iterations, differs.
+- **`remez` is written from the paper of McClellan, Parks and Rabiner**, not translated, and searches for the extremal
+  frequencies as their program does. Where a design is well-conditioned it agrees with SciPy to rounding. Where it is
+  not (taps of a large size, or a ripple near rounding, as with long filters and wide gaps between the bands), rounding
+  decides the taps and the ripple of either library, and whether it raises: moving a band edge by 1e-12 can change the
+  ripple severalfold, so on one design either library can be far better than the other, without an error. A constant
+  gain over one band can come out as an exact impulse where SciPy returns taps of any size. `desired` of only zeros
+  gives zero taps; SciPy can raise.
 - **`minimum_phase` with `method='hilbert'`** takes logarithms of values that are zero up to rounding in the stop band,
   so the taps can differ from SciPy's in the fourth digit.
 - **The band edges of `buttord` and the like for band-stop filters** come from a minimisation to `1e-5`, and agree to
