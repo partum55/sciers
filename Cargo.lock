@@ -560,6 +560,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memmap2"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -679,13 +688,24 @@ dependencies = [
 
 [[package]]
 name = "numers"
-version = "1.1.0"
+version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b4399f7e29b51b2ace0e36a65c073f236279fe44c2f0e97177dbb79623284dd"
+checksum = "b9496b01d3d89ff05615604ea1ca582586619e6dbbe6cd79e5b553027ada63cd"
 dependencies = [
  "faer",
+ "memmap2",
  "miniz_oxide",
  "rayon",
+]
+
+[[package]]
+name = "numers-pyo3"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8082f2e1caf19571604f3b3f180fd120beb54ab38f155a5cca986d80a5394ba"
+dependencies = [
+ "numers",
+ "pyo3",
 ]
 
 [[package]]
@@ -955,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "sciers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "faer",
  "numers",
@@ -965,9 +985,10 @@ dependencies = [
 
 [[package]]
 name = "sciers-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "numers",
+ "numers-pyo3",
  "pyo3",
  "sciers",
 ]

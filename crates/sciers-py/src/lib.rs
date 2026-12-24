@@ -1,15 +1,27 @@
-//! `sciers._sciers`: the Python face of the `sciers` core. Only `bridge` may use `unsafe`.
-#![deny(unsafe_code)]
+//! `sciers._sciers`: the Python face of the `sciers` core. There is no `unsafe` code.
+#![forbid(unsafe_code)]
 
-#[allow(unsafe_code)]
 mod bridge;
 mod caller;
+mod cluster;
+mod csgraph;
 mod error;
+mod fft;
 mod integrate;
 mod interpolate;
 mod linalg;
+mod ndimage;
 mod optimize;
+mod schur;
+mod signal;
+mod sparse;
+mod sparse_direct;
+mod sparse_eigen;
+mod sparse_iterative;
+mod spatial;
 mod special;
+mod structured;
+mod transform;
 
 use pyo3::prelude::*;
 
@@ -21,10 +33,23 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_cluster", cluster::module(m.py())?)?;
+    m.add("_fft", fft::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
+    m.add("_ndimage", ndimage::module(m.py())?)?;
     m.add("_optimize", optimize::module(m.py())?)?;
+    m.add("_signal", signal::module(m.py())?)?;
+    m.add("_spatial", spatial::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
+    m.add("_transform", transform::module(m.py())?)?;
+    m.add("_csgraph", csgraph::module(m.py())?)?;
+    m.add("_schur", schur::module(m.py())?)?;
+    m.add("_sparse", sparse::module(m.py())?)?;
+    m.add("_sparse_direct", sparse_direct::module(m.py())?)?;
+    m.add("_sparse_eigen", sparse_eigen::module(m.py())?)?;
+    m.add("_sparse_iterative", sparse_iterative::module(m.py())?)?;
+    m.add("_structured", structured::module(m.py())?)?;
     Ok(())
 }

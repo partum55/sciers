@@ -7,6 +7,7 @@ use super::{Extrapolate, Rows, is_complex, modulo, reals, scale, value, vector, 
 use crate::field::{Field, load, store};
 use crate::linalg::Trans;
 use crate::linalg::factor::BandLu;
+use crate::sparse::Compressed;
 
 /// A spline of degree `k` with the knots `t` and the coefficients `c`, one for each of the
 /// `len(t) - k - 1` B-splines along the first axis (`scipy.interpolate.BSpline`). Further
@@ -323,8 +324,15 @@ impl BSpline {
     }
 }
 
-/// The values at `x` of all B-splines of degree `k` with the knots `t`: a row for each point.
-pub fn design_matrix(x: &Array, t: &Array, k: usize, extrapolate: Extrapolate) -> Result<Array> {
+/// The values at `x` of all B-splines of degree `k` with the knots `t`: a sparse matrix with a row for
+/// each point, which stores the `k + 1` values that can be other than zero, in the order of their
+/// columns.
+pub fn design_matrix(
+    x: &Array,
+    t: &Array,
+    k: usize,
+    extrapolate: Extrapolate,
+) -> Result<Compressed> {
     let (mut x, t) = (vector(x, "x")?, vector(t, "t")?);
     if t.windows(2).any(|p| p[1] < p[0]) {
         return Err(value("Expect t to be a 1-D sorted array_like."));
@@ -337,15 +345,31 @@ pub fn design_matrix(x: &Array, t: &Array, k: usize, extrapolate: Extrapolate) -
         x.iter_mut()
             .for_each(|x| *x = t[k] + modulo(*x - t[k], t[n] - t[k]));
     }
-    let mut out = Rows::<f64>::zeros(x.len(), n);
+    let nnz = x.len() * (k + 1);
+    let (mut columns, mut values) = (Vec::with_capacity(nnz), Vec::with_capacity(nnz));
     let mut h = Vec::new();
-    for (row, &x) in x.iter().enumerate() {
+    for &x in &x {
         let i = find(&t, k, x, extrapolate == Extrapolate::Yes)
             .ok_or_else(|| value(format!("Out of bounds w/ x = {x}.")))?;
         basis(&t, k, x, i, 0, &mut h);
-        out.row_mut(row)[i - k..=i].copy_from_slice(&h);
+        columns.extend(i - k..=i);
+        values.extend_from_slice(&h);
     }
-    store(out.data, &[x.len(), n])
+    // 32-bit indices where they are wide enough, as SciPy takes them.
+    let indices = |of: Vec<usize>| {
+        let shape = [of.len()];
+        match i32::try_from(nnz) {
+            Ok(_) => Array::from_vec(of.into_iter().map(|i| i as i32).collect(), &shape),
+            Err(_) => Array::from_vec(of.into_iter().map(|i| i as i64).collect(), &shape),
+        }
+    };
+    Compressed::new(
+        x.len(),
+        n,
+        &indices((0..=x.len()).map(|i| i * (k + 1)).collect())?,
+        &indices(columns)?,
+        &store(values, &[nnz])?,
+    )
 }
 
 /// A row of a system for the coefficients: the first column and the values.

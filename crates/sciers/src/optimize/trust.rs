@@ -2,15 +2,21 @@
 //! as `scipy.optimize.least_squares(method="trf")`.
 
 use faer::Mat;
-use numers::{Array, Result};
+use numers::{Array, DType, Result};
 
-use super::diff::{Derivative, System};
+use super::diff::{Derivative, Differences, System};
+use super::levenberg::Reflectors;
 use super::vector::{
-    apply, apply_transpose, array, dot, elements, from_matrix, norm, norm_inf, step, times, value,
+    Product, Scaled, apply, apply_transpose, array, dot, elements, from_matrix, matrix, norm,
+    norm_inf, operate, step, times, value,
 };
 use super::{Bounds, Callback, VectorFn};
+use crate::field::{load, store};
+use crate::integrate::Pattern;
 use crate::linalg::decomp::{Vectors, svd_one};
 use crate::par;
+use crate::sparse::Compressed;
+use crate::sparse::linalg::{LinearOperator, LsqOptions, lsmr};
 
 /// What large residuals count, as a function of the square of the residual over `f_scale`.
 #[derive(Default)]
@@ -40,6 +46,95 @@ pub enum Scale {
     Values(Vec<f64>),
 }
 
+/// A Jacobian as a function gives it to [`trf`].
+#[allow(clippy::large_enum_variant)] // one at a time, never many
+pub enum JacobianMatrix<'a> {
+    /// A dense one, `m` by `n`.
+    Dense(Array),
+    /// A sparse one in compressed rows.
+    Sparse(Compressed),
+    /// One that is only known by its products with vectors.
+    Operator(Box<dyn LinearOperator + 'a>),
+}
+
+/// A function of a point that gives its Jacobian.
+pub type JacobianFn<'f, 'a> = &'f mut dyn FnMut(&Array) -> Result<JacobianMatrix<'a>>;
+
+/// Where [`trf`] takes Jacobians from.
+pub enum TrustJacobian<'f, 'a> {
+    /// Dense ones, from a function or differences.
+    Dense(Derivative<'f>),
+    /// Sparse ones from differences, where only the entries that this matrix stores can be other
+    /// than zero, whatever their values: scipy's `jac_sparsity`. Columns with no row in common
+    /// are moved at once.
+    Sparsity(Differences, &'a Compressed),
+    /// Those of a function, of any kind.
+    Function(JacobianFn<'f, 'a>),
+}
+
+impl<'f> From<Derivative<'f>> for TrustJacobian<'f, '_> {
+    fn from(d: Derivative<'f>) -> Self {
+        TrustJacobian::Dense(d)
+    }
+}
+
+/// The Jacobian where [`trf`] ended.
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // one at a time, never many
+pub enum FinalJacobian {
+    /// A dense one.
+    Dense(Array),
+    /// A sparse one in compressed rows.
+    Sparse(Compressed),
+    /// The operator that the function gave last, with its rows to be multiplied by these for the
+    /// loss.
+    Operator(Option<Array>),
+}
+
+/// How the step in the trust region is found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrustSolver {
+    /// From a singular value decomposition of a dense Jacobian.
+    Exact,
+    /// In the plane of the gradient and the Gauss-Newton step that LSMR finds, for large sparse
+    /// Jacobians and operators.
+    Lsmr,
+}
+
+/// How LSMR works inside [`trf`]; see [`LsqOptions`].
+#[derive(Clone, Debug)]
+pub struct LsmrOptions {
+    /// The damping, to which the regularization adds.
+    pub damp: f64,
+    /// Stopping tolerance, relative to the matrix.
+    pub atol: f64,
+    /// Stopping tolerance, relative to the right side.
+    pub btol: f64,
+    /// Stop if the estimate of the condition number is larger.
+    pub conlim: f64,
+    /// The most iterations; the number of variables by default.
+    pub maxiter: Option<usize>,
+    /// The first guess.
+    pub x0: Option<Array>,
+    /// Whether to damp by what the step along the gradient gains, which helps where the Jacobian
+    /// has less than full rank.
+    pub regularize: bool,
+}
+
+impl Default for LsmrOptions {
+    fn default() -> Self {
+        LsmrOptions {
+            damp: 0.0,
+            atol: 1e-6,
+            btol: 1e-6,
+            conlim: 1e8,
+            maxiter: None,
+            x0: None,
+            regularize: true,
+        }
+    }
+}
+
 /// How [`trf`] works.
 #[derive(Clone, Debug)]
 pub struct TrustOptions {
@@ -58,6 +153,10 @@ pub struct TrustOptions {
     pub f_scale: f64,
     /// Bounds on the variables.
     pub bounds: Option<Bounds>,
+    /// By default, the exact one for dense Jacobians and LSMR for others.
+    pub solver: Option<TrustSolver>,
+    /// For [`TrustSolver::Lsmr`].
+    pub lsmr: LsmrOptions,
 }
 
 impl Default for TrustOptions {
@@ -70,6 +169,8 @@ impl Default for TrustOptions {
             x_scale: None,
             f_scale: 1.0,
             bounds: None,
+            solver: None,
+            lsmr: LsmrOptions::default(),
         }
     }
 }
@@ -84,7 +185,7 @@ pub struct LeastSquares {
     /// The residuals there.
     pub fun: Array,
     /// The Jacobian there, scaled for the loss: `J.T @ J` is close to the Hessian of the cost.
-    pub jac: Array,
+    pub jac: FinalJacobian,
     /// The gradient of the cost there.
     pub grad: Array,
     /// The largest element of the scaled gradient.
@@ -153,8 +254,153 @@ fn scaled_loss([mut a, b, mut c]: [Vec<f64>; 3], scale: f64) -> (f64, [Vec<f64>;
     (0.5 * a.iter().sum::<f64>(), [a, b, c])
 }
 
-/// The residuals and the Jacobian whose plain least squares step is that of the loss.
-fn weigh(f: &mut [f64], j: &mut Mat<f64>, rho: &[Vec<f64>; 3]) {
+const DENSE_ONLY: &str = "tr_solver='exact' works only with dense Jacobian matrices.";
+
+/// A Jacobian with its rows weighed for the loss.
+#[allow(clippy::large_enum_variant)] // one at a time, never many
+enum Jacobian<'a> {
+    Dense(Mat<f64>),
+    Sparse(Compressed),
+    /// With the weights of its rows.
+    Operator(Box<dyn LinearOperator + 'a>, Option<Vec<f64>>),
+}
+
+/// The row of each stored entry goes from `ptr[i]` to `ptr[i + 1]`; the columns and the values.
+fn entries(a: &Compressed) -> Result<(Vec<usize>, Vec<usize>, Vec<f64>)> {
+    let wide = |x: &Array| -> Result<Vec<usize>> {
+        let x = x.astype(DType::I64)?;
+        let x = x.to_vec::<i64>().expect("cast to this dtype");
+        Ok(x.into_iter().map(|x| x as usize).collect())
+    };
+    let ptr = wide(a.indptr())?;
+    let mut col = wide(a.indices())?;
+    col.truncate(ptr[a.shape().0]);
+    let mut data = elements(a.data())?;
+    data.truncate(col.len());
+    Ok((ptr, col, data))
+}
+
+impl<'a> Jacobian<'a> {
+    /// Of an `m` by `n` matrix that a function gave; `dense` says that it has to be dense.
+    fn new(j: JacobianMatrix<'a>, m: usize, n: usize, dense: bool) -> Result<Self> {
+        let shaped = |shape: (usize, usize)| match shape == (m, n) {
+            true => Ok(()),
+            false => Err(value(format!(
+                "The return value of `jac` has wrong shape: expected ({m}, {n}), actual {shape:?}."
+            ))),
+        };
+        Ok(match j {
+            JacobianMatrix::Dense(a) => Jacobian::Dense(matrix(&a, m, n)?),
+            JacobianMatrix::Sparse(a) => {
+                shaped(a.shape())?;
+                let a = a.unblocked()?.sum_duplicates()?;
+                match dense {
+                    true => Jacobian::Dense(matrix(&a.to_dense()?, m, n)?),
+                    false => Jacobian::Sparse(a),
+                }
+            }
+            JacobianMatrix::Operator(a) => {
+                shaped(a.shape())?;
+                if dense {
+                    return Err(value(DENSE_ONLY));
+                }
+                Jacobian::Operator(a, None)
+            }
+        })
+    }
+
+    /// Multiplies each row by its weight.
+    fn weigh(&mut self, w: &[f64]) -> Result<()> {
+        match self {
+            Jacobian::Dense(j) => {
+                for c in 0..j.ncols() {
+                    for (x, w) in j.col_as_slice_mut(c).iter_mut().zip(w) {
+                        *x *= w;
+                    }
+                }
+            }
+            Jacobian::Sparse(a) => {
+                let (ptr, _, mut data) = entries(a)?;
+                for (i, w) in w.iter().enumerate() {
+                    data[ptr[i]..ptr[i + 1]].iter_mut().for_each(|x| *x *= w);
+                }
+                let nnz = data.len();
+                let (p, j) = (a.indptr(), a.indices());
+                let j = j.astype(DType::I64)?;
+                let p = p.astype(DType::I64)?;
+                let (rows, cols) = a.shape();
+                *a = Compressed::new(rows, cols, &p, &j, &store(data, &[nnz])?)?;
+            }
+            Jacobian::Operator(_, weights) => *weights = Some(w.to_vec()),
+        }
+        Ok(())
+    }
+
+    /// The norms of the columns.
+    fn column_norms(&self) -> Result<Vec<f64>> {
+        match self {
+            Jacobian::Dense(j) => Ok((0..j.ncols()).map(|c| norm(j.col_as_slice(c))).collect()),
+            Jacobian::Sparse(a) => {
+                let (_, col, data) = entries(a)?;
+                let mut out = vec![0.0; a.shape().1];
+                for (c, x) in col.into_iter().zip(data) {
+                    out[c] += x * x;
+                }
+                Ok(out.into_iter().map(f64::sqrt).collect())
+            }
+            Jacobian::Operator(..) => Err(value(
+                "x_scale='jac' can't be used when `jac` returns LinearOperator.",
+            )),
+        }
+    }
+
+    fn finish(self) -> FinalJacobian {
+        match self {
+            Jacobian::Dense(j) => FinalJacobian::Dense(from_matrix(&j)),
+            Jacobian::Sparse(a) => FinalJacobian::Sparse(a),
+            Jacobian::Operator(_, w) => FinalJacobian::Operator(w.map(|w| array(&w))),
+        }
+    }
+}
+
+impl Product for Jacobian<'_> {
+    fn size(&self) -> (usize, usize) {
+        match self {
+            Jacobian::Dense(j) => (j.nrows(), j.ncols()),
+            Jacobian::Sparse(a) => a.shape(),
+            Jacobian::Operator(a, _) => a.shape(),
+        }
+    }
+
+    fn times(&self, x: &[f64]) -> Result<Vec<f64>> {
+        match self {
+            Jacobian::Dense(j) => Ok(apply(j, x)),
+            Jacobian::Sparse(a) => operate(a, x, false),
+            Jacobian::Operator(a, w) => {
+                let y = operate(a.as_ref(), x, false)?;
+                Ok(match w {
+                    Some(w) => times(w, &y),
+                    None => y,
+                })
+            }
+        }
+    }
+
+    fn transposed_times(&self, y: &[f64]) -> Result<Vec<f64>> {
+        match self {
+            Jacobian::Dense(j) => Ok(apply_transpose(j, y)),
+            Jacobian::Sparse(a) => operate(a, y, true),
+            Jacobian::Operator(a, w) => match w {
+                Some(w) => operate(a.as_ref(), &times(w, y), true),
+                None => operate(a.as_ref(), y, true),
+            },
+        }
+    }
+}
+
+/// Weighs the residuals and the Jacobian so that their plain least squares step is that of the
+/// loss.
+fn weigh(f: &mut [f64], j: &mut Jacobian<'_>, rho: &[Vec<f64>; 3]) -> Result<()> {
     let w: Vec<f64> = (0..f.len())
         .map(|i| {
             (rho[1][i] + 2.0 * rho[2][i] * f[i] * f[i])
@@ -165,11 +411,7 @@ fn weigh(f: &mut [f64], j: &mut Mat<f64>, rho: &[Vec<f64>; 3]) {
     for i in 0..f.len() {
         f[i] *= rho[1][i] / w[i];
     }
-    for c in 0..j.ncols() {
-        for (x, w) in j.col_as_slice_mut(c).iter_mut().zip(&w) {
-            *x *= w;
-        }
-    }
+    j.weigh(&w)
 }
 
 /// Which bounds `x` is at, to a relative `rtol`.
@@ -235,7 +477,7 @@ pub(super) fn to_bound(x: &[f64], s: &[f64], b: &Bounds) -> (f64, Vec<bool>) {
 
 /// The quadratic model of the cost in scaled variables.
 pub(super) struct Model<'m> {
-    pub j: &'m Mat<f64>,
+    pub j: &'m dyn Product,
     pub g: &'m [f64],
     /// The part of the Hessian that comes from the bounds.
     pub diag: Option<&'m [f64]>,
@@ -247,24 +489,24 @@ impl Model<'_> {
             .map_or(0.0, |d| (0..x.len()).map(|i| x[i] * d[i] * y[i]).sum())
     }
 
-    pub fn value(&self, s: &[f64]) -> f64 {
-        let js = apply(self.j, s);
-        0.5 * (dot(&js, &js) + self.weighted(s, s)) + dot(s, self.g)
+    pub fn value(&self, s: &[f64]) -> Result<f64> {
+        let js = self.j.times(s)?;
+        Ok(0.5 * (dot(&js, &js) + self.weighted(s, s)) + dot(s, self.g))
     }
 
     /// `(a, b)` of `a t^2 + b t`, the model along `s`; with `c` too from `s0` on.
-    pub fn along(&self, s: &[f64], s0: Option<&[f64]>) -> (f64, f64, f64) {
-        let v = apply(self.j, s);
+    pub fn along(&self, s: &[f64], s0: Option<&[f64]>) -> Result<(f64, f64, f64)> {
+        let v = self.j.times(s)?;
         let a = 0.5 * (dot(&v, &v) + self.weighted(s, s));
         let b = dot(self.g, s);
-        match s0 {
+        Ok(match s0 {
             None => (a, b, 0.0),
             Some(s0) => {
-                let u = apply(self.j, s0);
+                let u = self.j.times(s0)?;
                 let c = 0.5 * dot(&u, &u) + dot(self.g, s0) + 0.5 * self.weighted(s0, s0);
                 (a, b + dot(&u, &v) + self.weighted(s0, s), c)
             }
-        }
+        })
     }
 }
 
@@ -293,15 +535,15 @@ fn select(
     delta: f64,
     b: &Bounds,
     theta: f64,
-) -> (Vec<f64>, Vec<f64>, f64) {
+) -> Result<(Vec<f64>, Vec<f64>, f64)> {
     let p = times(d, &p_h);
     let inside = (0..x.len()).all(|i| {
         let y = x[i] + p[i];
         y >= b.lower[i] && y <= b.upper[i]
     });
     if inside {
-        let v = model.value(&p_h);
-        return (p, p_h, -v);
+        let v = model.value(&p_h)?;
+        return Ok((p, p_h, -v));
     }
     let by = |t: f64, v: &[f64]| v.iter().map(|v| t * v).collect::<Vec<f64>>();
     let (stride, hits) = to_bound(x, &p, b);
@@ -328,13 +570,13 @@ fn select(
     };
     let mut r_value = f64::INFINITY;
     if low <= high {
-        let (t, v) = least(model.along(&r_h, Some(&p_h)), low, high);
+        let (t, v) = least(model.along(&r_h, Some(&p_h))?, low, high);
         r_value = v;
         r_h = step(&p_h, t, &r_h);
         r = times(&r_h, d);
     }
     let (p, p_h) = (by(theta, &p), by(theta, &p_h));
-    let p_value = model.value(&p_h);
+    let p_value = model.value(&p_h)?;
     let ag_h: Vec<f64> = model.g.iter().map(|g| -g).collect();
     let ag = times(d, &ag_h);
     let to_region = delta / norm(&ag_h);
@@ -344,14 +586,14 @@ fn select(
     } else {
         to_region
     };
-    let (t, ag_value) = least(model.along(&ag_h, None), 0.0, far);
-    if p_value < r_value && p_value < ag_value {
+    let (t, ag_value) = least(model.along(&ag_h, None)?, 0.0, far);
+    Ok(if p_value < r_value && p_value < ag_value {
         (p, p_h, -p_value)
     } else if r_value < p_value && r_value < ag_value {
         (r, r_h, -r_value)
     } else {
         (by(t, &ag), by(t, &ag_h), -ag_value)
-    }
+    })
 }
 
 /// The positive `t` at which `x + t * s` leaves the trust region.
@@ -457,12 +699,179 @@ impl Solver {
     }
 }
 
+/// The plane of the gradient and the Gauss-Newton step, with the model in it (Byrd, Schnabel and
+/// Shultz 1988).
+struct Plane {
+    /// An orthonormal basis of one or two vectors.
+    basis: Vec<Vec<f64>>,
+    /// The quadratic term, `(b00, b01, b11)`, and the linear one.
+    b: [f64; 3],
+    g: [f64; 2],
+}
+
+impl Plane {
+    fn new(model: &Model<'_>, newton: Vec<f64>) -> Result<Self> {
+        let n = newton.len();
+        let columns = [model.g, &newton[..]];
+        let s = Mat::from_fn(n, 2, |i, c| columns[c][i]);
+        let qr = Reflectors::new(s, false);
+        let basis: Vec<Vec<f64>> = (0..n.min(2))
+            .map(|c| {
+                let mut q = vec![0.0; n];
+                q[c] = 1.0;
+                qr.turn_back(&mut q);
+                q
+            })
+            .collect();
+        let js = (basis.iter())
+            .map(|q| model.j.times(q))
+            .collect::<Result<Vec<_>>>()?;
+        let entry = |i: usize, k: usize| match k < basis.len() {
+            true => dot(&js[i], &js[k]) + model.weighted(&basis[i], &basis[k]),
+            false => 0.0,
+        };
+        let last = basis.len() - 1;
+        let b = [entry(0, 0), entry(0, 1), entry(last, last)];
+        let g = [0, 1].map(|c| basis.get(c).map_or(0.0, |q| dot(q, model.g)));
+        Ok(Plane { basis, b, g })
+    }
+
+    /// The step in the region of radius `delta`.
+    fn solve(&self, delta: f64) -> Result<Vec<f64>> {
+        let ([a, b, c], [d, f]) = (self.b, self.g);
+        let p = match self.basis.len() {
+            1 if a > 0.0 => vec![(-d / a).clamp(-delta, delta)],
+            1 => vec![-delta.copysign(d)],
+            _ => in_circle([a, b, c], [d, f], delta)?.to_vec(),
+        };
+        let mut out = vec![0.0; self.basis[0].len()];
+        for (q, p) in self.basis.iter().zip(p) {
+            out = step(&out, p, q);
+        }
+        Ok(out)
+    }
+}
+
+/// The least of `p.T b p / 2 + g.T p` for a `p` of two elements no longer than `delta`: the
+/// Newton step, or the best of the points of the circle where the derivative along it is zero,
+/// which are the roots of a polynomial of degree 4.
+fn in_circle([b00, b01, b11]: [f64; 3], [g0, g1]: [f64; 2], delta: f64) -> Result<[f64; 2]> {
+    // By Cholesky factors, which exist if `b` is positive definite.
+    if b00 > 0.0 {
+        let l00 = b00.sqrt();
+        let l10 = b01 / l00;
+        let rest = b11 - l10 * l10;
+        if rest > 0.0 {
+            let l11 = rest.sqrt();
+            let y0 = g0 / l00;
+            let y1 = (g1 - l10 * y0) / l11;
+            let p1 = y1 / l11;
+            let p = [-(y0 - l10 * p1) / l00, -p1];
+            if p[0] * p[0] + p[1] * p[1] <= delta * delta {
+                return Ok(p);
+            }
+        }
+    }
+    let d2 = delta * delta;
+    let (a, b, c) = (b00 * d2, b01 * d2, b11 * d2);
+    let (d, f) = (g0 * delta, g1 * delta);
+    let coefficients = [
+        -b + d,
+        2.0 * (a - c + f),
+        6.0 * b,
+        2.0 * (-a + c + f),
+        -b - d,
+    ];
+    let roots = numers::poly::roots(&array(&coefficients))?;
+    let roots = load::<faer::c64>(&roots, roots.shape())?;
+    let at = |t: f64| {
+        let q = 1.0 + t * t;
+        [delta * (2.0 * t / q), delta * ((1.0 - t * t) / q)]
+    };
+    let worth = |[x, y]: [f64; 2]| {
+        0.5 * (x * (b00 * x + b01 * y) + y * (b01 * x + b11 * y)) + g0 * x + g1 * y
+    };
+    // The end that the parameter does not reach, for where there is no real root.
+    let mut best = [0.0, -delta];
+    let mut least = f64::INFINITY;
+    for t in roots.iter().filter(|t| t.im == 0.0) {
+        let p = at(t.re);
+        if worth(p) < least {
+            (best, least) = (p, worth(p));
+        }
+    }
+    Ok(best)
+}
+
+/// How the steps of one iteration are found.
+enum Step {
+    Exact(Solver),
+    Plane(Plane),
+}
+
+/// Differences with the columns that can be moved at once, or whatever gives Jacobians.
+enum Source<'f, 'a> {
+    /// The system has the derivative.
+    Dense,
+    Sparsity(Differences, &'a Compressed),
+    Grouped(Differences, Pattern, Vec<Vec<usize>>),
+    Function(JacobianFn<'f, 'a>),
+}
+
+impl<'a> Source<'_, 'a> {
+    /// The Jacobian at `x`, where the function is `f`.
+    fn at(
+        &mut self,
+        system: &mut System<'_, '_>,
+        x: &[f64],
+        f: &[f64],
+        exact: bool,
+    ) -> Result<Jacobian<'a>> {
+        let (m, n) = (f.len(), x.len());
+        if let Source::Sparsity(how, structure) = self {
+            if structure.shape() != (m, n) {
+                return Err(value("`jac_sparsity` has wrong shape."));
+            }
+            let pattern = Pattern::new(structure)?.0;
+            let mut groups = Vec::new();
+            for (j, g) in pattern.groups().into_iter().enumerate() {
+                if g == groups.len() {
+                    groups.push(Vec::new());
+                }
+                groups[g].push(j);
+            }
+            *self = Source::Grouped(how.clone(), pattern, groups);
+        }
+        let j = match self {
+            Source::Dense => return Ok(Jacobian::Dense(system.jacobian(x, f)?)),
+            Source::Sparsity(..) => unreachable!("grouped above"),
+            Source::Grouped(how, pattern, groups) => {
+                let values = system.sparse_differences(x, f, how, pattern, groups)?;
+                let ptr: Vec<i64> = pattern.ptr.iter().map(|&p| p as i64).collect();
+                let row: Vec<i64> = pattern.row.iter().map(|&i| i as i64).collect();
+                let nnz = row.len();
+                // The columns are the compressed rows of the transpose.
+                let columns = Compressed::new(
+                    n,
+                    m,
+                    &Array::from_vec(ptr, &[n + 1])?,
+                    &Array::from_vec(row, &[nnz])?,
+                    &store(values, &[nnz])?,
+                )?;
+                JacobianMatrix::Sparse(columns.transposed()?)
+            }
+            Source::Function(jac) => jac(&array(x))?,
+        };
+        Jacobian::new(j, m, n, exact)
+    }
+}
+
 /// `least_squares(method="trf")`: the minimum of half the sum of the losses of the squared
 /// residuals `f`, inside bounds.
-pub fn trf(
+pub fn trf<'f, 'a: 'f>(
     f: VectorFn<'_>,
     x0: &Array,
-    jacobian: Derivative<'_>,
+    jacobian: impl Into<TrustJacobian<'f, 'a>>,
     mut loss: Loss<'_>,
     options: TrustOptions,
     mut callback: Option<Callback<'_>>,
@@ -484,28 +893,43 @@ pub fn trf(
         return Err(value("`x0` must not be empty."));
     }
     x = strictly_inside(&x, &b, 1e-10);
-    let mut system = System::new(f, jacobian, b.clone());
+    let (derivative, mut source) = match jacobian.into() {
+        TrustJacobian::Dense(d) => (d, Source::Dense),
+        TrustJacobian::Sparsity(how, s) => (Derivative::default(), Source::Sparsity(how, s)),
+        TrustJacobian::Function(f) => (Derivative::default(), Source::Function(f)),
+    };
+    let mut system = System::new(f, derivative, b.clone());
     let mut f_true = system.value(&x)?;
     if f_true.is_empty() || !f_true.iter().all(|f| f.is_finite()) {
         return Err(value("Residuals are not finite in the initial point."));
     }
-    let mut j = system.jacobian(&x, &f_true)?;
+    let asked = options.solver == Some(TrustSolver::Exact);
+    if asked && matches!(source, Source::Sparsity(..)) {
+        return Err(value(
+            "tr_solver='exact' is incompatible with `jac_sparsity`.",
+        ));
+    }
+    let mut j = source.at(&mut system, &x, &f_true, false)?;
+    let solver = options.solver.unwrap_or(match j {
+        Jacobian::Dense(_) => TrustSolver::Exact,
+        _ => TrustSolver::Lsmr,
+    });
+    let exact = solver == TrustSolver::Exact;
+    if exact && !matches!(j, Jacobian::Dense(_)) {
+        return Err(value(DENSE_ONLY));
+    }
     let (mut nfev, mut njev) = (1, 1);
     let max_nfev = options.max_nfev.unwrap_or(100 * n);
     let mut fw = f_true.clone();
     let mut cost = loss.cost(&fw, options.f_scale)?;
     if let Some((_, rho)) = loss.at(&fw, options.f_scale)? {
-        weigh(&mut fw, &mut j, &rho);
+        weigh(&mut fw, &mut j, &rho)?;
     }
-    let mut g = apply_transpose(&j, &fw);
-    let columns = |j: &Mat<f64>| {
-        (0..n)
-            .map(|c| norm(j.col_as_slice(c)))
-            .collect::<Vec<f64>>()
-    };
+    let mut g = j.transposed_times(&fw)?;
     let mut inverse: Vec<f64> = match &options.x_scale {
         None => vec![1.0; n],
-        Some(Scale::Jacobian) => columns(&j)
+        Some(Scale::Jacobian) => j
+            .column_norms()?
             .into_iter()
             .map(|s| if s == 0.0 { 1.0 } else { s })
             .collect(),
@@ -559,24 +983,82 @@ pub fn trf(
         let d: Vec<f64> = (0..n).map(|i| v[i].sqrt() / inverse[i]).collect();
         let diag: Vec<f64> = (0..n).map(|i| g[i] * dv[i] / inverse[i]).collect();
         let g_h = times(&d, &g);
-        let j_h = Mat::from_fn(j.nrows(), n, |i, c| j[(i, c)] * d[c]);
-        let root: Vec<f64> = diag.iter().map(|d| d.sqrt()).collect();
-        let solver = Solver::new(&j_h, bounded.then_some(&root[..]), &fw)?;
+        let part = bounded.then_some(&diag[..]);
+        let dense;
+        let scaled = Scaled {
+            j: &j,
+            d: &d,
+            diag: None,
+        };
+        let j_h: &dyn Product = match &j {
+            Jacobian::Dense(j) if exact => {
+                dense = Mat::from_fn(j.nrows(), n, |i, c| j[(i, c)] * d[c]);
+                &dense
+            }
+            _ => &scaled,
+        };
         let model = Model {
-            j: &j_h,
+            j: j_h,
             g: &g_h,
-            diag: bounded.then_some(&diag[..]),
+            diag: part,
+        };
+        let how = match &j {
+            Jacobian::Dense(j) if exact => {
+                let j_h = Mat::from_fn(j.nrows(), n, |i, c| j[(i, c)] * d[c]);
+                let root: Vec<f64> = diag.iter().map(|d| d.sqrt()).collect();
+                Step::Exact(Solver::new(&j_h, bounded.then_some(&root[..]), &fw)?)
+            }
+            _ => {
+                let o = &options.lsmr;
+                // What the step along the gradient gains says how much to damp.
+                let mut damping = 0.0;
+                if o.regularize {
+                    let down: Vec<f64> = g_h.iter().map(|g| -g).collect();
+                    let along = model.along(&down, None)?;
+                    let gain = least(along, 0.0, delta / norm(&g_h)).1;
+                    damping = -gain / (delta * delta);
+                }
+                // With bounds it goes below the matrix, with what comes from them.
+                let root: Vec<f64> = diag.iter().map(|d| (d + damping).sqrt()).collect();
+                let a = Scaled {
+                    j: &j,
+                    d: &d,
+                    diag: part.map(|_| &root[..]),
+                };
+                let mut rhs = fw.clone();
+                rhs.resize(a.size().0, 0.0);
+                let solve = LsqOptions {
+                    damp: match bounded {
+                        true => o.damp,
+                        false => (o.damp * o.damp + damping).sqrt(),
+                    },
+                    atol: o.atol,
+                    btol: o.btol,
+                    conlim: o.conlim,
+                    maxiter: o.maxiter,
+                    x0: o.x0.clone(),
+                    ..LsqOptions::default()
+                };
+                let newton = elements(&lsmr(&a, &array(&rhs), solve)?.x)?;
+                Step::Plane(Plane::new(&model, newton)?)
+            }
         };
         let theta = (1.0 - g_norm).max(0.995);
         let mut gained = -1.0;
         let mut next = None;
         while gained <= 0.0 && nfev < max_nfev {
-            let (p_h, damping) = solver.solve(delta, alpha);
-            alpha = damping;
+            let p_h = match &how {
+                Step::Exact(solver) => {
+                    let (p_h, damping) = solver.solve(delta, alpha);
+                    alpha = damping;
+                    p_h
+                }
+                Step::Plane(plane) => plane.solve(delta)?,
+            };
             let (s, s_h, predicted) = if bounded {
-                select(&x, &model, p_h, &d, delta, &b, theta)
+                select(&x, &model, p_h, &d, delta, &b, theta)?
             } else {
-                let predicted = -model.value(&p_h);
+                let predicted = -model.value(&p_h)?;
                 (times(&d, &p_h), p_h, predicted)
             };
             let mut at = step(&x, 1.0, &s);
@@ -627,15 +1109,15 @@ pub fn trf(
             && let Some((at, f_new, cost_new)) = next
         {
             (x, f_true, cost) = (at, f_new, cost_new);
-            j = system.jacobian(&x, &f_true)?;
+            j = source.at(&mut system, &x, &f_true, exact)?;
             njev += 1;
             fw.clone_from(&f_true);
             if let Some((_, rho)) = loss.at(&fw, options.f_scale)? {
-                weigh(&mut fw, &mut j, &rho);
+                weigh(&mut fw, &mut j, &rho)?;
             }
-            g = apply_transpose(&j, &fw);
+            g = j.transposed_times(&fw)?;
             if matches!(options.x_scale, Some(Scale::Jacobian)) {
-                for (i, s) in inverse.iter_mut().zip(columns(&j)) {
+                for (i, s) in inverse.iter_mut().zip(j.column_norms()?) {
                     *i = i.max(s);
                 }
             }
@@ -655,7 +1137,7 @@ pub fn trf(
     Ok(LeastSquares {
         cost,
         fun: array(&f_true),
-        jac: from_matrix(&j),
+        jac: j.finish(),
         grad: array(&g),
         optimality,
         active_mask,

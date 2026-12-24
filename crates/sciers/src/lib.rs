@@ -14,12 +14,18 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod cluster;
+pub mod fft;
 mod field;
 pub mod integrate;
 pub mod interpolate;
 pub mod linalg;
+pub mod ndimage;
 pub mod optimize;
 mod par;
+pub mod signal;
+pub mod sparse;
+pub mod spatial;
 pub mod special;
 
 pub use numers::{Array, DType, Error, Result, Scalar};

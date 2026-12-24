@@ -11,8 +11,8 @@ keywords = ["scipy", "scientific", "numers", "linear-algebra", "numerics"]
 categories = ["science", "mathematics"]
 
 [dependencies]
-faer = { version = "0.24", default-features = false, features = ["std", "linalg", "rayon"] }
-numers = "1.1"
+faer = { version = "0.24", default-features = false, features = ["std", "linalg", "rayon", "sparse-linalg"] }
+numers = "2"
 rayon = "1.12"
 
 [dev-dependencies]

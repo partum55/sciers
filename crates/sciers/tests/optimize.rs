@@ -2,9 +2,11 @@
 
 use proptest::prelude::*;
 use sciers::optimize::{
-    Bounds, Derivative, Differences, HybridOptions, LevenbergOptions, LimitedMemory, Loss,
-    NelderMead, QuasiNewton, RootOptions, RootStatus, Scheme, Status, TrustOptions,
+    Bounds, Derivative, Differences, FinalJacobian, HybridOptions, LevenbergOptions, LimitedMemory,
+    LinearLsmr, LinearOptions, Loss, NelderMead, QuasiNewton, RootOptions, RootStatus, Scheme,
+    Status, TrustJacobian, TrustOptions,
 };
+use sciers::sparse::Compressed;
 use sciers::{Array, Error, optimize};
 
 fn array(x: &[f64]) -> Array {
@@ -145,6 +147,63 @@ fn systems_and_fits() {
         None,
     );
     assert!(near(&l.unwrap().x, &[3.0, -1.0], 1e-2));
+}
+
+/// The bidiagonal matrix with 2 on the diagonal and 1 above it, of 4 rows.
+fn bidiagonal() -> Compressed {
+    let int = |x: &[i64]| Array::from_vec(x.to_vec(), &[x.len()]).unwrap();
+    Compressed::new(
+        4,
+        4,
+        &int(&[0, 2, 4, 6, 7]),
+        &int(&[0, 1, 1, 2, 2, 3, 3]),
+        &array(&[2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0]),
+    )
+    .unwrap()
+}
+
+#[test]
+fn least_squares_of_sparse_matrices() {
+    let a = bidiagonal();
+    let b = array(&[3.0, 3.0, 3.0, 2.0]);
+    let mut residuals = |x: &Array| {
+        let y = a.matmul_dense(x)?;
+        Ok(array(
+            &vec(&y)
+                .iter()
+                .zip(vec(&b))
+                .map(|(y, b)| y - b)
+                .collect::<Vec<_>>(),
+        ))
+    };
+    let source = TrustJacobian::Sparsity(Differences::default(), &a);
+    let x0 = array(&[0.0; 4]);
+    let l = optimize::trf(
+        &mut residuals,
+        &x0,
+        source,
+        Loss::Linear,
+        TrustOptions::default(),
+        None,
+    )
+    .unwrap();
+    assert!(near(&l.x, &[1.0; 4], 1e-6));
+    assert!(matches!(l.jac, FinalJacobian::Sparse(_)));
+
+    let bounds = Bounds {
+        lower: vec![0.0; 4],
+        upper: vec![0.5; 4],
+    };
+    let l = optimize::lsq_linear_lsmr(
+        &a,
+        &b,
+        bounds,
+        LinearOptions::default(),
+        LinearLsmr::default(),
+    )
+    .unwrap();
+    assert!(vec(&l.x).iter().all(|&x| (0.0..=0.5).contains(&x)));
+    assert!(near(&l.unbounded.x, &[1.0; 4], 1e-6));
 }
 
 proptest! {

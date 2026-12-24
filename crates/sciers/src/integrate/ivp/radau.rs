@@ -2,14 +2,12 @@
 
 #![allow(clippy::excessive_precision)] // The coefficients are as published.
 
-use faer::Mat;
 use numers::Result;
 
 use super::dense::Interpolant;
-use super::jacobian::{factors, jacobian, solve};
+use super::jacobian::{Differencing, Factors, Matrix, factors, jacobian, solve};
 use super::solver::{Jacobian, State, System, combine, least, most, norm};
 use crate::field::Field;
-use crate::linalg::factor::Lu;
 
 const S6: f64 = 2.449489742783178;
 
@@ -82,7 +80,7 @@ const MAX_FACTOR: f64 = 10.0;
 type Stages<F> = Vec<Vec<F>>;
 
 /// The factors of the two matrices of a step.
-type Factors<F> = (Lu<F>, Lu<<F as Field>::Complexified>);
+type Pair<F> = (Factors<F>, Factors<<F as Field>::Complexified>);
 
 pub(super) struct Radau<F: Field> {
     f: Vec<F>,
@@ -90,10 +88,10 @@ pub(super) struct Radau<F: Field> {
     /// The step and the error before the last ones.
     before: Option<(f64, f64)>,
     newton_tol: f64,
-    jac_factor: Vec<f64>,
-    j: Mat<F>,
+    jac_state: Differencing,
+    j: Matrix<F>,
     current: bool,
-    lu: Option<Factors<F>>,
+    lu: Option<Pair<F>>,
     /// The solution inside the last step, with its bounds.
     sol: Option<(f64, f64, Interpolant<F>)>,
 }
@@ -121,7 +119,7 @@ fn predict_factor(h: f64, before: Option<(f64, f64)>, error: f64) -> f64 {
 
 impl<F: Field> Radau<F> {
     pub fn new(s: &mut State<F>, system: &mut System<'_>, f: Vec<F>, rtol: f64) -> Result<Self> {
-        let mut jac_factor = Vec::new();
+        let mut jac_state = Differencing::default();
         let j = jacobian(
             system,
             &mut s.counts,
@@ -129,14 +127,14 @@ impl<F: Field> Radau<F> {
             &s.y,
             Some(&f),
             &s.atol,
-            &mut jac_factor,
+            &mut jac_state,
         )?;
         Ok(Radau {
             f,
             y_old: Vec::new(),
             before: None,
             newton_tol: newton_tol(rtol),
-            jac_factor,
+            jac_state,
             j,
             current: true,
             lu: None,
@@ -152,7 +150,7 @@ impl<F: Field> Radau<F> {
         h: f64,
         mut z: Stages<F>,
         scale: &[f64],
-        lu: &Factors<F>,
+        lu: &Pair<F>,
     ) -> Result<Option<Newton<F>>> {
         let zero = vec![F::zero(); s.y.len()];
         let mix = |m: &[f64; 3], x: &Stages<F>| combine(&zero, 1.0, m, x);
@@ -179,9 +177,9 @@ impl<F: Field> Radau<F> {
                     )
                 })
                 .collect();
-            let complex = solve(&lu.1, complex);
+            let complex = solve(&lu.1, complex)?;
             let dw = [
-                solve(&lu.0, real),
+                solve(&lu.0, real)?,
                 complex.iter().map(|x| F::parts(x.re(), 0.0)).collect(),
                 complex.iter().map(|x| F::parts(x.im(), 0.0)).collect(),
             ];
@@ -220,7 +218,10 @@ impl<F: Field> Radau<F> {
         } else if s.h_abs < min_step {
             (h_abs, before) = (min_step, None);
         }
-        let constant = matches!(system.jac, Jacobian::Constant(_));
+        let constant = matches!(
+            system.jac,
+            Jacobian::Constant(_) | Jacobian::SparseConstant(_)
+        );
         let mut rejected = false;
         let n = s.y.len();
         let (t_new, y_new, newton, error, safety) = loop {
@@ -249,8 +250,8 @@ impl<F: Field> Radau<F> {
                     None => {
                         let mu = F::Complexified::parts(MU_COMPLEX.0 / h, MU_COMPLEX.1 / h);
                         (
-                            factors(&mut s.counts, F::parts(MU_REAL / h, 0.0), -1.0, &self.j),
-                            factors(&mut s.counts, mu, -1.0, &self.j),
+                            factors(&mut s.counts, F::parts(MU_REAL / h, 0.0), -1.0, &self.j)?,
+                            factors(&mut s.counts, mu, -1.0, &self.j)?,
                         )
                     }
                 };
@@ -265,7 +266,7 @@ impl<F: Field> Radau<F> {
                     &s.y,
                     Some(&self.f),
                     &s.atol,
-                    &mut self.jac_factor,
+                    &mut self.jac_state,
                 )?;
                 self.current = true;
             };
@@ -277,7 +278,7 @@ impl<F: Field> Radau<F> {
             let y_new: Vec<F> = s.y.iter().zip(&newton.z[2]).map(|(&y, &z)| y + z).collect();
             let ze = combine(&vec![F::zero(); n], 1.0 / h, &E, &newton.z);
             let plus = |f: &[F]| f.iter().zip(&ze).map(|(&f, &z)| f + z).collect::<Vec<F>>();
-            let mut error = solve(&lu.0, plus(&self.f));
+            let mut error = solve(&lu.0, plus(&self.f))?;
             let larger =
                 s.y.iter()
                     .zip(&y_new)
@@ -289,7 +290,7 @@ impl<F: Field> Radau<F> {
             let safety = 0.9 * (most_iterations + 1.0) / (most_iterations + iterations);
             if rejected && size > 1.0 {
                 let y: Vec<F> = s.y.iter().zip(&error).map(|(&y, &e)| y + e).collect();
-                error = solve(&lu.0, plus(&s.counts.call(system, s.t, &y)?));
+                error = solve(&lu.0, plus(&s.counts.call(system, s.t, &y)?))?;
                 size = norm(&error, &scale);
             }
             if size > 1.0 {
@@ -319,7 +320,7 @@ impl<F: Field> Radau<F> {
                 &y_new,
                 Some(&f_new),
                 &s.atol,
-                &mut self.jac_factor,
+                &mut self.jac_state,
             )?;
             self.current = true;
         } else if !constant {

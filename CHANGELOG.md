@@ -4,6 +4,44 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+- **sciers is built on numers 2.0.** Rust programs that pass arrays to sciers or take them from it need numers 2,
+  and the Python package needs `numers>=2`.
+  The Python modules pass arrays through `numers-pyo3`, and sciers has no `unsafe` code.
+- `sparse.linalg`: `eigs`, `eigsh`, `lobpcg` and `svds`, with restarted Lanczos, Arnoldi and bidiagonalization in Rust.
+  With them, all of `scipy.sparse`.
+- `optimize`: `least_squares` with `tr_solver="lsmr"`, sparse Jacobians, `LinearOperator`s and `jac_sparsity`;
+  `lsq_linear` with sparse matrices, operators and `lsq_solver="lsmr"`. **Rust API change:** `LeastSquares.jac` is a
+  `FinalJacobian`, `TrustOptions` has new fields `solver` and `lsmr`, and `LinearLeastSquares` is generic.
+- `sparse.linalg`: `LinearOperator`, the iterative solvers (`cg`, `gmres`, `minres`, `lsqr`, `lsmr` and the others),
+  `expm`, `expm_multiply`, `funm_multiply_krylov`, `onenormest`, `norm`, `matrix_power` and `LaplacianNd`.
+- Sparse input and output in the older modules: sparse Jacobians and `jac_sparsity` in `BDF` and `Radau`,
+  `KDTree.sparse_distance_matrix` as a sparse matrix, sparse constraints in `optimize`. **Rust API change:**
+  `interpolate::design_matrix` returns a sparse matrix, and `Jacobian` has three new variants.
+- `sparse.linalg`: the direct solvers `splu`, `spilu`, `spsolve`, `spsolve_triangular`, `factorized` and `inv`, with a
+  supernodal LU in Rust.
+- `linalg`: Schur and QZ forms (`schur`, `qz`, `ordqz`, `rsf2csf`, `hessenberg`), `eig` of a pair, Sylvester, Lyapunov
+  and Riccati equations and the functions of matrices.
+- `sparse.csgraph`: all of `scipy.sparse.csgraph`, with the graph algorithms in Rust. Unlike SciPy, `dijkstra` raises on a
+  negative cycle instead of running for ever.
+- `sparse`: the CSR, CSC, COO, BSR, DIA, DOK and LIL formats as arrays and matrices, construction, `find`, `tril`,
+  `triu`, `save_npz` and `load_npz`, with the kernels in Rust.
+- `linalg`: special matrices, banded, tridiagonal and Toeplitz solvers and eigenproblems, `ldl`, `polar`, `rq`,
+  `cossin`, `matrix_balance` and the updates of QR factorizations.
+- `signal`: filtering, FIR and IIR filter design, linear systems, spline and Savitzky-Golay filters; with the other
+  lines on `signal`, all of `scipy.signal`.
+- `signal`: `periodogram`, `welch`, `csd`, `coherence`, `spectrogram`, `stft`, `istft` and `ShortTimeFFT`.
+- `spatial`: `transform.Rotation`, `RigidTransform`, `Slerp` and `RotationSpline`.
+- `cluster`: all of `scipy.cluster.hierarchy` and `scipy.cluster.vq`. `optimal_leaf_ordering` gives optimal orders,
+  where SciPy 1.18.1 often does not.
+- `signal`: peak finding, waveforms, `max_len_seq`, the chirp z-transform and `lombscargle`.
+- `signal`: windows and `get_window`, convolution and correlation, resampling, `detrend`, `hilbert`, median and Wiener
+  filters.
+- `ndimage`: all of `scipy.ndimage`.
+- `spatial`: all of `scipy.spatial.distance`, `KDTree`, `cKDTree`, `Rectangle`, `procrustes` and `geometric_slerp`.
+- `fft`: all of `scipy.fft`, with `dct`, `dst`, `fht` and the fast lengths, in Rust and Python.
+
 ## [0.1.0] - 2026-12-23
 
 The first release, a beta.

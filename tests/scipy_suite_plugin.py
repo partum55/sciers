@@ -5,23 +5,33 @@ functions that the tests pass in. What is under test is what sciers computes, ac
 """
 
 import abc
+import copy
 import functools
+import importlib
 import inspect
+import multiprocessing
 import sys
+import types
+import weakref
 
 import numers
 import numpy as np
+import sciers.cluster
 import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
 import sciers.optimize
+import sciers.signal
+import sciers.spatial
 import sciers.special
+import scipy.cluster
 import scipy.integrate
 import scipy.interpolate
 import scipy.linalg
 import scipy.optimize
 import scipy.signal
 import scipy.sparse
+import scipy.spatial
 import scipy.special
 import scipy.stats
 from scipy._lib._array_api import xp_capabilities_table
@@ -29,10 +39,10 @@ from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 
 # The same classes, so that tests for warnings and errors see their own.
 sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
-sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
+sciers.linalg._base.LinAlgWarning = sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
 sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
 sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
-numers.linalg.LinAlgError = sciers.linalg.LinAlgError = np.linalg.LinAlgError
+numers.linalg.LinAlgError = sciers.linalg._base.LinAlgError = sciers.linalg.LinAlgError = np.linalg.LinAlgError
 numers.exceptions.AxisError = np.exceptions.AxisError
 
 
@@ -117,7 +127,8 @@ def into(x):
 def swapped(ours, theirs=None):
     @functools.wraps(ours if theirs is None else theirs)
     def f(*args, **kwargs):
-        kwargs.pop("sig", None)  # which loop of a ufunc to run
+        if isinstance(theirs, np.ufunc):
+            kwargs.pop("sig", None)  # which loop of a ufunc to run
         return out(ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
 
     f.from_sciers = True  # for scipy_suite_trace
@@ -138,8 +149,12 @@ def solver(ours):
     return type(ours.__name__, (Wrapped,), {"__init__": init, "error_estimator_order": order})
 
 
-for ours, theirs in ((sciers.integrate, scipy.integrate), (sciers.linalg, scipy.linalg),
-                     (sciers.optimize, scipy.optimize), (sciers.special, scipy.special)):
+# Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
+SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
+           "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
+           "sparse.csgraph")
+for module in SWAPPED:
+    ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
         if inspect.isfunction(getattr(ours, name)):
             old = getattr(theirs, name)
@@ -167,7 +182,7 @@ def method(name, kind):
         x = getattr(cls._kind if kind is classmethod else self._ours, name)
         x = out(x(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
         if name == "design_matrix":
-            return scipy.sparse.csr_array(x)
+            return sout(x)
         if name in ("roots", "solve") and type(x) is list:
             # SciPy gives an array of arrays.
             shape = self._ours.c.shape[2:]
@@ -234,3 +249,757 @@ for theirs in (scipy.interpolate, _fitpack_py, _fitpack2, _rbfinterp):
             setattr(theirs, name, swapped(getattr(ours, name), getattr(theirs, name)))
         elif theirs is scipy.interpolate or (theirs in (_fitpack2, _rbfinterp) and hasattr(theirs, name)):
             setattr(theirs, name, proxied(getattr(ours, name), getattr(theirs, name)))
+
+
+# -- scipy.spatial -----------------------------------------------------------------------------------------------------
+
+def named_metrics(name, at):
+    """``cdist`` and ``pdist`` recognise their functions of pairs by name, which ``into`` would take from them."""
+    theirs, ours = scipy.spatial.distance, sciers.spatial.distance
+    pairs = {getattr(theirs, key): getattr(ours, key) for key in ours.__all__}
+    usual = getattr(theirs, name)
+
+    @functools.wraps(usual)
+    def f(*args, **kwargs):
+        metric = args[at] if len(args) > at else kwargs.get("metric")
+        if not inspect.isfunction(metric) or metric not in pairs:
+            return usual(*args, **kwargs)
+        kwargs["metric"] = pairs[metric]
+        args = args[:at] + args[at + 1:]
+        return out(getattr(ours, name)(*map(into, args), **kwargs))
+
+    setattr(theirs, name, f)
+
+
+named_metrics("pdist", 1)
+named_metrics("cdist", 2)
+
+
+def query_ball_point(self, x, *args, **kwargs):
+    """Many points get an array of lists, which ``numers`` cannot hold."""
+    found = out(self._ours.query_ball_point(into(x), *args, **kwargs))
+    shape = np.shape(x)[:-1]
+    if shape and type(found) is list:
+        objects = np.empty(shape, dtype=object)
+        for i in np.ndindex(shape):
+            objects[i] = functools.reduce(lambda v, j: v[j], i, found)
+        return objects
+    return found
+
+
+for name in ("cKDTree", "KDTree", "Rectangle"):
+    ours = getattr(sciers.spatial, name)
+    stand_in = proxied(ours, getattr(scipy.spatial, name))
+    if name != "Rectangle":
+        stand_in.query_ball_point = query_ball_point
+    setattr(scipy.spatial, name, stand_in)
+scipy.spatial.cKDTree.register(scipy.spatial.KDTree)
+for name in ("node", "leafnode", "innernode"):
+    setattr(scipy.spatial.KDTree, name, getattr(sciers.spatial.KDTree, name))
+scipy.spatial._ckdtree.cKDTreeNode = sciers.spatial._kdtree.cKDTreeNode
+
+
+# -- scipy.cluster -----------------------------------------------------------------------------------------------------
+
+# The same classes of warnings and errors; SciPy's classes of nodes and disjoint sets give way to those of sciers.
+sciers.cluster.hierarchy.ClusterWarning = scipy.cluster.hierarchy.ClusterWarning
+sciers.cluster.vq.ClusterError = scipy.cluster.vq.ClusterError
+for name in ("ClusterNode", "DisjointSet"):
+    for theirs in (scipy.cluster.hierarchy, sys.modules["scipy.cluster.hierarchy._hierarchy_impl"]):
+        setattr(theirs, name, getattr(sciers.cluster.hierarchy, name))
+
+# fft: the tests of _duccfft and of fftlog take some functions from the modules behind scipy.fft.
+for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog"):
+    theirs = importlib.import_module(f"scipy.fft.{name}")
+    for key in sciers.fft.__all__:
+        if inspect.isfunction(getattr(sciers.fft, key)) and hasattr(theirs, key):
+            setattr(theirs, key, swapped(getattr(sciers.fft, key), getattr(theirs, key)))
+
+# SciPy's conftest makes multiprocessing use a fork server, whose processes must swap as well.
+multiprocessing.set_forkserver_preload([__name__])
+
+
+# -- scipy.signal: spectra, peaks and waveforms --------------------------------------------------------------------------
+
+sciers.signal._spectral.PeakPropertyWarning = scipy.signal._peak_finding_utils.PeakPropertyWarning
+for name in ("CZT", "ShortTimeFFT", "ZoomFFT"):
+    setattr(scipy.signal, name, proxied(getattr(sciers.signal, name), getattr(scipy.signal, name)))
+scipy.signal.ShortTimeFFT.__class_getitem__ = classmethod(types.GenericAlias)
+# The tests of the class take it from the module that defines it.
+importlib.import_module("scipy.signal._short_time_fft").ShortTimeFFT = scipy.signal.ShortTimeFFT
+
+
+def sweep_poly(t, poly, phi=0, _ours=scipy.signal.sweep_poly):
+    """``into`` takes a ``poly1d``, which can be called, for a function."""
+    return _ours(t, poly.coeffs if isinstance(poly, np.poly1d) else poly, phi)
+
+
+sweep_poly.from_sciers = True
+scipy.signal.sweep_poly = scipy.signal._waveforms.sweep_poly = sweep_poly
+
+
+# -- scipy.spatial.transform -------------------------------------------------------------------------------------------
+
+def operator(name):
+    """An operator or other special method that calls that of the object of sciers."""
+    def f(self, *args):
+        return out(getattr(self._ours, name)(*map(into, args)))
+
+    return f
+
+
+OPERATORS = ("__bool__", "__getitem__", "__len__", "__mul__", "__pow__", "__repr__", "__rmul__", "__setitem__")
+for name in ("Rotation", "RigidTransform", "Slerp", "RotationSpline"):
+    ours = getattr(sciers.spatial.transform, name)
+    stand_in = proxied(ours, getattr(scipy.spatial.transform, name))
+    for special in OPERATORS:
+        if special in vars(ours):
+            setattr(stand_in, special, operator(special))
+    if "__iter__" in vars(ours):
+        stand_in.__iter__ = lambda self: map(out, self._ours)
+    # Calls of class and static methods count as calls of sciers for scipy_suite_trace.
+    for value in vars(stand_in).values():
+        if isinstance(value, classmethod):
+            value.__func__.from_sciers = True
+    setattr(scipy.spatial.transform, name, stand_in)
+
+
+# -- scipy.signal: filtering -------------------------------------------------------------------------------------------
+
+sciers.signal._filters_design.BadCoefficients = scipy.signal.BadCoefficients
+# The tests of filter design take some functions from the module that defines them.
+for key in sciers.signal._filters.__all__:
+    theirs = sys.modules["scipy.signal._filter_design"]
+    if inspect.isfunction(getattr(sciers.signal, key)) and hasattr(theirs, key):
+        setattr(theirs, key, getattr(scipy.signal, key))
+
+
+# The classes of linear systems make each other in ``__new__``, and have operators.
+def system_proxy(ours):
+    """A stand-in for a class of linear systems, whose objects take the class of those of sciers."""
+    if ours in proxies:
+        return proxies[ours]
+    bases = tuple(system_proxy(b) for b in ours.__bases__ if b is not object) or (Proxy,)
+
+    def new(cls, *args, **kwargs):
+        return out(cls._kind(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+
+    content = {"_kind": ours, "__new__": new, "__init__": lambda self, *args, **kwargs: None,
+               "__repr__": lambda self: repr(self._ours), "__array_ufunc__": None, "__array_priority__": 100.0,
+               "__class_getitem__": classmethod(types.GenericAlias)}
+    for name, v in vars(ours).items():
+        if isinstance(v, staticmethod) and not name.startswith("__"):
+            content[name] = staticmethod(swapped(v.__func__))
+        if name in ("__mul__", "__rmul__", "__add__", "__radd__", "__sub__", "__rsub__", "__neg__", "__truediv__"):
+            content[name] = lambda self, *args, _name=name: out(getattr(self._ours, _name)(*map(into, args)))
+        elif inspect.isfunction(v) and not name.startswith("__"):
+            content[name] = method(name, None)
+    proxies[ours] = abc.ABCMeta(ours.__name__, bases, content)
+    return proxies[ours]
+
+
+for name in ("lti", "dlti", "TransferFunction", "ZerosPolesGain", "StateSpace"):
+    ours = getattr(sciers.signal, name)
+    setattr(scipy.signal, name, system_proxy(ours))
+    for kind in ("Continuous", "Discrete"):
+        if form := getattr(sciers.signal._filters_lti, name + kind, None):
+            system_proxy(form)
+
+
+def place_poles(*args, _place=scipy.signal.place_poles, **kwargs):
+    """The result is an object with arrays in it."""
+    result = _place(*args, **kwargs)
+    result.__dict__.update({k: out(v) for k, v in result.__dict__.items()})
+    return result
+
+
+scipy.signal.place_poles = place_poles
+
+
+def smoothed(*args, _smooth=scipy.signal.whittaker_henderson, **kwargs):
+    """The result is a dictionary with attributes, which ``out`` does not know."""
+    result = _smooth(*args, **kwargs)
+    result.update({k: out(v) for k, v in result.items()})
+    return result
+
+
+scipy.signal.whittaker_henderson = smoothed
+
+
+# -- scipy.linalg: structured matrices and solvers ---------------------------------------------------------------------
+
+sciers.linalg._structured.ComplexWarning = np.exceptions.ComplexWarning
+
+
+# -- scipy.linalg: Schur decompositions, matrix equations and functions of matrices ------------------------------------
+
+for name in ("LogmExactlySingularWarning", "LogmNearlySingularWarning"):
+    setattr(sciers.linalg._schur, name, getattr(importlib.import_module("scipy.linalg._matfuncs_inv_ssq"), name))
+
+
+# -- scipy.sparse ------------------------------------------------------------------------------------------------------
+
+# Its classes have operators, are subclassed and told apart, so they get stand-ins of their own. SciPy's ``longdouble``
+# types are not in ``numers``.
+scipy.sparse._sputils.supported_dtypes[:] = [t for t in scipy.sparse._sputils.supported_dtypes
+                                             if t not in (np.longdouble, np.clongdouble)]
+
+DUNDERS = ("__abs__", "__add__", "__bool__", "__contains__", "__delitem__", "__eq__", "__ge__", "__getitem__",
+           "__gt__", "__iadd__", "__imul__", "__ior__", "__isub__", "__iter__", "__itruediv__", "__le__", "__len__",
+           "__lt__", "__matmul__", "__mul__", "__ne__", "__neg__", "__or__", "__pow__", "__radd__", "__repr__",
+           "__reversed__", "__rmatmul__", "__rmul__", "__ror__", "__round__", "__rsub__", "__rtruediv__",
+           "__setitem__", "__str__", "__sub__", "__truediv__")
+# Those of spmatrix whose two-dimensional results SciPy gives as ``np.matrix``, which ``numers`` has not.
+MATRIX = ("todense", "sum", "mean", "argmax", "argmin", "maximum", "minimum", "__add__", "__radd__", "__sub__",
+          "__rsub__", "__truediv__", "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__")
+STANDS = weakref.WeakValueDictionary()
+ARRAYS = weakref.WeakValueDictionary()  # so that an attribute is the same array each time
+stands = {}
+
+
+def sin(x):
+    """An argument of a test as ``sciers.sparse`` takes it."""
+    if isinstance(x, SparseStand):
+        return x._ours
+    if isinstance(x, np.ndarray):
+        if x.dtype == object:
+            return [sin(v) for v in x]
+        try:
+            return numers.asarray(x.view(np.ndarray))
+        except TypeError:  # a type that ``numers`` has not
+            return x
+    if isinstance(x, np.generic):
+        return numers.asarray(x)[()]
+    if isinstance(x, scipy.sparse._base._spbase):  # an object that a function still of SciPy made
+        cls = getattr(sciers.sparse, type(x).__name__)
+        if x.format in ("csr", "csc", "bsr"):
+            return cls(tuple(map(sin, (x.data, x.indices, x.indptr))), shape=x.shape)
+        if x.format == "coo":
+            return cls((sin(x.data), tuple(map(sin, x.coords))), shape=x.shape)
+        return cls(sin(x.tocsr()))
+    if type(x) in (tuple, list):
+        return type(x)(map(sin, x))
+    if type(x) is slice:
+        return slice(sin(x.start), sin(x.stop), sin(x.step))
+    if type(x) is dict:
+        return {sin(k): sin(v) for k, v in x.items()}
+    if inspect.isroutine(x) or type(x) is functools.partial:
+        return lambda *args, **kwargs: sin(x(*map(sout, args), **{k: sout(v) for k, v in kwargs.items()}))
+    return x
+
+
+def sout(x):
+    """A result of ``sciers.sparse`` as SciPy would give it."""
+    if type(x) in stands:
+        stand = STANDS.get(id(x))
+        if stand is None:
+            stand = object.__new__(stands[type(x)])
+            object.__setattr__(stand, "_ours", x)
+            STANDS[id(x)] = stand
+        return stand
+    if isinstance(x, numers.Array):
+        array = ARRAYS.get(id(x))
+        if array is None:
+            array = ARRAYS[id(x)] = out(x)
+        return array
+    if isinstance(x, numers.generic):
+        return out(x)
+    if isinstance(x, numers.dtype):
+        return np.dtype(x.name)
+    if inspect.isclass(x) and issubclass(x, numers.generic):
+        return np.dtype(x).type
+    if type(x) in (tuple, list):
+        return type(x)(map(sout, x))
+    if type(x) is dict:
+        return {sout(k): sout(v) for k, v in x.items()}
+    if isinstance(x, types.GeneratorType):
+        return map(sout, x)
+    return x
+
+
+def sparse_call(name, function, args, kwargs, matrix=False):
+    given = [*args, *kwargs.values()]
+    result = function(*map(sin, args), **{k: sin(v) for k, v in kwargs.items()})
+    if result is NotImplemented:
+        return result
+    result = sout(result)
+    if isinstance(result, np.ndarray):
+        for a in given:  # ``out=`` comes back as the same array
+            if (isinstance(a, np.ndarray) and a.shape == result.shape and a.dtype == result.dtype
+                    and a.ctypes.data == result.ctypes.data):
+                return a
+        if result.ndim == 2 and (matrix and name in MATRIX or any(isinstance(a, np.matrix) for a in given)):
+            return result.view(np.matrix)
+    return result
+
+
+class SparseStand(metaclass=abc.ABCMeta):
+    __slots__ = ("__weakref__", "_ours")
+    __array_priority__ = 10.1
+    __class_getitem__ = classmethod(types.GenericAlias)
+    __hash__ = None
+
+    def __init__(self, *args, **kwargs):
+        ours = self._kind(*map(sin, args), **{k: sin(v) for k, v in kwargs.items()})
+        object.__setattr__(self, "_ours", ours)
+        STANDS[id(ours)] = self
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name == "_ours":
+            raise AttributeError(name)
+        value = getattr(self._ours, name)
+        if name in ("rows", "data") and self._ours.format == "lil":
+            lists = np.empty(len(value), dtype=object)
+            for i, row in enumerate(value):
+                lists[i] = row
+            return lists
+        if not inspect.isroutine(value):
+            return sout(value)
+        matrix = isinstance(self._ours, sciers.sparse.spmatrix)
+
+        def f(*args, **kwargs):
+            return sparse_call(name, value, args, kwargs, matrix)
+
+        f.__name__, f.__doc__, f.from_sciers = name, value.__doc__, True
+        return f
+
+    def __setattr__(self, name, value):
+        setattr(self._ours, name, sin(value))
+
+    @property
+    def __dict__(self):
+        return {k: sout(v) for k, v in vars(self._ours).items()}
+
+    def __reduce__(self):
+        return sout, (self._ours,)
+
+    def __copy__(self):
+        return sout(copy.copy(self._ours))
+
+    def __deepcopy__(self, memo):
+        return sout(copy.deepcopy(self._ours, memo))
+
+
+def dunder(name):
+    def f(self, *args):
+        value = getattr(self._ours, name)
+        matrix = isinstance(self._ours, sciers.sparse.spmatrix)
+        return sparse_call(name, value, args, {}, matrix)
+
+    f.__name__, f.from_sciers = name, True
+    return f
+
+
+def scalar_array(self, dtype=None, copy=None):
+    """``self`` as the only element of an array of objects."""
+    array = np.empty((), dtype=object)
+    array[()] = self
+    return array
+
+
+ORIGINALS = {}  # SciPy's class of each stand-in
+
+
+class StandIn(abc.ABCMeta):
+    def __instancecheck__(cls, x):
+        # Also what SciPy's own modules, which imported its classes before, still make.
+        return super().__instancecheck__(x) or isinstance(x, ORIGINALS.get(cls, ()))
+
+
+def stand_in(ours):
+    """The stand-in for a class of ``sciers.sparse``."""
+    if ours not in stands:
+        public = [b for b in ours.__mro__[1:] if b in (sciers.sparse.sparray, sciers.sparse.spmatrix)]
+        content = {"_kind": ours, "__slots__": ()}
+        if hasattr(ours, "_swap"):  # asked of the class by SciPy's ``coo_array.tocsr``
+            content["_swap"] = staticmethod(ours._swap)
+        for name in DUNDERS:
+            found = inspect.getattr_static(ours, name, None)
+            if found is not None and found is not getattr(object, name, None):
+                content[name] = dunder(name)
+        # The methods of dictionaries are listed on the class of DOK.
+        if issubclass(ours, dict):
+            # NumPy takes what has a length and items for a sequence, unless it is a dictionary or says otherwise.
+            content["__array__"] = scalar_array
+            for name in dir(dict):
+                if not name.startswith("__") and name != "fromkeys":
+                    content[name] = property(functools.partial(SparseStand.__getattr__, name=name))
+            content["fromkeys"] = classmethod(lambda cls, *args: sout(cls._kind.fromkeys(*map(sin, args))))
+        stands[ours] = StandIn(ours.__name__, tuple(map(stand_in, public)) or (SparseStand,), content)
+    return stands[ours]
+
+
+def index_functions(name):
+    """``test_64bit`` replaces the functions that choose index types in SciPy's modules; ours then follow."""
+    usual, original = getattr(sciers.sparse._sputils, name), getattr(scipy.sparse._coo, name)
+
+    def f(*args, **kwargs):
+        now = getattr(scipy.sparse._coo, name)
+        if now is original:
+            return usual(*args, **kwargs)
+        return sin(now(*map(sout, args), **{k: sout(v) for k, v in kwargs.items()}))
+
+    for module in [m for key, m in sys.modules.items() if key.startswith("sciers.sparse._")]:
+        if getattr(module, name, None) is usual:
+            setattr(module, name, f)
+
+
+index_functions("get_index_dtype")
+index_functions("downcast_intp_index")
+
+# The same classes of warnings.
+for name in ("SparseWarning", "SparseEfficiencyWarning"):
+    for module in [m for key, m in sys.modules.items() if key.startswith("sciers.sparse")]:
+        if hasattr(module, name):
+            setattr(module, name, getattr(scipy.sparse, name))
+
+# Some tests take names from the private modules.
+PRIVATE = [sys.modules[f"scipy.sparse.{key}"] for key in ("_construct", "_extract", "_matrix_io", "_sputils")]
+for name in [*sciers.sparse.__all__, "_compressed_sparse_stack"]:
+    ours = getattr(sciers.sparse, name, None) or getattr(sys.modules.get("sciers.sparse._construct"), name, None)
+    if inspect.isclass(ours):
+        if issubclass(ours, Warning):
+            continue
+        new = stand_in(ours)
+        if hasattr(scipy.sparse, name):
+            ORIGINALS[new] = getattr(scipy.sparse, name)
+            if isinstance(ORIGINALS[new], abc.ABCMeta):
+                ORIGINALS[new].register(new)  # and SciPy's modules take the stand-in for theirs
+    elif inspect.isfunction(ours):
+        def new(*args, _name=name, _ours=ours, **kwargs):
+            return sparse_call(_name, _ours, args, kwargs)
+
+        functools.update_wrapper(new, ours)
+        del new.__wrapped__  # the signature is that of sciers
+        new.from_sciers = True
+    else:
+        continue
+    for module in [scipy.sparse, *PRIVATE]:
+        if hasattr(module, name):
+            setattr(module, name, new)
+
+scipy.sparse._csr.csr_array = scipy.sparse.csr_array
+# csgraph asks ``isinstance(x, spmatrix)`` of SciPy's class, which is no abstract one that a stand-in could register with.
+for module in [m for key, m in sys.modules.items() if key.startswith("scipy.sparse.csgraph.")]:
+    if inspect.isclass(getattr(module, "spmatrix", None)):
+        module.spmatrix = scipy.sparse.spmatrix
+# Stand-ins count as SciPy's classes where SciPy asks what an object is.
+scipy.sparse._base._spbase.register(SparseStand)
+scipy.sparse._data._minmax_mixin = abc.ABCMeta("_minmax_mixin", (), {})
+for ours, stand in stands.items():
+    for module, name in (("_compressed", "_cs_matrix"), ("_data", "_data_matrix"), ("_data", "_minmax_mixin")):
+        base = getattr(sys.modules[f"scipy.sparse.{module}"], name)
+        if any(c.__name__ == name for c in ours.__mro__):
+            base.register(stand)
+
+into_before, out_before = into, out
+
+
+def into(x):
+    return x._ours if isinstance(x, SparseStand) else into_before(x)
+
+
+def out(x):
+    return sout(x) if type(x) in stands else out_before(x)
+
+
+# -- scipy.sparse.csgraph ----------------------------------------------------------------------------------------------
+
+sys.modules["sciers.sparse.csgraph._shortest_path"].NegativeCycleError = scipy.sparse.csgraph.NegativeCycleError
+
+into_plain, out_plain = into, out
+
+
+def into(x):
+    if isinstance(x, np.ma.MaskedArray):  # its mask would be lost on the way
+        return numers.ma.masked_array(into_plain(x.data), into_plain(np.ma.getmaskarray(x)))
+    if isinstance(x, scipy.sparse._base._spbase):  # also those that functions still of SciPy made
+        return sin(x)
+    return into_plain(x)
+
+
+def out(x):
+    if isinstance(x, numers.ma.MaskedArray):
+        return np.ma.masked_array(out_plain(x.data), out_plain(numers.ma.getmaskarray(x)))
+    if type(x) is sciers.sparse.csgraph._flow.MaximumFlowResult:
+        return type(x)(out_plain(x.flow_value), out_plain(x.flow))
+    return out_plain(x)
+
+
+# -- scipy.sparse.linalg: direct solvers -------------------------------------------------------------------------------
+
+# Their arguments are the stand-ins and SciPy's own sparse objects, their results sparse objects, factorizations and
+# functions that solve.
+
+
+class SuperLUStand:
+    """The stand-in for a factorization."""
+
+    def __init__(self, ours):
+        self._ours = ours
+
+    def __getattr__(self, name):
+        value = getattr(self._ours, name)
+        return direct_call(name, value) if inspect.isroutine(value) else sout(value)
+
+
+def direct_call(name, function):
+    def f(*args, **kwargs):
+        return sparse_call(name, function, args, kwargs)
+
+    f.__name__, f.from_sciers = name, True
+    return f
+
+
+sout_before = sout
+
+
+def sout(x):
+    if isinstance(x, sciers.sparse.linalg.SuperLU):
+        return SuperLUStand(x)
+    if inspect.ismethod(x) and isinstance(x.__self__, sciers.sparse.linalg.SuperLU):
+        return direct_call(x.__name__, x)  # what ``factorized`` returns
+    return sout_before(x)
+
+
+scipy.sparse.linalg.SuperLU = SuperLUStand
+for name in sciers.sparse.linalg._direct.__all__:
+    ours = getattr(sciers.sparse.linalg, name)
+    theirs = getattr(scipy.sparse.linalg, name)
+    if name == "SuperLU":
+        continue
+    if inspect.isclass(ours):  # the warning
+        setattr(sciers.sparse.linalg._direct, name, theirs)
+        continue
+    new = direct_call(name, ours)
+    for module in [scipy.sparse.linalg, *(sys.modules[f"scipy.sparse.linalg.{key}"]
+                                          for key in ("_dsolve", "_dsolve.linsolve", "_matfuncs"))]:
+        if hasattr(module, name):
+            setattr(module, name, new)
+
+
+# -- scipy.sparse.linalg: linear operators -----------------------------------------------------------------------------
+
+# The tests subclass ``LinearOperator``, tell its classes apart and use its operators: each class of sciers gets a
+# stand-in that wraps an object of it, and a subclass that a test defines is called back through one of sciers.
+LinearOperator = sciers.sparse.linalg.LinearOperator
+USER_METHODS = ("_matvec", "_rmatvec", "_matmat", "_rmatmat", "_adjoint", "_transpose")
+operator_stands = {}
+
+
+def converted(function, *args):
+    """A function of a test, on the arrays of NumPy that it expects; at module level, so that it pickles."""
+    return operator_in(function(*map(out, args)))
+
+
+def operator_in(x):
+    if isinstance(x, np.ndarray):
+        return sin(x)
+    return functools.partial(converted, x) if inspect.isfunction(x) else into(x)
+
+
+def operator_call(function, args, kwargs):
+    kwargs.pop("xp", None)  # the array library of SciPy's tests
+    return function(*map(operator_in, args), **{k: operator_in(v) for k, v in kwargs.items()})
+
+
+def bridge(cls):
+    """A subclass of sciers that calls the methods which a test's subclass of the stand-in ``cls`` defines."""
+    content = {}
+    for name in USER_METHODS:
+        if next(c for c in cls.__mro__ if name in vars(c)) not in operator_stands.values():
+            def f(self, *args, _name=name):
+                return operator_in(getattr(self._stand, _name)(*map(out, args)))
+
+            content[name] = f
+    return type(cls.__name__, (LinearOperator,), content)
+
+
+def operator_method(name):
+    def f(self, *args, **kwargs):
+        return out(operator_call(getattr(self._ours, name), args, kwargs))
+
+    f.__name__, f.from_sciers = name, True
+    return f
+
+
+def default_method(name):
+    """What a test's ``super()._matvec(x)`` reaches."""
+    def f(self, *args):
+        return out(operator_call(functools.partial(getattr(self._kind, name), self._ours), args, {}))
+
+    return f
+
+
+def new_operator(cls, *args, **kwargs):
+    if cls is operator_stands[LinearOperator]:
+        return out(operator_call(LinearOperator, args, kwargs))
+    return object.__new__(cls)
+
+
+def init_operator(self, *args, **kwargs):
+    if "_ours" in self.__dict__:
+        return
+    cls = type(self)
+    kind = self._kind if cls in operator_stands.values() else bridge(cls)
+    ours = operator_call(kind, args, kwargs)
+    ours._stand = self
+    self.__dict__["_ours"] = ours
+
+
+def operator_getattr(self, name):
+    if name.startswith("__") or name == "_ours":
+        raise AttributeError(name)
+    value = getattr(self._ours, name)
+    if not inspect.isroutine(value):
+        return out(value)
+
+    def f(*args, **kwargs):
+        return out(operator_call(value, args, kwargs))
+
+    f.from_sciers = True
+    return f
+
+
+def reduce_operator(self, protocol):
+    if type(self) in operator_stands.values():
+        return out, (self._ours,)
+    return object.__reduce_ex__(self, protocol)  # a test's subclass
+
+
+def operator_attribute(name, inward, outward):
+    return property(lambda self: outward(getattr(self._ours, name)),
+                    lambda self, value: setattr(self._ours, name, inward(value)))
+
+
+def operator_stand(ours):
+    if ours not in operator_stands:
+        bases = tuple(operator_stand(b) for b in ours.__bases__ if issubclass(b, LinearOperator))
+        content = {"_kind": ours}
+        if not bases:
+            content |= {
+                "__new__": new_operator, "__init__": init_operator, "__getattr__": operator_getattr,
+                "__array_ufunc__": None, "__class_getitem__": classmethod(types.GenericAlias),
+                "__reduce_ex__": reduce_operator,
+                "shape": operator_attribute("shape", tuple, lambda v: v),
+                "dtype": operator_attribute("dtype", lambda v: None if v is None else numers.dtype(np.dtype(v).name),
+                                            lambda v: None if v is None else np.dtype(v.name)),
+                "H": property(operator_method("adjoint")), "T": property(operator_method("transpose")),
+            }
+            content |= {name: operator_method(name) for name in
+                        ("matvec", "rmatvec", "matmat", "rmatmat", "dot", "rdot", "adjoint", "transpose", "_init_dtype",
+                         "__call__", "__mul__", "__rmul__", "__matmul__", "__rmatmul__", "__add__", "__sub__",
+                         "__neg__", "__pow__", "__truediv__", "__repr__")}
+            content |= {name: default_method(name) for name in USER_METHODS}
+        operator_stands[ours] = StandIn(ours.__name__, bases, content)
+    return operator_stands[ours]
+
+
+private_interface = sys.modules["scipy.sparse.linalg._interface"]
+THEIR_OPERATOR = private_interface.LinearOperator
+# The tests of the operators get a module of their own in place of the private one, since SciPy's own operators, such
+# as those of its ``expm``, have to find their classes where they were.
+fake_interface = types.ModuleType(private_interface.__name__)
+fake_interface.__dict__.update(vars(private_interface))
+sys.modules[private_interface.__name__] = scipy.sparse.linalg._interface = fake_interface
+for name in ("LinearOperator", "IdentityOperator", "MatrixLinearOperator", "_CustomLinearOperator",
+             "_AdjointLinearOperator", "_TransposedLinearOperator", "_SumLinearOperator", "_ProductLinearOperator",
+             "_ScaledLinearOperator", "_PowerLinearOperator", "_AdjointMatrixOperator", "LaplacianNd"):
+    home = scipy.sparse.linalg if name == "LaplacianNd" else private_interface
+    ours = sys.modules["sciers.sparse.linalg._special" if name == "LaplacianNd" else "sciers.sparse.linalg._interface"]
+    new = operator_stand(getattr(ours, name))
+    ORIGINALS[new] = getattr(home, name)
+    if ORIGINALS[new] in xp_capabilities_table:  # where SciPy's tests look up with which array libraries it works
+        xp_capabilities_table[new] = xp_capabilities_table[ORIGINALS[new]]
+    for module in (scipy.sparse.linalg, fake_interface):
+        if hasattr(module, name):
+            setattr(module, name, new)
+
+# The tests of the iterative solvers take them from their package.
+for name in sciers.sparse.linalg.__all__:
+    if hasattr(sys.modules["scipy.sparse.linalg._isolve"], name):
+        setattr(sys.modules["scipy.sparse.linalg._isolve"], name, getattr(scipy.sparse.linalg, name))
+
+into_dense, out_dense, sin_dense = into, out, sin
+
+
+def sin(x):  # the sparse stand-ins take operators too
+    return x._ours if "_ours" in getattr(x, "__dict__", ()) and type(type(x)) is StandIn else sin_dense(x)
+
+
+def into(x):
+    if "_ours" in getattr(x, "__dict__", ()) and type(type(x)) is StandIn:
+        return x._ours
+    # An operator that SciPy itself made, such as those of its ``expm``, or an object that works as one, such as the
+    # Jacobian of ``newton_krylov``.
+    if type(x).__module__.startswith("scipy.") and hasattr(x, "matvec") and hasattr(x, "shape"):
+        def call(name):
+            if hasattr(x, name):
+                return lambda v: operator_in(getattr(x, name)(out(v)))
+            return None
+
+        dtype = None if getattr(x, "dtype", None) is None else numers.dtype(np.dtype(x.dtype).name)
+        return LinearOperator(x.shape, call("matvec"), call("rmatvec"), call("matmat"), dtype, call("rmatmat"))
+    return into_dense(x)
+
+
+def out(x):
+    if not isinstance(x, LinearOperator):
+        return out_dense(x)
+    if "_stand" not in vars(x):  # that of a test's subclass has its own
+        stand = STANDS.get(id(x))
+        if stand is None:
+            stand = object.__new__(operator_stand(type(x)))
+            stand.__dict__["_ours"] = x
+            STANDS[id(x)] = stand
+        return stand
+    return x._stand
+
+
+# -- sparse input and output of the other modules ----------------------------------------------------------------------
+
+# Sparse matrices of SciPy's tests go in as those of sciers, and those of sciers come out with SciPy's interface. A
+# function of a test, such as a Jacobian, can give one too.
+def into(x, _into=into):
+    if isinstance(x, (SparseStand, scipy.sparse._base._spbase)):
+        return sin(x)
+    if isinstance(x, scipy.optimize.LinearConstraint):
+        return sciers.optimize.LinearConstraint(into(x.A), x.lb, x.ub, x.keep_feasible)
+    y = _into(x)
+    if y is x or not inspect.isfunction(y):
+        return y
+
+    @functools.wraps(y)
+    def f(*args, **kwargs):
+        result = y(*args, **kwargs)
+        return sin(result) if isinstance(result, (SparseStand, scipy.sparse._base._spbase)) else result
+
+    del f.__wrapped__  # so that the signature stays what ``into`` gave
+    if hasattr(y, "__signature__"):
+        f.__signature__ = y.__signature__
+    return f
+
+
+def out(x, _out=out):
+    return sout(x) if isinstance(x, sciers.sparse._base._spbase) else _out(x)
+
+
+# -- scipy.sparse.linalg: eigenvalues and singular values --------------------------------------------------------------
+
+# SciPy's tests take the functions from the packages that define them, and expect SciPy's exceptions, which have to hold
+# NumPy's arrays.
+their_arpack = importlib.import_module("scipy.sparse.linalg._eigen.arpack")
+our_eigen = sys.modules["sciers.sparse.linalg._eigen"]
+
+
+class ArpackNoConvergence(their_arpack.ArpackNoConvergence):
+    def __init__(self, msg, eigenvalues, eigenvectors):
+        super().__init__(msg, out(eigenvalues), out(eigenvectors))
+
+
+our_eigen.ArpackError, our_eigen.ArpackNoConvergence = their_arpack.ArpackError, ArpackNoConvergence
+our_eigen.LinAlgError = np.linalg.LinAlgError
+for module, names in (("arpack", ("eigs", "eigsh")), ("lobpcg", ("lobpcg",)), ("", ("svds",))):
+    package = importlib.import_module(f"scipy.sparse.linalg._eigen.{module}".rstrip("."))
+    for name in names:
+        setattr(package, name, getattr(scipy.sparse.linalg, name))

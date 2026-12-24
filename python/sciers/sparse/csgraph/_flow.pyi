@@ -1,0 +1,9 @@
+__all__ = ["maximum_flow"]
+
+class MaximumFlowResult:
+    flow_value: int
+    flow: object
+    def __init__(self, flow_value, flow): ...
+    def __repr__(self): ...
+
+def maximum_flow(csgraph, source, sink, *, method=...): ...

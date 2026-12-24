@@ -23,6 +23,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }} # every commit on main gets checked
 
+# Every job that builds runs `cargo update -p numers` first: tests and releases take the newest numers 2.x, not the one
+# in Cargo.lock.
 jobs:
   rust:
     strategy:
@@ -35,6 +37,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - run: cargo update -p numers
       - uses: Swatinem/rust-cache@v2
       - name: Format and lints
         if: runner.os == 'Linux'
@@ -48,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.89
+      - run: cargo update -p numers
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace
 
@@ -68,6 +72,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - run: cargo update -p numers
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
@@ -83,6 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: cargo update -p numers
       - uses: PyO3/maturin-action@v1
         with:
           command: sdist
@@ -121,6 +127,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
+      - run: cargo update -p numers
       - uses: Swatinem/rust-cache@v2
       - uses: astral-sh/setup-uv@v7
       - name: Build

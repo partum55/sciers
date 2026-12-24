@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 import scipy
@@ -31,8 +32,11 @@ MODULES = [
     "interpolate/test_bsplines", "interpolate/test_fitpack", "interpolate/test_fitpack2",
     "interpolate/test_interpolate", "interpolate/test_ndgriddata", "interpolate/test_polyint",
     "interpolate/test_rbfinterp", "interpolate/test_rgi",
-    "linalg/test_basic", "linalg/test_batch", "linalg/test_decomp", "linalg/test_decomp_cholesky",
-    "linalg/test_decomp_lu", "linalg/test_matfuncs", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
+    "linalg/test_basic", "linalg/test_batch", "linalg/test_cythonized_array_utils", "linalg/test_decomp",
+    "linalg/test_decomp_cholesky", "linalg/test_decomp_cossin", "linalg/test_decomp_ldl", "linalg/test_decomp_lu",
+    "linalg/test_decomp_polar", "linalg/test_decomp_update", "linalg/test_matfuncs", "linalg/test_matmul_toeplitz",
+    "linalg/test_procrustes", "linalg/test_sketches", "linalg/test_solve_toeplitz", "linalg/test_solvers",
+    "linalg/test_special_matrices", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
     "optimize/test_lsq_linear", "optimize/test_minpack", "optimize/test_nnls", "optimize/test_optimize",
     "optimize/test_regression", "optimize/test__root", "optimize/test_slsqp", "optimize/test_zeros",
     "special/test_basic", "special/test_bdtr", "special/test_boost_ufuncs",
@@ -46,22 +50,55 @@ HERE = pathlib.Path(__file__).parent
 KNOWN = HERE / "scipy_suite_known.txt"
 
 
+def new_modules():
+    """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
+    root, found = pathlib.Path(scipy.__file__).parent, []
+    for package, parts in {"fft": [], "ndimage": [], "signal": ["windows"], "spatial": ["distance", "transform"],
+                           "cluster": ["hierarchy", "vq"], "sparse": ["linalg", "csgraph"]}.items():
+        names = [package, *(f"{package}.{p}" for p in parts)]
+        ours = [importlib.import_module(f"sciers.{n}") for n in names]
+        if any(callable(getattr(m, key)) for m in ours for key in m.__all__):
+            found += sorted(f"{f.parent.parent.relative_to(root).as_posix()}/{f.stem}"
+                            for f in (root / package).rglob("tests/test_*.py"))
+    return found
+
+
+def split(first, second):
+    """Three ``-k`` expressions that between them select every test exactly once."""
+    return first, f"({second}) and not ({first})", f"not (({first}) or ({second}))"
+
+
+# Files that hold the whole suite up, run as parts that go at the same time.
+PARTS = {"interpolate/test_fitpack2": split("s_tols1", "s_tols2"), "signal/test_signaltools": split("Convolve", "Correlate"),
+         "sparse/test_64bit": split("CSR", "CSC"), "sparse/test_base": split("CSR", "CSC")}
+
+
 def run(module, swap, folder):
+    """:func:`run_part` of a whole module."""
+    if module not in PARTS:
+        return run_part(module, swap, folder)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        parts = [pool.submit(run_part, module, swap, folder, i, k) for i, k in enumerate(PARTS[module])]
+        return {name: outcome for part in parts for name, outcome in part.result().items()}
+
+
+def run_part(module, swap, folder, part=0, select=None):
     """The outcome of every test of a module: ``ok``, ``skip``, the message of its failure, or ``borrowed ...`` if it
     passes but calls functions that sciers does not have, or none of sciers at all.
     """
     package, _, name = module.rpartition("/")
     path = pathlib.Path(scipy.__file__).parent / package / "tests" / f"{name}.py"
     package = package.replace("/", ".")
-    report = pathlib.Path(folder, f"{package}-{name}-{swap}.xml")
+    report = pathlib.Path(folder, f"{package}-{name}-{swap}-{part}.xml")
     plugin = ["-p", "scipy_suite_trace"] if swap else []
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")]),
                OPENBLAS_NUM_THREADS="1", SCIERS_NUM_THREADS="1", NUMERS_NUM_THREADS="1")
     done = subprocess.run([sys.executable, "-m", "pytest", *plugin, "-q", "--timeout=60", "--tb=line", "-p",
-                           "no:cacheprovider", f"--junitxml={report}", "-o", "junit_family=xunit1", str(path)],
+                           "no:cacheprovider", f"--junitxml={report}", "-o", "junit_family=xunit1", str(path), *(["-k", select] if select else [])],
                           check=False, cwd=folder, capture_output=True, text=True, env=env)
     if not report.exists():
-        return {f"{module}::<collection>": f"pytest left no report: {done.stdout[-500:]}{done.stderr[-500:]}"}
+        # pytest did not start, so a table without this module would look clean.
+        raise RuntimeError(f"{module}: pytest left no report: {done.stdout[-500:]}{done.stderr[-500:]}")
     results = {}
     for case in ET.parse(report).iter("testcase"):
         bad = next((e for e in map(case.find, ("failure", "error")) if e is not None), None)
@@ -139,16 +176,36 @@ def progress():
     print(text)
 
 
+def submit(pool, modules, folder):
+    """Runs of every module without and with the swap, those of the largest files first, so that none of them is left to
+    run alone at the end; and the seconds that each took.
+    """
+    seconds = {}
+
+    def timed(m, swap):
+        start = time.monotonic()
+        result = run(m, swap, folder)
+        seconds[m, swap] = time.monotonic() - start
+        return result
+
+    def size(m):
+        package, _, name = m.rpartition("/")
+        return (pathlib.Path(scipy.__file__).parent / package / "tests" / f"{name}.py").stat().st_size
+
+    largest_first = sorted(modules, key=size, reverse=True)
+    return {(m, swap): pool.submit(timed, m, swap) for m in largest_first for swap in (False, True)}, seconds
+
+
 def main():
     args = sys.argv[1:]
     if "--progress" in args:
         return progress()
     write = "--write-known" in args
-    modules = [a for a in args if not a.startswith("--")] or MODULES
+    modules = [a for a in args if not a.startswith("--")] or [*MODULES, *new_modules()]
     known = {line for line in KNOWN.read_text().splitlines() if line and not line.startswith("#")}
     table, broken, lacking = [], {}, collections.Counter()
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        runs = {(m, swap): pool.submit(run, m, swap, folder) for m in modules for swap in (False, True)}
+        runs, seconds = submit(pool, modules, folder)
         for m in modules:
             base, ours = runs[m, False].result(), runs[m, True].result()
             if len(base) == len(ours):
@@ -170,6 +227,8 @@ def main():
     for row in [*table, ("all", *(sum(r[i] for r in table) for i in range(1, 6)))]:
         print("| " + " | ".join(map(str, row)) + " |")
     print("Most often used from SciPy:", ", ".join(f"{k} ({n})" for k, n in lacking.most_common(12)))
+    slowest = sorted(seconds, key=seconds.get, reverse=True)[:5]
+    print("Slowest:", ", ".join(f"{m}{' with sciers' if swap else ''} {seconds[m, swap]:.0f}s" for m, swap in slowest))
     print(f"{len(broken) - len(new)} of the broken ones are known, {len(new)} are new.")
     if write:
         head = "# Tests of SciPy that fail with sciers, by known differences (see COMPATIBILITY.md).\n"

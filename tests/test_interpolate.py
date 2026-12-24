@@ -32,6 +32,13 @@ def close(ours, theirs, tol=1e-9):
     np.testing.assert_allclose(ours, theirs, rtol=tol, atol=tol)
 
 
+def same_csr(ours, theirs):
+    """The same stored entries, and so also the same zeros."""
+    assert (type(ours).__name__, ours.format, ours.shape) == ("csr_array", theirs.format, theirs.shape)
+    for name in ("indptr", "indices", "data"):
+        close(getattr(ours, name), getattr(theirs, name))
+
+
 def both(name, *args, **kwargs):
     return getattr(si, name)(*args, **kwargs), getattr(sp, name)(*args, **kwargs)
 
@@ -254,8 +261,8 @@ def test_basis():
     close(a(AT), b(AT))
     t = np.array([0, 0, 0, 0, 1, 2, 4, 5, 5, 5, 5.0])
     x = np.linspace(0, 5, 9)
-    close(si.BSpline.design_matrix(x, t, 3), sp.BSpline.design_matrix(x, t, 3).toarray())
-    close(si.BSpline.design_matrix(x + 3, t, 3, "periodic"), sp.BSpline.design_matrix(x + 3, t, 3, "periodic").toarray())
+    for args in ((x, t, 3), (x + 3, t, 3, "periodic")):
+        same_csr(si.BSpline.design_matrix(*args), sp.BSpline.design_matrix(*args))
     with pytest.raises(ValueError, match="Out of bounds"):
         si.BSpline.design_matrix(x + 3, t, 3)
 
@@ -457,7 +464,7 @@ def test_nd_spline():
     m, m2 = si.NdBSpline.design_matrix(xi[0], t, (3, 2)), sp.NdBSpline.design_matrix(xi[0], t, (3, 2)).toarray()
     assert m.shape == (3, 28)
     # SciPy's stops at the last column with something in it.
-    close(m[:, :m2.shape[1]], m2)
+    close(m.toarray()[:, :m2.shape[1]], m2)
 
 
 @pytest.mark.parametrize("kernel", ["linear", "thin_plate_spline", "cubic", "quintic", "multiquadric",

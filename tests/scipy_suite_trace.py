@@ -18,6 +18,7 @@ def public():
     """The public modules of SciPy, by name."""
     names = ["scipy." + m.name for m in pkgutil.iter_modules(scipy.__path__) if not m.name.startswith("_")]
     names += ["scipy.sparse.linalg", "scipy.sparse.csgraph", "scipy.spatial.distance", "scipy.spatial.transform",
+              "scipy.signal.windows",
               "scipy.cluster.hierarchy", "scipy.cluster.vq", "scipy.special.cython_special"]
     found = {}
     for name in names:
@@ -43,7 +44,8 @@ for name, old in before.items():
             OURS[id(value)] = full
         elif key in getattr(ours, "__all__", ()):
             NEUTRAL[id(value)] = full
-        elif getattr(value, "__module__", "scipy") and not inspect.ismodule(value):
+        # Not what SciPy only imports, such as ``functools.partial``.
+        elif str(getattr(value, "__module__", "scipy")).startswith("scipy") and not inspect.ismodule(value):
             THEIRS[id(value)] = full
 
 WATCHED = ("/tests/", "numpy/testing/", "unittest/case.py")

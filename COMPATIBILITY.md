@@ -3,11 +3,11 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 13,346
-that SciPy itself passes, sciers passes 6,606; 3,954 pass but also call functions that only SciPy has, 2,031 need what is
-listed as not implemented below, and 755 fail for known differences, most of them dtypes that numers does not have
-(`longdouble`, objects) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists them.
-[PROGRESS.md](PROGRESS.md) counts against all of SciPy.
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 60,519
+that SciPy itself passes, sciers passes 49,260; 7,330 pass but also call functions that only SciPy has, 1,469 need what is
+listed as not implemented below, and 2,460 fail for known differences, most of them dtypes that numers does not have
+(`longdouble`, objects, swapped byte order) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists
+them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
 ## `linalg`
 
@@ -23,7 +23,7 @@ listed as not implemented below, and 755 fail for known differences, most of the
 | `qr` (without `mode="raw"`) | `qr`, `qr_with` | yes |
 | `svd`, `svdvals` | `svd`, `svdvals` | yes |
 | `eigh`, `eigvalsh` (all of `b`, `type` and the subsets) | `eigh`, `eigh_with` | yes |
-| `eig`, `eigvals` (without `b`) | `eig` | yes |
+| `eig`, `eigvals` | `eig`, `eig_generalized` with `b` | yes |
 | `lstsq` | `lstsq` | yes |
 | `pinv`, `pinvh`, `orth`, `null_space` | `pinv`, `pinvh`, `orth`, `null_space` | yes |
 | `norm` | use `numers::linalg::norm` | yes, by `numers.linalg.norm` |
@@ -57,10 +57,81 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 
 ### Not yet implemented
 
-Generalized problems in `eig`, `schur`, `hessenberg`, `qz`, `ldl`, `polar`, matrix functions other than `expm`, special
-matrices, banded and tridiagonal eigenvalue problems, `solveh_banded`, `cholesky_banded`, `solve_toeplitz`,
-`solve_sylvester` and the other matrix equations, `subspace_angles`, the updates of factorizations (`qr_update` and
-the like), and the `blas` and `lapack` modules.
+The `blas` and `lapack` modules.
+
+### Structured matrices and the updates of factorizations
+
+| SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
+| --- | --- | --- |
+| `toeplitz`, `circulant`, `hankel`, `leslie`, `companion`, `fiedler`, `fiedler_companion`, `block_diag`, `convolution_matrix`, `khatri_rao` | the same names | yes |
+| `hadamard`, `helmert`, `hilbert`, `invhilbert`, `pascal`, `invpascal`, `dft` | the same names | yes |
+| `bandwidth`, `issymmetric`, `ishermitian` | the same names | yes |
+| `cholesky_banded`, `cho_solve_banded`, `solveh_banded`, `solve_toeplitz`, `matmul_toeplitz`, `solve_circulant` | the same names | yes |
+| `eig_banded`, `eigvals_banded`, `eigh_tridiagonal`, `eigvalsh_tridiagonal` | `eig_banded`, `eigh_tridiagonal` | yes |
+| `ldl`, `polar`, `rq`, `qr_multiply`, `cossin`, `diagsvd`, `subspace_angles`, `orthogonal_procrustes`, `matrix_balance` | the same names | yes |
+| `qr_insert`, `qr_delete`, `qr_update` | `qr_insert_rows`, `qr_insert_cols`, `qr_delete_rows`, `qr_delete_cols`, `qr_update` | yes |
+| `clarkson_woodruff_transform` | `count_sketch` for dense matrices, with the rows and signs given | yes |
+
+The Python functions take stacks where SciPy's do. The Rust functions take one matrix, but for `block_diag` and
+`fiedler`, which take stacks.
+
+#### Differences
+
+- **`overwrite_a`, `overwrite_qr` and the other `overwrite_*` arguments change nothing**: inputs are never written to.
+  The one exception in meaning is `qr_multiply(mode="left", overwrite_c=True)`, which multiplies by all of `q` as SciPy's
+  does.
+- **`bandwidth` of a matrix with more columns than rows counts its last row**, which SciPy 1.18 skips.
+- **`matrix_balance` follows the published algorithm**, not LAPACK's `gebal`; scalings can differ by a power of 2 on
+  some matrices.
+- **`ldl`, `rq`, `qr_multiply`, `cossin`, `polar` and the updates are not LAPACK's**, so signs and phases of factors can
+  differ. The results have the same shapes, dtypes and properties.
+- **`eig_banded` finds eigenvectors on the dense matrix**, so they need memory of order `n * n`. Eigenvalues alone of a
+  narrow band come from its reduction to a tridiagonal matrix. `max_ev` changes nothing.
+- **`eigh_tridiagonal` computes subsets by bisection and inverse iteration** and everything by the QL family of `faer`.
+  `lapack_driver` and `tol` are checked or accepted and change nothing.
+- **`solve_toeplitz` computes in double precision**, as SciPy's does.
+- **`ComplexWarning`** of `ldl` is `sciers.linalg._structured.ComplexWarning`: numers has none.
+
+#### Not yet implemented
+
+- `pascal` and `invpascal` with `exact=True` of orders whose elements do not fit 64 bits (above 34 or so; SciPy gives
+  Python integers), and `invhilbert(exact=True)` above order 14. `exact=False` works.
+
+### Schur decompositions, matrix equations and matrix functions
+
+| SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
+| --- | --- | --- |
+| `hessenberg`, `schur`, `rsf2csf`, `qz`, `ordqz` | the same names | yes |
+| `eig`, `eigvals` with `b` | `eig_generalized` | yes |
+| `solve_sylvester`, `solve_continuous_lyapunov`, `solve_lyapunov`, `solve_discrete_lyapunov` | the same names, but for `solve_lyapunov` | yes |
+| `solve_continuous_are`, `solve_discrete_are` | the same names | yes |
+| `sqrtm`, `logm`, `funm`, `signm`, `fractional_matrix_power` | the same names | yes |
+| `cosm`, `sinm`, `tanm`, `coshm`, `sinhm`, `tanhm`, `expm_frechet`, `expm_cond` | the same names | yes |
+
+The Python functions take stacks where SciPy's do. The Rust functions take one matrix.
+
+#### Differences
+
+- **The Schur and QZ forms are not LAPACK's.** The Schur form comes from QR iterations of `sciers`, the QZ form from
+  those of `faer`, so the order of the eigenvalues, and signs and phases in the factors, can differ from SciPy's. The
+  results have the same shapes, dtypes and properties.
+- **`qz` and `ordqz` raise `LinAlgError` where the iterations do not converge**; SciPy's `qz` warns.
+- **Everything is computed in double precision** and given in the precision of the arguments. Where SciPy gives a
+  double precision result for single precision arguments (`logm`, `fractional_matrix_power`, `expm_frechet`), the
+  precision can differ.
+- **`solve_sylvester` and the Lyapunov solvers do not scale against overflow**, as LAPACK's `trsyl` does.
+- **`sqrtm` of a single number is its square root**; SciPy 1.18 gives the exponential of a scalar.
+- **`sqrtm` of a matrix without a square root** (a nilpotent one) warns as SciPy does, and the entries that are not
+  numbers can be `inf` where SciPy has `NaN`.
+- **Long double input of `sqrtm`** is computed and given in double precision.
+- **`lwork`, `overwrite_*` and `method="SPS"` change nothing**: inputs are never written to.
+- **Some matrices that SciPy handles raise `LinAlgError`**: sorting by `schur(sort=...)` and `ordqz` where many
+  eigenvalues are equal up to rounding (rank-deficient or strongly graded matrices), and rarely the iterations of the
+  QZ form of large matrices of nearly uncoupled blocks. No wrong factorization is returned.
+- **Ill-conditioned Riccati equations** can be solved less accurately: on one of SciPy's cases, whose solution is about
+  1e12, the residual is 80 times SciPy's.
+- **`eig` and `svd` agree with LAPACK to rounding, not to the last digit**, so where SciPy's own tests ask for exactly
+  equal arrays or a few units in the last place (`eigs` and `eigsh` with `k` near `n`, one test of `svds`), they fail.
 
 ## `optimize`
 
@@ -68,11 +139,11 @@ the like), and the `blas` and `lapack` modules.
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
-| `nnls`, `lsq_linear` (dense) | `nnls`, `lsq_linear` | yes |
+| `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
-| `least_squares`: `trf`, `lm`; `leastsq` | `trf`, `levenberg` | yes |
+| `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
 | `curve_fit` | use `levenberg` or `trf` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
 
@@ -91,14 +162,20 @@ written anew from their papers: they find the same minima, in about as many step
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
+- **With `tr_solver='lsmr'`, the steps are SciPy's but for rounding**, and where they end depends on it: a few calls
+  more or less, as for SciPy itself from a start moved by `1e-14`.
+- **The columns that `jac_sparsity` lets differences move at once** are grouped in their order, SciPy's in a random one,
+  so a `fun` can be called another number of times (`nfev` does not count these calls).
+- **The sparse matrices and `LinearOperator`s are those of `sciers.sparse`**; a sparse `jac` of the result is a
+  `csr_array`.
 - **`workers=` is accepted and changes nothing.**
+- **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
 ### Not yet implemented
 
-The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); sparse
-matrices, linear operators and `lsmr`, `dogbox` and `jac_sparsity=` in the least squares functions; `hess=` as an update
-strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
+The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
+the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
 complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
@@ -108,7 +185,7 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 | `trapezoid`, `cumulative_trapezoid`, `simpson`, `cumulative_simpson`, `romb`, `newton_cotes`, `fixed_quad` | the same | yes |
 | `quad` (without `weight=`) | `quad` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
-| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution` | `solve_ivp` | yes |
+| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
 
 `quad` and the solvers take the steps that SciPy takes, but for rounding.
 
@@ -119,11 +196,13 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 - **`quad` with a NaN as a limit** is a `ValueError`; SciPy gives 0.
 - **`cumulative_simpson` of `float32`** without `x` stays `float32`.
 - **The mask of masked arrays** is ignored.
+- **The columns that `jac_sparsity` lets differences move at once** are grouped in their order, SciPy's in a random one,
+  so a `fun` that is not vectorized can be called another number of times (`nfev` does not count these calls). Sparse
+  matrices are those of `sciers.sparse`, factorized by its `splu`.
 
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA`, sparse Jacobians, `jac_sparsity=` and solver classes of your own in
-`solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
+`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
 
 ## `interpolate`
 
@@ -138,7 +217,8 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 
 ### Differences
 
-- **`BSpline.design_matrix`** gives a dense array.
+- **`NdBSpline.design_matrix`** has a column for every coefficient; SciPy's ends at the last column that a point needs.
+  In Rust, `design_matrix` is that of `BSpline` alone.
 - **`PPoly.roots` and `solve`** of several polynomials give nested lists: numers has no arrays of objects.
 - **Splines on grids** are solved directly, so `solver` and `solver_args` change nothing.
 - **`make_lsq_spline`** uses QR for both methods, and `set_smoothing_factor` fits from the start.
@@ -185,6 +265,407 @@ Complex arguments, but for `lambertw`; polynomials of fractional degree; exact f
 other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, Struve, Mathieu and spheroidal ones,
 `factorial2`, `factorialk`, `stirling2` and the noncentral distributions.
 
+## `fft`
+
+All 41 public names, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::fft`) | Python (`sciers.fft`) |
+| --- | --- | --- |
+| `fft`, `ifft`, `rfft`, `irfft`, `hfft`, `ihfft` and their 2- and n-dimensional forms | the same, those of `numers::fft` but for `hfft2`, `hfftn`, `ihfft2`, `ihfftn` | yes |
+| `dct`, `dst`, types 1 to 4, their inverses and n-dimensional forms | `dct`, `idct`, `dst`, `idst`, `dctn`, `idctn`, `dstn`, `idstn` | yes |
+| `fht`, `ifht`, `fhtoffset` | the same, and `fht_is_singular` | yes |
+| `fftfreq`, `rfftfreq`, `fftshift`, `ifftshift` | those of `numers::fft` | yes |
+| `next_fast_len`, `prev_fast_len` | the same | yes |
+| `get_workers`, `set_workers`, `set_backend` and the other backend functions | | yes |
+
+### Differences
+
+- **Results are `numers.Array`**, computed in `float32` for `float16`, `float32` and `complex64`, else in `float64`.
+  `longdouble` and arrays of swapped byte order are a `TypeError`: numers lacks them.
+- **`workers` is checked and changes nothing**, and neither does `overwrite_x`: inputs are never written to. numers picks
+  the threads of the Fourier transforms itself.
+- **The cosine and sine transforms go by Fourier transforms of numers**, so their last digits differ from SciPy's, and
+  those of types 4 take several times as long.
+- **`orthogonalize` also counts for complex input**; SciPy 1.18 leaves it out there.
+- **`irfft`, `hfft` and their n-dimensional forms of no numbers** are a `ValueError` even with a length given; SciPy gives zeros.
+- **There is one backend**, the functions of sciers, and `"scipy"` names it. `set_backend`, `set_global_backend` and
+  `register_backend` accept that name and change nothing.
+- **`next_fast_len` and `prev_fast_len`** are not cached.
+- **Errors for wrong axes, `d=0` and the like** can be of another type than SciPy's.
+
+### Not yet implemented
+
+`plan=`, which SciPy does not support either; backends of your own, and so `skip_backend`; other array libraries than
+numers, except that `xp=` of `fftfreq` and `rfftfreq` converts the result.
+
+## `ndimage`
+
+All 75 public functions are in Python. In Rust, `sciers::ndimage` has what computes: the other functions are a few
+lines of Python on top of these.
+
+| SciPy | Rust (`sciers::ndimage`) | Python (`sciers.ndimage`) |
+| --- | --- | --- |
+| `correlate1d`, `correlate`, `uniform_filter1d`, `minimum_filter1d`, `maximum_filter1d`, `generic_filter1d` | same names | yes |
+| `minimum_filter`, `maximum_filter`, `rank_filter`, `generic_filter` | same names | yes |
+| the `gaussian`, `sobel`, `prewitt`, `laplace`, `median`, `percentile`, `uniform`, `convolve` and `vectorized` filters | `gaussian_kernel1d`, and the above | yes |
+| `generate_binary_structure`, `binary_erosion`, `binary_dilation` | same names | yes |
+| the other binary and the grey morphology | the above and the filters | yes |
+| `distance_transform_bf`, `distance_transform_cdt`, `distance_transform_edt` | same names | yes |
+| `label`, `find_objects`, `value_indices`, `watershed_ift` | same names | yes |
+| measurements of labelled regions | `label_positions`, `grouped_sums`, `grouped_order` | yes |
+| `spline_filter1d`, `spline_filter`, `map_coordinates`, `affine_transform`, `geometric_transform` | same names | yes |
+| `shift`, `zoom`, `rotate` | `zoom_shift`, `affine_transform` | yes |
+| `fourier_gaussian`, `fourier_uniform`, `fourier_ellipsoid`, `fourier_shift` | `fourier_filter`, `fourier_shift` | yes |
+
+### Differences
+
+- Big-endian arrays are refused: numers has none.
+- The functions given to `generic_filter`, `generic_filter1d`, `labeled_comprehension` and `vectorized_filter` receive
+  numers arrays.
+- numers has no arrays of objects: `labeled_comprehension` with `out_dtype=object`, and so `histogram` with an array of
+  labels, give a list.
+- Of several equal smallest or largest elements of a region, `minimum_position` and the like give the first smallest
+  and the last largest. SciPy's choice among them follows its unstable sort.
+- Filters compute in `float64`, so `int64` and `uint64` values beyond 2^53 are rounded. SciPy's rank filters of one
+  axis keep them exact.
+- For infinite coordinates, and ones beyond what an integer holds, SciPy's results come out of conversions that C
+  leaves undefined; those of sciers differ in the modes that repeat the array.
+- For arrays of no dimensions, `distance_transform_cdt` and `center_of_mass` give a result where SciPy raises.
+- `rotate` takes its sine and cosine from the C library, which can differ from `scipy.special.sindg` in the last bit.
+- `map_coordinates`, `affine_transform`, `shift`, `zoom` and `rotate` use threads for large outputs.
+
+### Not yet implemented
+
+- `LowLevelCallable` as the function of `generic_filter`, `generic_filter1d` and `geometric_transform`.
+
+## `signal`
+
+### Windows, convolution and resampling
+
+All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| the windows and `get_window` | `windows::Window`, `get_window`, `windows::dpss` | yes |
+| `convolve`, `correlate`, `fftconvolve`, `oaconvolve`, `choose_conv_method` | the same | yes |
+| `convolve2d`, `correlate2d`, `deconvolve` | the same | yes |
+| `correlation_lags` | | yes |
+| `upfirdn`, `resample`, `resample_poly` | the same, and `upfirdn_len`, `low_pass` | yes |
+| `detrend`, `hilbert`, `hilbert2`, `envelope` | the same | yes |
+| `order_filter`, `medfilt`, `medfilt2d`, `wiener` | the same, `medfilt` for `medfilt2d` | yes |
+
+#### Differences
+
+- **Results are `numers.Array`.** `longdouble`, arrays of swapped byte order, and of objects such as `Fraction`, are not
+  supported.
+- **The windows are computed in Rust**; `xp=` converts the result. `dpss` finds the eigenvectors by bisection and inverse
+  iteration.
+- **Sums of integers and booleans** are taken in 64-bit integers and then cast to their dtype.
+- **Which of the sums and the transforms `method='auto'` picks** follows SciPy's estimate, which was fitted to SciPy's
+  speed, not to that of sciers.
+- **`detrend` fits each segment with the closed form of least squares**, and never writes to `data`.
+- **`wiener` computes in `float64`**, so squares of integers do not wrap as in SciPy, and does not take complex numbers.
+- **`medfilt` and `order_filter` sort `nan` above every number.**
+
+#### Not yet implemented
+
+`wiener` of complex numbers; other array libraries than numers, except through `xp=` of the windows.
+
+### Filters, their design and linear systems
+
+Everything of `scipy.signal` for filtering, with SciPy's signatures.
+
+| SciPy | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| `lfilter`, `lfiltic`, `lfilter_zi`, `sosfilt`, `sosfilt_zi`, `filtfilt`, `sosfiltfilt`, `decimate` | the same, and `filtfilt_gust` | yes |
+| `firwin`, `firwin2`, `firls`, `remez`, `minimum_phase`, `firwin_2d`, `kaiserord`, `kaiser_beta`, `kaiser_atten` | the same, `firwin_2d_circular` for `firwin_2d` | yes |
+| `iirfilter`, the families, their `*ap` and `*ord`, `iirdesign`, `iirnotch`, `iirpeak`, `iircomb`, `gammatone` | the same, on zeros, poles and gain | yes |
+| `freqz`, `freqs`, `sosfreqz`, `freqz_sos`, `*_zpk`, `group_delay`, `findfreqs` | at given frequencies | yes |
+| `bilinear`, `lp2*`, `normalize`, `tf2zpk`, `zpk2sos` and the other conversions, `residue`, `invres` | the same | yes |
+| `abcd_normalize`, `tf2ss`, `ss2tf`, `zpk2ss`, `ss2zpk`, `cont2discrete`, `lsim`, `dlsim`, `place_poles` | the same, on `StateSpace` | yes |
+| `lti`, `dlti`, `TransferFunction`, `ZerosPolesGain`, `StateSpace`, `impulse`, `step`, `bode` and the like | | yes |
+| `cspline*`, `qspline*`, `spline_filter`, `gauss_spline`, `sepfir2d`, `symiirorder1`, `symiirorder2` | the same, `spline_eval` | yes |
+| `savgol_coeffs`, `savgol_filter`, `whittaker_henderson` | the same | yes |
+
+#### Differences
+
+- **Results are `numers.Array`**, `BadCoefficients` is sciers' own class, and `place_poles` and `whittaker_henderson`
+  return objects of their own with SciPy's attributes.
+- **Filters are designed, systems discretized and converted in double precision**, also from integers: `invres` of
+  integers gives `float64`.
+- **`invresz` of integers** gives `float64` coefficients; SciPy can give integers.
+- **`whittaker_henderson` with an infinite penalty** can give about 1e-17 where SciPy gives a smaller number still.
+- **`remez` is written from the paper of McClellan, Parks and Rabiner**, not translated, and searches for the extremal
+  frequencies as their program does. Where a design is well-conditioned it agrees with SciPy to rounding. Where it is
+  not (taps of a large size, or a ripple near rounding, as with long filters and wide gaps between the bands), rounding
+  decides the taps and the ripple of either library, and whether it raises: moving a band edge by 1e-12 can change the
+  ripple severalfold, so on one design either library can be far better than the other, without an error. A constant
+  gain over one band can come out as an exact impulse where SciPy returns taps of any size. `desired` of only zeros
+  gives zero taps; SciPy can raise.
+- **`minimum_phase` with `method='hilbert'`** takes logarithms of values that are zero up to rounding in the stop band,
+  so the taps can differ from SciPy's in the fourth digit.
+- **The band edges of `buttord` and the like for band-stop filters** come from a minimisation to `1e-5`, and agree to
+  about `1e-7`.
+- **The zeros of the Bessel polynomials** are found from the equations between them, not from the coefficients; the poles
+  agree to about `1e-11`.
+- **`place_poles` starts from other bases of the kernels**, so where more than one gain places the poles, it can return
+  another than SciPy's, about as well conditioned.
+- **`symiirorder2` and `spline_filter` take complex numbers**; `sepfir2d` also takes filters longer than the image.
+- **`whittaker_henderson` with a very large penalty** gives the least-squares polynomial, equal to SciPy's to rounding.
+
+#### Not yet implemented
+
+`longdouble` and object arrays in `lfilter` and `lfiltic`; other array libraries than numers, except through `xp=` of the
+functions that have it; the responses at frequencies that the functions choose themselves, and the classes of linear
+systems, in Rust.
+
+### Spectra, peaks and waveforms
+
+| SciPy (`scipy.signal`) | Rust (`sciers::signal`) | Python (`sciers.signal`) |
+| --- | --- | --- |
+| `find_peaks`, `peak_prominences`, `peak_widths`, `find_peaks_cwt` | yes | yes |
+| `argrelmin`, `argrelmax`, `argrelextrema` | yes | yes |
+| `chirp`, `sawtooth`, `square`, `gausspulse`, `sweep_poly`, `unit_impulse` | yes | yes |
+| `max_len_seq`, `vectorstrength` | yes | yes |
+| `czt`, `zoom_fft`, `czt_points`, `CZT`, `ZoomFFT` | yes (`Czt`) | yes |
+| `lombscargle` | yes | yes |
+| `periodogram` | `csd` with `noverlap` 0 | yes |
+| `welch`, `csd`, `coherence`, `spectrogram`, `stft`, `istft` | yes | yes |
+| `check_COLA`, `check_NOLA` | yes (`check_cola`, `check_nola`) | yes |
+| `ShortTimeFFT`, `closest_STFT_dual_window` | yes (`ShortTimeFft`) | yes |
+
+#### Differences
+
+- **Equally high peaks** closer than `distance`: the last one stays. SciPy leaves it to `numpy.argsort`, which does the
+  same for few peaks and depends on the machine for many.
+- **`chirp` at `float32` times** is computed in double precision; SciPy computes its phase in single precision.
+- **`float16`** waveforms give `float32`.
+- **`prominence_data`** of other dtypes than SciPy asks for is taken if its numbers fit.
+- **Spectra of single precision signals** are computed in double precision and then rounded, so their last digits
+  are not SciPy's. `ShortTimeFFT.istft` is computed in double precision as well.
+- **Round trips** through `stft` and `istft`, or those of `ShortTimeFFT`, can give round-off of the size of `1e-16`
+  where SciPy gives an exact 0: the FFT of `numers` is not exact where SciPy's is.
+- **`csd` and `welch`** pad a shorter signal with zeros also if the two differ in their number of dimensions, where
+  SciPy raises.
+- **`ShortTimeFFT.istft` from some negative `k0`** before the first slice gives the samples; SciPy raises a
+  broadcasting error.
+- **`istft` with `nperseg=1`** and a `boundary` gives the signal, where SciPy gives an empty one.
+
+#### Not yet implemented
+
+`find_peaks_cwt` of complex data or with a complex wavelet, and `check_COLA` and `check_NOLA` of complex windows.
+
+## `spatial`
+
+| SciPy | Rust (`sciers::spatial`) | Python (`sciers.spatial`) |
+| --- | --- | --- |
+| `distance.pdist`, `distance.cdist` with every metric and functions of two vectors | yes (`distance`) | yes |
+| `distance.squareform`, `distance.directed_hausdorff` | yes | yes |
+| the distances of two vectors, `is_valid_dm`, `is_valid_y`, `num_obs_dm` | by `cdist` | yes |
+| `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
+| `Rectangle` | no | yes |
+| `procrustes`, `geometric_slerp` | yes | yes |
+| `transform.Rotation`, `RigidTransform`: every method, one or an array of them of any shape | yes (`transform`) | yes |
+| `transform.Slerp`, `transform.RotationSpline` | yes | yes |
+
+Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
+pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it gives in SciPy.
+
+### Differences
+
+- **Kd-trees copy the data**, so `tree.data` changed afterwards does not change the tree.
+- **The order of the points in a leaf** is not SciPy's, which is that of its C++ library's `nth_element`: `indices`,
+  results that are not sorted, and which of equally near points is returned may differ.
+- **`query_ball_point`** of several points gives nested lists: numers has no arrays of objects.
+- **`workers`** is checked and changes nothing; `SCIERS_NUM_THREADS` sets the number of threads.
+- **Arrays of objects and `longdouble`** are not taken, also with a function as the metric: numers has no such dtypes.
+- **`minkowski` with `p <= 0`** raises a `ValueError` also by its name, where SciPy 1.18 computes.
+- **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
+  weights takes them as they are, as SciPy does).
+- **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+- **`Rotation.random()` without a seed** draws from the global state of `numers.random`, which `np.random.seed` does
+  not set.
+- **The sign of the quaternion of a `mean`** may differ from SciPy's: `q` and `-q` are the same rotation. So may the
+  indices of `reduce` where several elements give the same angle, and the rotation of `align_vectors` where the vectors
+  do not fix one.
+- **A group of order above 2\*\*24** is a `ValueError`.
+- **There is one implementation of rotations**, so none of the private backends of SciPy's.
+
+### Not yet implemented
+
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots.
+
+## `cluster`
+
+`sciers.cluster` is SciPy's `scipy.cluster`: all of `hierarchy` and `vq`.
+
+| function | notes |
+|---|---|
+| `linkage` and `single` ... `ward`, `optimal_leaf_ordering` | SciPy's algorithms, so ties are merged in the same order |
+| `fcluster`, `fclusterdata`, `leaders`, `cut_tree`, `leaves_list`, `inconsistent`, `cophenet`, `maxdists`, `maxinconsts`, `maxRstat` | |
+| `is_valid_linkage`, `is_valid_im`, `is_monotonic`, `is_isomorphic`, `correspond`, `num_obs_linkage`, `from_mlab_linkage`, `to_mlab_linkage` | |
+| `ClusterNode`, `to_tree`, `DisjointSet`, `dendrogram`, `set_link_color_palette` | in Python; `dendrogram` plots with matplotlib, which `no_plot=True` does not need |
+| `vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
+
+`kmeans` and `kmeans2` take generators of `numers.random` or of NumPy. The streams of the two are the same, so a seed
+gives the clusters that it gives in SciPy. `seed=` is taken as `rng=` is, as an older name with SciPy's meaning.
+
+Differences from SciPy:
+
+- `kmeans2(minit="random")` with more features than observations takes the signs of the singular vectors from `numers`,
+  not from LAPACK, so it draws other starting centroids than SciPy, with the same distribution.
+- `is_isomorphic` is true only for a one-to-one renaming of the clusters. SciPy's also is for some assignments that
+  are not, such as `[1, 2, 3, 4]` and `[5, 6, 5, 6]`.
+- The functions that read a linkage matrix refuse one whose clusters are used twice or before they are formed, also
+  those that SciPy lets read past the end of an array. `fcluster` with `maxclust` needs `t >= 1`.
+- `is_valid_linkage(warning=True)` warns about the first thing that is wrong, not all.
+- `optimal_leaf_ordering` (and `linkage(optimal_ordering=True)`) finds the best order. SciPy's does not trace back
+  which inner leaves gave each minimum, so it often returns a longer path between the leaves, sometimes longer than that
+  of the order it was given.
+- `vq` computes each distance from the differences, not from a product of matrices, which is more accurate for large
+  values and slower for very many features.
+- `cut_tree` fills every column asked for. SciPy leaves the column of one cluster per observation zero unless it is the
+  first.
+- `py_vq`, which SciPy deprecates, is not there.
+
+## `sparse`
+
+| SciPy | Rust (`sciers::sparse`) | Python (`sciers.sparse`) |
+| --- | --- | --- |
+| `csr`, `csc` and `bsr` arrays and matrices | yes (`Compressed`) | yes |
+| `coo` arrays (of any dimension) and matrices | to compressed, dense and products (`Coo`) | yes |
+| `dia` arrays and matrices | yes (`Diagonals`) | yes |
+| `dok` and `lil` arrays and matrices | no | yes |
+| `eye*`, `diags*`, `spdiags`, `identity`, `kron`, `kronsum`, `*stack`, `block_*`, `bmat`, `random*`, `rand` | no | yes |
+| `find`, `tril`, `triu`, `swapaxes`, `permute_dims`, `expand_dims`, `matrix_transpose` | no | yes |
+| `save_npz`, `load_npz`, the warnings, `issparse` and `isspmatrix*`, the choice of index types | no | yes |
+
+The Python classes are those of SciPy, with the routines of its `_sparsetools` written in Rust. Files of `save_npz` are
+read by SciPy and the other way round.
+
+### Differences
+
+- **numers has no `np.matrix`.** The `*_matrix` classes multiply and take powers as matrices do, and their sums keep two
+  dimensions, but `todense()` and the other dense results are 2-D arrays, whose `*` and indexing are those of arrays.
+- **`longdouble`, `clongdouble`, byte-swapped data and arrays of objects** are not taken: numers has no such dtypes. So
+  `lil.rows` and `lil.data` are lists of lists.
+- **Powers and some elementwise functions** may differ from SciPy's in the last digit: they are numers'.
+- **A real sparse matrix divided by a complex one** keeps the imaginary part, which SciPy drops with a warning.
+- **`load_npz` of a file with arrays of objects** raises numers' `OSError`, not a `ValueError`.
+
+### Not yet implemented
+
+The deprecated namespaces `scipy.sparse.base`, `bsr`, `compressed`, `construct`, `coo`, `csc`, `csr`, `data`, `dia`,
+`dok`, `extract`, `lil`, `sparsetools` and `sputils`.
+
+## `sparse.csgraph`
+
+All of `scipy.sparse.csgraph`. The graph algorithms are in Rust (`sciers::sparse::csgraph`): shortest paths (Dijkstra,
+Bellman-Ford, Johnson, Floyd-Warshall, Yen), breadth-first and depth-first search, connected components, minimum
+spanning trees, maximum flow, matchings and the reverse Cuthill-McKee ordering. `laplacian` and the conversions between
+representations are in Python.
+
+### Differences
+
+- **`dijkstra` from many sources runs on several threads.** The results are the same.
+- **`reverse_cuthill_mckee`** takes nodes of equal degree in the order of their numbers. SciPy takes them as NumPy's
+  unstable sort leaves them, which differs between processors.
+- **No `np.matrix`:** `csgraph_from_dense` of one gives a `csr_array`.
+- **Where SciPy fails, sciers answers:** `yen` on a graph without edges, `reverse_cuthill_mckee` of an empty matrix, and
+  a masked array without a masked element.
+- **`dijkstra` on a negative cycle** raises `NegativeCycleError`, where SciPy never returns or runs out of memory.
+- **`longdouble` graphs** are not taken.
+
+## `sparse.linalg`
+
+### Direct solvers
+
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `splu`, `spilu`, `SuperLU` | `SparseLu`, `LuOptions` | yes |
+| `spsolve`, `factorized`, `inv` | by `SparseLu` | yes |
+| `spsolve_triangular` | `solve_triangular` | yes |
+| `is_sptriangular`, `spbandwidth`, `use_solver`, `MatrixRankWarning` | no | yes |
+
+Differences from SciPy:
+
+- **The LU is sciers's own, not SuperLU**, with faer's COLAMD and AMD for the orderings. So `perm_r`, `perm_c`, `L`,
+  `U` and `nnz` of a factorization, and the last digits of a solution, differ from SciPy's. `MMD_ATA` and
+  `MMD_AT_PLUS_A` are approximate minimum degree, not SuperLU's multiple minimum degree, and the columns are not
+  reordered by their elimination tree. With `permc_spec="NATURAL"` the factors are SciPy's, up to ties and rounding.
+  `nnz` is the number of stored entries of `L` and `U`; SciPy's also counts the zeros that fill its supernodes.
+- **`spilu` drops more simply**, after ILUT: by `drop_tol` and by `fill_factor`, with the drop rules `basic`, `column`
+  and `area`. So it is another preconditioner than SciPy's from the same parameters, often with less fill. A column
+  with no pivot left raises `RuntimeError`; SuperLU would fill in a small one (`ILU_FillTol` is ignored).
+- The other options of SuperLU (`relax`, `panel_size`, `Equil`, `RowPerm`, `IterRefine`, `SymmetricMode` and so on)
+  are checked and change nothing: there is no equilibration and no row permutation beyond partial pivoting.
+- `use_solver` and `use_umfpack` change nothing: UMFPACK is not used.
+- `spsolve_triangular` reads only the triangle that `lower` names. `overwrite_A` and `overwrite_b` change nothing.
+- `perm_r` and `perm_c` are new arrays each time, which do not keep the `SuperLU` object alive.
+
+Not yet implemented: the column orderings `METIS_AT_PLUS_A`, `METIS_ATA`, `PARMETIS`, `ZOLTAN` and `MY_PERMC`; the
+drop rules `prows`, `secondary`, `dynamic` and `interp`; and the modified ILU (`ILU_MILU` other than `SILU`).
+
+### Iterative solvers and linear operators
+
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `LinearOperator`, `aslinearoperator` | the trait `LinearOperator` | yes |
+| `cg`, `cgs`, `bicg`, `bicgstab`, `gmres`, `lgmres`, `gcrotmk`, `minres`, `qmr`, `tfqmr` | yes | yes |
+| `lsqr`, `lsmr` | yes | yes |
+| `onenormest`, `expm_multiply`, `funm_multiply_krylov` | yes | yes |
+| `expm`, `norm`, `matrix_power`, `LaplacianNd` | no | yes |
+
+The iterations are in Rust. Sparse and dense matrices are used as they are; operators written in Python are called back,
+with `numers` arrays.
+
+Differences:
+
+- **Rounding:** iterates agree with SciPy's to rounding. Where a method amplifies it, as `lsqr` and `lsmr` do on
+  ill-conditioned problems, the iteration counts can differ by a few.
+- **`gmres` on a singular matrix**, whose Krylov space leaves the least squares problem rank deficient, solves it from
+  its singular values, as `lgmres` and `gcrotmk` do. SciPy divides by the rounding left on the diagonal.
+- **`funm_multiply_krylov` of an eigenvector**, or of any `b` whose Krylov space is invariant early, uses all the vectors
+  found. SciPy drops the last and can give zeros. A complex `f(tH)` of real input is kept.
+- **`expm_multiply` over an interval** picks its parameters for the first time point itself, and by the magnitude of
+  negative steps.
+- **Where SciPy fails, sciers answers:** `lsmr` with a real `x0` and a complex `b`, and `cg` and the like on an operator
+  whose `dtype` is `None`.
+- **No array API:** `LinearOperator` and `aslinearoperator` take no `xp`. `longdouble` is not taken.
+
+Not yet implemented: the deprecated namespaces `scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
+
+### Eigenvalues and singular values
+
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `eigs`, `eigsh` | `eigs`, `eigsh`, `EigenOptions` | yes |
+| `ArpackError`, `ArpackNoConvergence` | no: `Eigen::converged` | yes |
+| `lobpcg` | `lobpcg`, `LobpcgOptions` | yes |
+| `svds` | `svds`, `SvdsOptions` | yes |
+
+All modes of SciPy's are there, on dense and sparse matrices and on operators.
+
+Differences:
+
+- **`eigs` and `eigsh` are not ARPACK.** Lanczos and Arnoldi processes with a thick (Krylov-Schur) restart, with ARPACK's
+  convergence test and transformations. Iteration counts differ, and so do the signs and phases of the eigenvectors and
+  which vectors span the eigenspace of a repeated eigenvalue. Without `v0` the start is drawn from `rng`, so it is
+  another one than SciPy's. The only codes of `ArpackError` are -1 (no convergence) and -9 (a zero starting vector).
+- **The `'propack'` solver of `svds` is not PROPACK**, but the Golub-Kahan bidiagonalization with full
+  reorthogonalization and a thick restart. Its basis has at most `max(3 k, 40)` vectors, or `maxiter` if that is less,
+  and is restarted until converged; SciPy's `maxiter` bounds the whole Krylov space. A `tol` above `1e-4` counts as
+  `1e-4`. It is slower than PROPACK where many vectors are needed.
+- **A `sigma` on an eigenvalue, or next to it**, which leaves `A - sigma M` singular but for rounding, moves by about
+  `1.5e-7` times the size of the matrix before it is factorized, where SciPy takes it as it is. An exactly singular sparse
+  matrix is an error, as in SciPy.
+- **With `sigma`, `float32` and `complex64` matrices are computed in double precision**, and the results rounded.
+- **`svds` keeps the precision of `A`** where SciPy's `'lobpcg'` gives `float64` for a `float32` matrix.
+- **`lobpcg` prints less** with `verbosityLevel`, iterates in the widest of the dtypes of `X` and the operators, calls a
+  callable once more to learn its dtype, and does not warn of the in-place products of SciPy.
+- **A real `eigs` with a complex `sigma` and `return_eigenvectors=False`** gives the eigenvalues; SciPy gives zeros.
+- `longdouble` and object arrays are not taken.
+
 ## Not planned
 
 SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
@@ -192,7 +673,4 @@ SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `appr
 
 ## Not yet implemented
 
-- `signal`
 - `stats`
-- `spatial`
-- `sparse`

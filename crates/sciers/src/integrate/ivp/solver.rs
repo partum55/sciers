@@ -9,9 +9,13 @@ use super::radau::Radau;
 use super::rk::RungeKutta;
 use crate::field::{Field, load, store};
 use crate::integrate::{by, value};
+use crate::sparse::Compressed;
 
 /// `f(t, y)`, and also the Jacobian of it.
 pub type OdeFn<'a> = &'a mut dyn FnMut(f64, &Array) -> Result<Array>;
+
+/// A function of `t` and `y` that gives a sparse matrix.
+pub type SparseOdeFn<'a> = &'a mut dyn FnMut(f64, &Array) -> Result<Compressed>;
 
 /// Where an implicit method gets the derivatives of `f` with respect to `y`.
 #[derive(Default)]
@@ -23,6 +27,14 @@ pub enum Jacobian<'a> {
     Function(OdeFn<'a>),
     /// They are always these.
     Constant(&'a Array),
+    /// From differences of `f`, where only the entries that this matrix stores can be other than
+    /// zero, whatever their values: scipy's `jac_sparsity`. Columns with no row in common are
+    /// moved at once, and the Jacobian is factorized as a sparse matrix.
+    SparseDifferences(&'a Compressed),
+    /// As [`Jacobian::Function`], for a sparse matrix.
+    SparseFunction(SparseOdeFn<'a>),
+    /// As [`Jacobian::Constant`], for a sparse matrix.
+    SparseConstant(&'a Compressed),
 }
 
 /// The equations.

@@ -1,7 +1,8 @@
 # Third-party notices
 
-Parts of `sciers::optimize`, `sciers::integrate`, `sciers::interpolate` and `sciers::special`, and of the Python package in
-`python/sciers`, are translations of, or closely follow, the software below.
+Parts of `sciers::cluster`, `sciers::fft`, `sciers::linalg`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`,
+`sciers::signal`, `sciers::spatial` and `sciers::special`, and of the Python package in `python/sciers`, are translations
+of, or closely follow, the software below.
 
 `integrate::quad` follows the algorithms of QUADPACK (R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K.
 Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Hairer, as SciPy has them.
@@ -9,9 +10,34 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 ## SciPy
 
 `diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
-In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `interpolate` follows `scipy/interpolate`; its
+In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
+`scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
-its cases apart as SciPy does. The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
+its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`, and so
+do `filters`: `apply`, `design`, `response`, `residue`, `fir`, `lti`, `place`, `spline` (also `_splinemodule.h`) and
+`smooth`. `filters::remez` is not SciPy's: it is written from J. H. McClellan, T. W. Parks and L. R. Rabiner, "A computer
+program for designing optimum FIR linear phase digital filters" (1973). Its grid and its search for the extremal
+frequencies follow the program published with that paper closely.
+In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial",
+and `transform` follows `scipy/spatial/transform`, whose Euler and Davenport angles are the algorithm of E. Bernardes
+and S. Viollet (PLoS ONE 17(11), 2022).
+The kernels of `sparse` follow those of `scipy/sparse/sparsetools` (`csr.h`, `csc.h`, `coo.h`, `dia.h`, `bsr.h`,
+`bool_ops.h`, `util.h`), which have no notices of their own and are under SciPy's licence above. The modules of
+`python/sciers/sparse` are those of `scipy/sparse`, adapted to numers with shortened docstrings; `_sparsetools.py` has
+the signatures of SciPy's routines over the Rust kernels, and `_csparsetools.py` follows `_csparsetools.pyx.in`.
+`sparse::csgraph` follows `scipy/sparse/csgraph`: the shortest paths, traversals and conversions by Jake Vanderplas,
+Yen's algorithm by Tomer Sery, the strongly connected components by Sebastiano Vigna, the reverse Cuthill-McKee ordering
+by Paul Nation (from QuTiP), all under BSD licences, and the Python modules of `python/sciers/sparse/csgraph`. Its
+minimum weight matching is a port of `LAPJVS.P` by Anton Volgenant, with the notice below under "csgraph".
+In `linalg`, the matrix equations, functions of matrices and derivative of the exponential in `schur` follow
+`scipy/linalg` (`_solvers.py`, `_matfuncs.py`, `_matfuncs_inv_ssq.py`, `_matfuncs_sqrtm.py`, `_expm_frechet.py`).
+In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
+"cluster". The iterative solvers, estimators and functions of `sparse::linalg` follow `scipy/sparse/linalg`: the Krylov
+solvers of `_isolve`, `minres` (a translation of the MATLAB code of the Systems Optimization Laboratory), `lgmres` and
+`gcrotmk` by Pauli Virtanen and `lsmr` by David Fong and Michael Saunders, all under SciPy's licence, `_onenormest.py`
+and `_expm_multiply.py`; `lsqr` and `_funm_multiply_krylov.py` have the notices below under "sparse.linalg". The modules
+of `python/sciers/sparse/linalg` that are not the direct or eigenvalue solvers are those of `_interface.py`,
+`_matfuncs.py`, `_norm.py` and `_special_sparse_arrays.py`, adapted to numers. The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -34,6 +60,93 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## upfirdn
+
+`signal::upfirdn` and its extensions beyond the ends follow `scipy/signal/_upfirdn_apply.pyx`, which was adapted from the
+"upfirdn" library with this license:
+
+```text
+Copyright (c) 2009, Motorola, Inc
+
+All Rights Reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+* Neither the name of Motorola nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## spatial
+
+These parts of `scipy/spatial` have authors of their own, and are under the same terms as SciPy above.
+
+- The distances follow `src/distance_impl.h` and `distance_pybind.cpp`, and `python/sciers/spatial` follows
+  `distance.py`: Copyright (c) 2007, 2008, Damian Eads. All rights reserved. (New BSD license; the three conditions and the
+  disclaimer are those above, with the author's name in the third.)
+- The kd-tree follows `ckdtree/`, `_ckdtree.pyx` and `_kdtree.py`: Copyright Anne M. Archibald 2008; additional
+  contributions by Patrick Varilly and Sturla Molden 2012; revision by Sturla Molden 2015; balanced construction written
+  by Jake Vanderplas for scikit-learn. Released under the SciPy license.
+- `directed_hausdorff` follows `_hausdorff.pyx`: Copyright (C) Tyler Reddy, Richard Gowers, and Max Linke, 2016.
+  Distributed under the same BSD license as SciPy.
+- `procrustes` follows `_procrustes.py`, written by Justin Kucynski and ported from scikit-bio by Yoshiki Vazquez-Baeza.
+
+## cluster
+
+These parts of `scipy/cluster` have authors of their own.
+
+- `hierarchy.py`, which `python/sciers/cluster/hierarchy.py` follows: Copyright (C) Damian Eads, 2007-2008. All rights
+  reserved. (New BSD license; the three conditions and the disclaimer are those above, with the author's name in the
+  third.)
+- `vq` follows `_vq.pyx`, originally written in C by Damian Eads and translated to Cython by David Warde-Farley. Released
+  under the SciPy license.
+- The optimal leaf ordering follows `_optimal_leaf_ordering.pyx`, adapted from github.com/adrianveres/Polo, under the MIT
+  license:
+
+  Copyright (c) 2016 Adrian Veres
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## csgraph
+
+The minimum weight matching of `sparse::csgraph` follows `_lapjvsp` of `scipy/sparse/csgraph/_matching.pyx`, a port of
+`LAPJVS.P`. BSD-3-Clause (the three conditions and the disclaimer are those above, with the names below in the third):
+
+Copyright 1987-, A. Volgenant/Amsterdam School of Economics, University of Amsterdam. Distributed under 3-clause BSD
+license with permission from University of Amsterdam.
 
 ## MINPACK
 
@@ -114,3 +227,84 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## ndimage
+
+`sciers::ndimage` follows the C code in `scipy/ndimage/src` by Peter J. Verveer (`ni_filters.c`, `ni_support.c`,
+`ni_morphology.c`, `ni_measure.c`, `ni_interpolation.c`, `ni_fourier.c`, `nd_image.c`), under the licence below, and
+`ni_splines.c` and `_ni_label.pyx` there, which are under SciPy's licence above. `python/sciers/ndimage.py` follows the
+Python modules of `scipy.ndimage`.
+
+Copyright (C) 2003-2005 Peter J. Verveer
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+3. The name of the author may not be used to endorse or promote products derived from this software without specific
+   prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## signal: spectra, peaks and waveforms
+
+In `signal::spectral`, `peaks`, `waveforms` and `lombscargle` follow `scipy/signal` (`_peak_finding.py`,
+`_peak_finding_utils.pyx`, `_wavelets.py`, `_waveforms.py`, `_max_len_seq.py` by Eric Larson, `_spectral_py.py`), under
+SciPy's license above. `czt` follows `scipy/signal/_czt.py` by Paul Kienzle and Nadav Horesh, which is in the public
+domain.
+
+`stft` and `welch` in `signal::spectral`, and the classes and functions of `python/sciers/signal/_spectral.py` over
+them, follow `scipy/signal/_short_time_fft.py` and `_spectral_py.py`, under SciPy's license above.
+
+## linalg: structured matrices
+
+`linalg::structured` follows `scipy/linalg` under SciPy's license above: the special matrices follow
+`_special_matrices.py`, `matmul_toeplitz` and `solve_circulant` follow `_basic.py`, `count_sketch` follows `_sketches.py`,
+and the Levinson recursion of `solve_toeplitz` follows `_solve_toeplitz.pyx`, which was adapted from `toeplitz.f90` by
+Alan Miller, released into the public domain.
+
+The factorizations, the eigenproblems of banded and tridiagonal matrices, the updates of QR factorizations and `matrix_balance` are
+written from the books and papers that their modules name, not from LAPACK's or SciPy's code.
+
+## sparse: direct solvers
+
+`python/sciers/sparse/linalg/_direct.py` follows `scipy/sparse/linalg/_dsolve/linsolve.py` and, for the names of
+SuperLU's options and their checks, `_superluobject.c`, under SciPy's license above. The LU of
+`sparse::linalg::direct` is written from the papers that its module names; SuperLU was read for its behaviour, such as
+which entry is the pivot, and none of its code is here.
+
+## sparse.linalg
+
+`lsqr` follows `scipy/sparse/linalg/_isolve/lsqr.py`, from the code of C. C. Paige and M. A. Saunders. BSD-3-Clause (the
+three conditions and the disclaimer are those above, with Stanford University and its contributors in the third):
+
+Copyright (c) 2006, Systems Optimization Laboratory. All rights reserved.
+
+`funm_multiply_krylov` follows `scipy/sparse/linalg/_funm_multiply_krylov.py`, from the code of Stefan Guttel and
+Nicolas Guidotti. BSD-3-Clause (the three conditions and the disclaimer are those above):
+
+Copyright (C) 2025 Nicolas Guidotti and Stefan Guttel. All rights reserved.
+
+## sparse.linalg: eigenvalues and singular values
+
+`python/sciers/sparse/linalg/_eigen.py` follows `scipy/sparse/linalg/_eigen/arpack/arpack.py` (the signatures, checks,
+inverses of shift-invert and exceptions of `eigs` and `eigsh`), `_svds.py` (the checks of `svds`) and `lobpcg/lobpcg.py`,
+and `sparse::linalg::eigen` follows `lobpcg.py` (`lobpcg`) and `_svds.py` (`svds` by the Gram matrix), under SciPy's
+license above.
+
+The restarts of `eigs`, `eigsh` and the `'propack'` solver of `svds` are written from the papers that the modules name.
+The convergence test, the number of vectors that a restart keeps, the shift-invert, buckling and Cayley modes, their back
+transformations and the purification of their vectors follow ARPACK as SciPy ships it
+(`scipy/sparse/linalg/_eigen/arpack/arnaud`, a C translation of ARPACK); no PROPACK code is used. ARPACK is under
+BSD-3-Clause (the three conditions and the disclaimer are those above, with the copyright holders in place of SciPy's
+in the third):
+
+Copyright (c) 1996-2008 Rice University. Developed by D.C. Sorensen, R.B. Lehoucq, C. Yang, and K. Maschhoff.

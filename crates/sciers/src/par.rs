@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 
 use faer::Par;
+use rayon::prelude::*;
 
 /// The pool: `SCIERS_NUM_THREADS` threads, else `NUMERS_NUM_THREADS`, else one per logical
 /// processor. None for one thread, and in a child process after `fork`, which has none of the
@@ -41,4 +42,17 @@ pub(crate) fn with<R: Send>(n: usize, f: impl FnOnce(Par) -> R + Send) -> R {
         Some(pool) => pool.install(|| f(Par::rayon(pool.current_num_threads()))),
         None => f(Par::Seq),
     }
+}
+
+/// The number of elementary operations from which they pay for waking the threads.
+const WORK: usize = 1 << 17;
+
+/// `f` on every item with its index, on the pool if there is enough `work`.
+pub(crate) fn for_each<T: Send>(items: Vec<T>, work: usize, f: impl Fn(usize, T) + Sync + Send) {
+    // `with` asks for the order of a matrix; any large one stands for "enough".
+    let order = if work >= WORK { usize::MAX } else { 0 };
+    with(order, |par| match par {
+        Par::Seq => items.into_iter().enumerate().for_each(|(i, x)| f(i, x)),
+        _ => items.into_par_iter().enumerate().for_each(|(i, x)| f(i, x)),
+    })
 }
