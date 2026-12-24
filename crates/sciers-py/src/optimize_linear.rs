@@ -3,7 +3,8 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::optimize::{
-    self, Bounds, Integrality, LinearProgram, MixedOptions, ProgramOptions, ProgramStatus,
+    self, Bounds, FaqOptions, FaqStart, Integrality, LinearProgram, MixedOptions, ProgramOptions,
+    ProgramStatus,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -35,6 +36,55 @@ fn isotonic_regression<'py>(
         to_python(py, fit.weights)?,
         to_python(py, fit.blocks)?,
     ))
+}
+
+type Found<'py> = PyResult<(Bound<'py, PyAny>, usize)>;
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn quadratic_assignment_faq<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    maximize: bool,
+    partial_match: Vec<(usize, usize)>,
+    start: Option<Arg>,
+    random: bool,
+    order: Option<Vec<usize>>,
+    max_iterations: usize,
+    tolerance: f64,
+) -> Found<'py> {
+    let options = FaqOptions {
+        maximize,
+        partial_match,
+        start: match start {
+            None => FaqStart::Barycenter,
+            Some(k) if random => FaqStart::Random(k.0),
+            Some(p) => FaqStart::Given(p.0),
+        },
+        order,
+        max_iterations,
+        tolerance,
+    };
+    let found = py
+        .detach(|| optimize::quadratic_assignment_faq(&a.0, &b.0, &options))
+        .map_err(|e| to_py(py, e))?;
+    Ok((to_python(py, found.col_ind)?, found.iterations))
+}
+
+#[pyfunction]
+fn quadratic_assignment_2opt<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    start: Vec<usize>,
+    fixed: Vec<bool>,
+    maximize: bool,
+) -> Found<'py> {
+    let found = py
+        .detach(|| optimize::quadratic_assignment_2opt(&a.0, &b.0, &start, &fixed, maximize))
+        .map_err(|e| to_py(py, e))?;
+    Ok((to_python(py, found.col_ind)?, found.iterations))
 }
 
 /// `(row_lower, row_upper, lower, upper)`.
@@ -142,6 +192,8 @@ fn milp<'py>(
 pub fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(linear_sum_assignment, m)?)?;
     m.add_function(wrap_pyfunction!(isotonic_regression, m)?)?;
+    m.add_function(wrap_pyfunction!(quadratic_assignment_faq, m)?)?;
+    m.add_function(wrap_pyfunction!(quadratic_assignment_2opt, m)?)?;
     m.add_function(wrap_pyfunction!(linprog, m)?)?;
     m.add_function(wrap_pyfunction!(milp, m)?)?;
     Ok(())

@@ -41,6 +41,7 @@ mod newton_cg;
 mod nnls;
 mod powell;
 mod program;
+mod quadratic;
 mod roots;
 mod scalar;
 mod simplex;
@@ -65,6 +66,9 @@ pub use nnls::nnls;
 pub use powell::{PowellOptions, powell};
 pub use program::{
     Integrality, LinearProgram, ProgramOptions, ProgramSolution, ProgramStatus, linprog,
+};
+pub use quadratic::{
+    FaqOptions, FaqStart, QuadraticAssignment, quadratic_assignment_2opt, quadratic_assignment_faq,
 };
 pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
