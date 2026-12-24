@@ -13,7 +13,10 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
-its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`. In
+its cases apart as SciPy does. In `signal`, `windows`, `conv`, `analytic` and `resample` follow `scipy/signal`, and so
+do `filters`: `apply`, `design`, `response`, `residue`, `fir`, `lti`, `place`, `spline` (also `_splinemodule.h`) and
+`smooth`. `filters::remez` is not SciPy's: it is written from J. H. McClellan, T. W. Parks and L. R. Rabiner, "A computer
+program for designing optimum FIR linear phase digital filters" (1973). In
 `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial".
 The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.

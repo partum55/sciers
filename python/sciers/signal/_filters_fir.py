@@ -100,7 +100,7 @@ def firwin2(numtaps, freq, gain, *, nfreqs=None, window="hamming", antisymmetric
     if ftype == 4 and gain[0] != 0.0:
         raise ValueError("A Type IV filter must have zero gain at zero frequency.")
     if nfreqs is None:
-        nfreqs = 1 + 2 ** int(_math.ceil(_math.log(numtaps, 2)))
+        nfreqs = 1 + 2 ** _math.ceil(_math.log2(numtaps))
     if _nm.any(d == 0):
         freq = freq.copy()
         eps = _nm.finfo(_nm.float64).eps * nyq
@@ -178,7 +178,7 @@ def minimum_phase(h, method="homomorphic", n_fft=None, *, half=True):
     if method == "hilbert" and not half:
         raise ValueError("`half=False` is only supported when `method='homomorphic'`")
     if n_fft is None:
-        n_fft = 2 ** int(_math.ceil(_math.log2(2 * (h.shape[0] - 1) / 0.01)))
+        n_fft = 2 ** _math.ceil(_math.log2(2 * (h.shape[0] - 1) / 0.01))
     n_fft = int(n_fft)
     if n_fft < h.shape[0]:
         raise ValueError(f"n_fft must be at least len(h)=={len(h)}")

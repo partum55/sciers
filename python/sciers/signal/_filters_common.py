@@ -11,7 +11,7 @@ def validate_fs(fs, allow_none=True):
             raise ValueError("Sampling frequency can not be none.")
         return None
     if not isinstance(fs, (_numbers.Number, _nm.generic)):
-        raise ValueError("Sampling frequency fs must be a single scalar.")
+        raise ValueError("Sampling frequency fs must be a single scalar.")  # noqa: TRY004, as SciPy
     return float(fs)
 
 

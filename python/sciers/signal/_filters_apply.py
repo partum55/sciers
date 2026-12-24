@@ -18,6 +18,14 @@ def _supported(*arrays):
     return dtype
 
 
+def _convertible(*arrays):
+    """``numers`` holds no extended precision and no objects, so such arrays cannot even be converted."""
+    for array in arrays:
+        dtype = getattr(array, "dtype", None)
+        if getattr(dtype, "char", None) in ("g", "G", "O"):
+            raise NotImplementedError(f"Parameter's dtypes produced result type '{dtype}', which is not supported!")
+
+
 def _validate_x(x):
     x = _nm.asarray(x)
     if x.ndim == 0:
@@ -42,6 +50,7 @@ def lfilter(b, a, x, axis=-1, zi=None):
     """``x`` through the IIR or FIR filter with numerator ``b`` and denominator ``a``, along ``axis``. With the initial
     state ``zi``, also the final one.
     """
+    _convertible(b, a, x, zi)
     b, a, x = _atleast_1d(b), _atleast_1d(a), _nm.asarray(x)
     if not (b.ndim == 1 and b.size > 0):
         raise ValueError(f"Parameter b is not a non-empty 1d array, since b.shape={b.shape}!")
@@ -61,6 +70,7 @@ def lfilter(b, a, x, axis=-1, zi=None):
 
 def lfiltic(b, a, y, x=None):
     """The initial state of :func:`lfilter` after the outputs ``y`` and the inputs ``x``, latest first."""
+    _convertible(b, a, y, x)
     a, b = _atleast_1d(a), _atleast_1d(b)
     if a.ndim > 1:
         raise ValueError("Filter coefficients `a` must be 1-D.")
@@ -156,7 +166,7 @@ def decimate(x, q, n=None, ftype="iir", axis=-1, zero_phase=True):
         from ._filters_lti import dlti
 
         if not isinstance(ftype, dlti):
-            raise ValueError("invalid ftype")
+            raise ValueError("invalid ftype")  # noqa: TRY004, as SciPy
         system = ftype._as_zpk()
         if system.poles.shape[0] == 0:
             system = ftype._as_tf()

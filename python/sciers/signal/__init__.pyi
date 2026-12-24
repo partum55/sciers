@@ -1,5 +1,7 @@
+from . import _filters
 from . import windows as windows
 from ._base import *
+from ._filters import *
 
 __all__ = [
     "choose_conv_method",
@@ -25,3 +27,4 @@ __all__ = [
     "wiener",
     "windows",
 ]
+__all__ += _filters.__all__

@@ -532,7 +532,7 @@ def _continuous(system, name):
     if isinstance(system, lti):
         return system
     if isinstance(system, dlti):
-        raise AttributeError(f"{name} can only be used with continuous-time systems.")
+        raise AttributeError(f"{name} can only be used with continuous-time systems.")  # noqa: TRY004, as SciPy
     return lti(*system)
 
 
@@ -598,7 +598,7 @@ def _discrete(system, name):
     if isinstance(system, dlti):
         return system
     if isinstance(system, lti):
-        raise AttributeError(f"{name} can only be used with discrete-time dlti systems.")
+        raise AttributeError(f"{name} can only be used with discrete-time dlti systems.")  # noqa: TRY004, as SciPy
     return dlti(*system[:-1], dt=system[-1])
 
 
@@ -651,7 +651,7 @@ def dfreqresp(system, w=None, n=10000, whole=False):
     """The frequencies and the frequency response of a discrete system."""
     if not isinstance(system, dlti):
         if isinstance(system, lti):
-            raise AttributeError("dfreqresp can only be used with discrete-time systems.")
+            raise AttributeError("dfreqresp can only be used with discrete-time systems.")  # noqa: TRY004, as SciPy
         system = dlti(*system[:-1], dt=system[-1])
     if isinstance(system, StateSpace):
         system = system._as_tf()

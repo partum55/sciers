@@ -80,7 +80,7 @@ BANDS = [("low", 0.3), ("high", 0.3), ("bandpass", [0.2, 0.5]), ("bandstop", [0.
 @pytest.mark.parametrize("ftype", ["butter", "cheby1", "cheby2", "ellip", "bessel"])
 @pytest.mark.parametrize("analog", [False, True])
 def test_iirfilter(n, btype, wn, ftype, analog):
-    kwargs = dict(rp=1, rs=40, btype=btype, ftype=ftype, analog=analog)
+    kwargs = {"rp": 1, "rs": 40, "btype": btype, "ftype": ftype, "analog": analog}
     check("iirfilter", n, wn, output="ba", rtol=1e-7, atol=1e-9, **kwargs)
     ours, theirs = ks.iirfilter(n, wn, output="zpk", **kwargs), ss.iirfilter(n, wn, output="zpk", **kwargs)
     for o, t in zip(ours[:2], theirs[:2]):
@@ -150,7 +150,7 @@ def test_residues(name):
 
 def test_responses():
     b, a = ss.ellip(5, 1, 40, 0.3)
-    for kwargs in (dict(), dict(worN=7, whole=True), dict(worN=8, include_nyquist=True), dict(worN=[0.0, 1.0], fs=10)):
+    for kwargs in ({}, {"worN": 7, "whole": True}, {"worN": 8, "include_nyquist": True}, {"worN": [0.0, 1.0], "fs": 10}):
         check("freqz", b, a, **kwargs)
         check("freqz", b, **kwargs)
     check("freqz", np.ones((3, 2, 1)), worN=16)
@@ -186,8 +186,8 @@ def test_fir():
 
 @pytest.mark.parametrize("numtaps", [2, 3, 8, 15, 32, 73, 200])
 def test_remez(numtaps):
-    designs = [([0, 0.2, 0.3, 0.5], [1, 0], {}), ([0, 0.1, 0.15, 0.3, 0.35, 0.5], [0, 1, 0], dict(weight=[1, 2, 3])),
-               ([0.05, 0.45], [1], dict(type="hilbert")), ([0, 0.45], [1], dict(type="differentiator"))]
+    designs = [([0, 0.2, 0.3, 0.5], [1, 0], {}), ([0, 0.1, 0.15, 0.3, 0.35, 0.5], [0, 1, 0], {"weight": [1, 2, 3]}),
+               ([0.05, 0.45], [1], {"type": "hilbert"}), ([0, 0.45], [1], {"type": "differentiator"})]
     for bands, desired, kwargs in designs:
         try:
             theirs = ss.remez(numtaps, bands, desired, **kwargs)
@@ -272,7 +272,7 @@ def test_splines(dtype):
     x = rng.standard_normal((2, 40)).astype(dtype)
     if np.iscomplexobj(x):
         x = x + 1j * rng.standard_normal((2, 40))
-    close = dict(rtol=2e-5 if dtype == np.float32 else 1e-10, atol=1e-4 if dtype == np.float32 else 1e-10)
+    close = {"rtol": 2e-5 if dtype == np.float32 else 1e-10, "atol": 1e-4 if dtype == np.float32 else 1e-10}
     image = np.tile(x, (20, 1)) + rng.standard_normal((40, 40)).astype(np.float32)
     for name, args in [("cspline1d", (x[0],)), ("cspline1d", (x[0], 0.0)), ("qspline1d", (x[0],)),
                        ("cspline2d", (image,)), ("qspline2d", (image,)), ("symiirorder1", (x, 2.0, 0.3)),
@@ -300,7 +300,7 @@ def test_savgol(window, order, deriv):
         for axis in (-1, 0):
             if mode == "interp" and x.shape[axis] < window:
                 continue
-            args = dict(deriv=deriv, delta=0.5, axis=axis, mode=mode, cval=1.0)
+            args = {"deriv": deriv, "delta": 0.5, "axis": axis, "mode": mode, "cval": 1.0}
             same(ks.savgol_filter(x, window, order if window <= x.shape[axis] else 1, **args),
                  ss.savgol_filter(x, window, order if window <= x.shape[axis] else 1, **args), 1e-9)
 
@@ -310,7 +310,7 @@ def test_whittaker(order):
     rng = np.random.default_rng(5)
     y = np.sin(np.linspace(0, 6, 80)) + 0.2 * rng.standard_normal(80)
     weights = rng.uniform(0.5, 2, 80)
-    for kwargs in (dict(lamb=10.0), dict(lamb="reml"), dict(lamb=100.0, weights=weights), dict(weights=weights)):
+    for kwargs in ({"lamb": 10.0}, {"lamb": "reml"}, {"lamb": 100.0, "weights": weights}, {"weights": weights}):
         ours = ks.whittaker_henderson(y, order=order, **kwargs)
         theirs = ss.whittaker_henderson(y, order=order, **kwargs)
         np.testing.assert_allclose(ours.lamb, theirs.lamb, rtol=1e-4)
