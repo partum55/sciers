@@ -244,3 +244,60 @@ proptest! {
         prop_assert!(near(&m.x, &want, 1e-6), "{:?} {:?}", vec(&m.x), want);
     }
 }
+
+#[test]
+fn linear_and_integer_programs() {
+    use sciers::optimize::{
+        Integrality, LinearProgram, MixedOptions, ProgramOptions, ProgramStatus,
+    };
+
+    // max 3x + 2y + 4z with x + y + 2z <= 4, 2x + z <= 5, 2x + y + 3z <= 7 and x, y, z >= 0.
+    let indptr = Array::from_vec(vec![0_i32, 3, 5, 8], &[4]).unwrap();
+    let indices = Array::from_vec(vec![0_i32, 1, 2, 0, 2, 0, 1, 2], &[8]).unwrap();
+    let data = array(&[1.0, 1.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0]);
+    let mut program = LinearProgram {
+        cost: vec![-3.0, -2.0, -4.0],
+        matrix: Compressed::new(3, 3, &indptr, &indices, &data).unwrap(),
+        row_lower: vec![f64::NEG_INFINITY; 3],
+        row_upper: vec![4.0, 5.0, 7.0],
+        bounds: Bounds {
+            lower: vec![0.0; 3],
+            upper: vec![f64::INFINITY; 3],
+        },
+    };
+    let solved = optimize::linprog(&program, &ProgramOptions::default()).unwrap();
+    assert_eq!(solved.status, ProgramStatus::Optimal);
+    assert!((solved.objective + 10.5).abs() < 1e-9);
+    // The duals price the rows: the objective is what they make of the limits.
+    let worth: f64 = vec(&solved.row_dual)
+        .iter()
+        .zip(&program.row_upper)
+        .map(|(y, b)| y * b)
+        .sum();
+    assert!((worth - solved.objective).abs() < 1e-9);
+
+    let whole = [Integrality::Integer; 3];
+    let found = optimize::milp(&program, &whole, &MixedOptions::default()).unwrap();
+    assert_eq!(found.status, ProgramStatus::Optimal);
+    assert!((found.objective + 10.0).abs() < 1e-9);
+
+    program.row_lower = vec![5.0, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    program.row_upper = vec![f64::INFINITY, 1.0, 3.0];
+    let none = optimize::linprog(&program, &ProgramOptions::default()).unwrap();
+    assert_eq!(none.status, ProgramStatus::Infeasible);
+    program.cost.pop();
+    assert!(matches!(
+        optimize::linprog(&program, &ProgramOptions::default()),
+        Err(Error::Value(_))
+    ));
+}
+
+#[test]
+fn quadratic_assignment_exchanges_to_a_better_permutation() {
+    let a = Array::from_vec(vec![0.0, 5.0, 1.0, 5.0, 0.0, 1.0, 1.0, 1.0, 0.0], &[3, 3]).unwrap();
+    let b = Array::from_vec(vec![0.0, 9.0, 1.0, 9.0, 0.0, 1.0, 1.0, 1.0, 0.0], &[3, 3]).unwrap();
+    // Largest where the two heavy entries meet, which they do from the start [0, 1, 2].
+    let found = optimize::quadratic_assignment_2opt(&a, &b, &[2, 0, 1], &[false; 3], true).unwrap();
+    assert_eq!(found.fun, 94.0);
+    assert!(optimize::quadratic_assignment_2opt(&a, &b, &[0, 0, 1], &[false; 3], true).is_err());
+}

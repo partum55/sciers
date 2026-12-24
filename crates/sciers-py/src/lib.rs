@@ -12,6 +12,7 @@ mod interpolate;
 mod linalg;
 mod ndimage;
 mod optimize;
+mod optimize_linear;
 mod schur;
 mod signal;
 mod sparse;

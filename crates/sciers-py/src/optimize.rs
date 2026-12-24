@@ -853,5 +853,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(levenberg, &m)?)?;
     m.add_function(wrap_pyfunction!(trf, &m)?)?;
     m.add_function(wrap_pyfunction!(approx_derivative, &m)?)?;
+    crate::optimize_linear::add(&m)?;
     Ok(m)
 }
