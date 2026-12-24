@@ -69,7 +69,7 @@ fn largest_and_nearest_a_shift() {
     );
     let general = eigs(&a, 2, EigenOptions::default()).unwrap();
     let w: Vec<Complex<f64>> = general.values.to_vec().unwrap();
-    assert!((w[1].re - exact(N)).abs() < 1e-12 && w[1].im.abs() < 1e-12);
+    assert!((w[0].re - exact(N)).abs() < 1e-12 && w[0].im.abs() < 1e-12);
 }
 
 #[test]

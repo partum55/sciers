@@ -405,10 +405,10 @@ impl<T: Field> Krylov<T> {
         Ok(())
     }
 
-    /// Adds the columns `from + 1 ..= m`. Of a symmetric operator the projected matrix is taken as Lanczos does: what
-    /// stands above the diagonal is the transpose of what stands below, and the coefficients that only remove rounding
-    /// are not recorded, which next to a shift can be far larger than the other values.
-    fn expand(&mut self, p: &Problem<'_>, from: usize, symmetric: bool) -> Result<()> {
+    /// Adds the columns `from + 1 ..= m`. For a `lanczos` process the projected matrix is taken as ARPACK's symmetric one
+    /// does: what stands above the diagonal is the transpose of what stands below, and the other coefficients of the
+    /// orthogonalization are not recorded.
+    fn expand(&mut self, p: &Problem<'_>, from: usize, lanczos: bool) -> Result<()> {
         for j in from..self.h.ncols() {
             let x = self.v.col_as_slice(j).to_vec();
             let w = match &self.bv {
@@ -418,7 +418,7 @@ impl<T: Field> Krylov<T> {
             let mut h = zeros::<T>(j + 1);
             let beta = self.append(p, j + 1, w, &mut h)?;
             for (i, &h) in h.iter().enumerate() {
-                self.h[(i, j)] = match symmetric {
+                self.h[(i, j)] = match lanczos {
                     true if i < j => self.h[(j, i)].conj(),
                     true => T::parts(h.re(), 0.0),
                     false => h,
@@ -677,7 +677,8 @@ fn iterate<T: Field>(
     let own = tol.max(16.0 * T::EPS);
     let (mut from, mut iterations, mut locked, mut purged) = (0, 0, 0, 0);
     loop {
-        krylov.expand(problem, from, symmetric)?;
+        // ARPACK takes a complex Hermitian problem by its Arnoldi process.
+        krylov.expand(problem, from, symmetric && !T::Item::DTYPE.is_complex())?;
         iterations += 1;
         let h = krylov.h.as_ref().submatrix(0, 0, ncv, ncv);
         let (values, vectors) = ritz(h, symmetric, locked)?;
@@ -850,10 +851,11 @@ fn solve_problem<T: Field>(
         pairs.push(Pair { value, re, im });
     }
 
-    // eigsh gives ascending eigenvalues, or without vectors and shift the most wanted last, as eigs does.
+    // The order of SciPy's: eigsh gives ascending eigenvalues, or without vectors and shift the most wanted last; eigs
+    // gives the most wanted first, or without vectors last.
     if symmetric && (!values_only || !regular || options.which == Which::BothEnds) {
         pairs.sort_by(|a, b| a.value.re.total_cmp(&b.value.re));
-    } else {
+    } else if symmetric || values_only {
         pairs.reverse();
     }
 

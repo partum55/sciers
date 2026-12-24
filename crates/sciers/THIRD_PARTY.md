@@ -292,3 +292,19 @@ Copyright (c) 2006, Systems Optimization Laboratory. All rights reserved.
 Nicolas Guidotti. BSD-3-Clause (the three conditions and the disclaimer are those above):
 
 Copyright (C) 2025 Nicolas Guidotti and Stefan Guttel. All rights reserved.
+
+## sparse.linalg: eigenvalues and singular values
+
+`python/sciers/sparse/linalg/_eigen.py` follows `scipy/sparse/linalg/_eigen/arpack/arpack.py` (the signatures, checks,
+inverses of shift-invert and exceptions of `eigs` and `eigsh`), `_svds.py` (the checks of `svds`) and `lobpcg/lobpcg.py`,
+and `sparse::linalg::eigen` follows `lobpcg.py` (`lobpcg`) and `_svds.py` (`svds` by the Gram matrix), under SciPy's
+license above.
+
+The restarts of `eigs`, `eigsh` and the `'propack'` solver of `svds` are written from the papers that the modules name.
+The convergence test, the number of vectors that a restart keeps, the shift-invert, buckling and Cayley modes, their back
+transformations and the purification of their vectors follow ARPACK as SciPy ships it
+(`scipy/sparse/linalg/_eigen/arpack/arnaud`, a C translation of ARPACK); no PROPACK code is used. ARPACK is under
+BSD-3-Clause (the three conditions and the disclaimer are those above, with the copyright holders in place of SciPy's
+in the third):
+
+Copyright (c) 1996-2008 Rice University. Developed by D.C. Sorensen, R.B. Lehoucq, C. Yang, and K. Maschhoff.

@@ -255,7 +255,7 @@ def _eigs(hermitian, A, k, M, sigma, which, v0, ncv, maxiter, tol, return_eigenv
         solve = _shifted_inverse(A, M, sigma, False, tol) if OPinv is None else _dense(OPinv)
     if which not in ("LM", "SM", "LR", "SR", "LI", "SI"):
         raise ValueError("Parameter which must be one of LM SM LR SR LI SI")
-    symmetric = hermitian and (sigma is None or np.imag(sigma) == 0)
+    symmetric = hermitian and (sigma is None or bool(np.imag(sigma) == 0))
     return _solve(symmetric, A, k, which, M, solve, sigma, "normal", imaginary, v0, ncv, maxiter, tol,
                   return_eigenvectors, rng)
 

@@ -632,6 +632,30 @@ Not yet implemented: the 2-norm of a sparse matrix in `norm`, which needs `svds`
 
 ### Eigenvalues and singular values
 
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `eigs`, `eigsh` | `eigs`, `eigsh`, `EigenOptions` | yes |
+| `ArpackError`, `ArpackNoConvergence` | no: `Eigen::converged` | yes |
+| `lobpcg` | `lobpcg`, `LobpcgOptions` | yes |
+| `svds` | `svds`, `SvdsOptions` | yes |
+
+All modes of SciPy's are there, on dense and sparse matrices and on operators.
+
+Differences:
+
+- **`eigs` and `eigsh` are not ARPACK.** Lanczos and Arnoldi processes with a thick (Krylov-Schur) restart, with ARPACK's
+  convergence test and transformations. Iteration counts differ, and so do the signs and phases of the eigenvectors and
+  which vectors span the eigenspace of a repeated eigenvalue. Without `v0` the start is drawn from `rng`, so it is
+  another one than SciPy's. The only codes of `ArpackError` are -1 (no convergence) and -9 (a zero starting vector).
+- **`which='SM'` without `sigma`** can take more products than ARPACK, as it can with either.
+- **The `'propack'` solver of `svds` is not PROPACK**, but the Golub-Kahan bidiagonalization with full
+  reorthogonalization and a thick restart. `maxiter` is the number of vectors of the basis, as SciPy documents.
+- **`svds` keeps the precision of `A`** where SciPy's `'lobpcg'` gives `float64` for a `float32` matrix.
+- **`lobpcg` prints less** with `verbosityLevel`, iterates in the widest of the dtypes of `X` and the operators, calls a
+  callable once more to learn its dtype, and does not warn of the in-place products of SciPy.
+- **A real `eigs` with a complex `sigma` and `return_eigenvectors=False`** gives the eigenvalues; SciPy gives zeros.
+- `longdouble` and object arrays are not taken.
+
 ## Not planned
 
 SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
@@ -640,4 +664,3 @@ SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `appr
 ## Not yet implemented
 
 - `stats`
-- `sparse`
