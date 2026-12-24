@@ -27,8 +27,10 @@
 //! same steps. See `THIRD_PARTY.md`. [`slsqp()`] and [`nnls()`] are written from the published
 //! methods.
 
+mod assignment;
 mod diff;
 mod hybrid;
+mod isotonic;
 mod lbfgsb;
 mod levenberg;
 mod linear;
@@ -43,8 +45,10 @@ mod slsqp;
 mod trust;
 mod vector;
 
+pub use assignment::linear_sum_assignment;
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
+pub use isotonic::{Isotonic, isotonic_regression};
 pub use lbfgsb::{LimitedMemory, lbfgsb};
 pub use levenberg::{LeastSquaresMinpack, LevenbergOptions, levenberg};
 pub use linear::{
