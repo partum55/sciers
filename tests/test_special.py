@@ -271,8 +271,12 @@ def test_stub_matches():
     import ast
     import pathlib
 
-    stub = ast.parse(pathlib.Path(so.__file__).with_suffix(".pyi").read_text())
-    names = {node.name for node in stub.body if isinstance(node, ast.FunctionDef)}
-    names |= {node.target.id for node in stub.body if isinstance(node, ast.AnnAssign)}
+    names = set()
+    for path in pathlib.Path(so.__file__).parent.glob("*.pyi"):
+        for node in ast.parse(path.read_text()).body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+                names.add(node.name)
+            elif isinstance(node, ast.AnnAssign):
+                names.add(node.target.id)
     assert set(so.__all__) == names
     assert all(getattr(so, name).__doc__ for name in so.__all__)

@@ -10,7 +10,7 @@ import math as _math
 
 import numers as _nm
 
-from ._sciers import _special
+from .._sciers import _special
 
 __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv", "betaincinv", "betaln", "binom",
            "boxcox", "chdtr", "chdtrc", "chdtri", "comb", "dawsn", "digamma", "ellipe", "ellipk", "ellipkm1", "entr",

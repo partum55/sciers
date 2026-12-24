@@ -11,13 +11,13 @@ from operator import index as _index
 
 import numers as _nm
 
-from . import linalg as _la
-from ._sciers import _optimize
-from .sparse import csr_array as _csr_array
-from .sparse import issparse as _issparse
-from .sparse.linalg import LinearOperator as _LinearOperator
-from .sparse.linalg import aslinearoperator as _aslinearoperator
-from .sparse.linalg._interface import _native
+from .. import linalg as _la
+from .._sciers import _optimize
+from ..sparse import csr_array as _csr_array
+from ..sparse import issparse as _issparse
+from ..sparse.linalg import LinearOperator as _LinearOperator
+from ..sparse.linalg import aslinearoperator as _aslinearoperator
+from ..sparse.linalg._interface import _native
 
 __all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
            "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
