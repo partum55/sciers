@@ -334,13 +334,23 @@ pub(crate) fn report<T: Field>(callback: &mut Option<Callback<'_>>, x: &[T]) -> 
     }
 }
 
+/// Partial sums side by side, which the compiler turns into vector instructions; one running
+/// sum of floats it has to add in order.
+const LANES: usize = 8;
+
 /// The inner product, conjugating `x`.
 pub(crate) fn dot<T: Field>(x: &[T], y: &[T]) -> T {
-    let mut sum = T::zero();
-    for (&x, &y) in x.iter().zip(y) {
-        sum += x.conj() * y;
+    let mut sums = [T::zero(); LANES];
+    let (xs, ys) = (x.chunks_exact(LANES), y.chunks_exact(LANES));
+    for (&x, &y) in xs.remainder().iter().zip(ys.remainder()) {
+        sums[0] += x.conj() * y;
     }
-    sum
+    for (x, y) in xs.zip(ys) {
+        for i in 0..LANES {
+            sums[i] += x[i].conj() * y[i];
+        }
+    }
+    sums.into_iter().fold(T::zero(), |sum, s| sum + s)
 }
 
 /// The larger, or NaN if either is.
@@ -350,13 +360,22 @@ pub(crate) fn max(a: f64, b: f64) -> f64 {
 
 /// The Euclidean norm, without overflow or underflow on the way.
 pub(crate) fn nrm2<T: Field>(x: &[T]) -> f64 {
+    let square = |v: &T, scale: f64| {
+        let (re, im) = (v.re() * scale, v.im() * scale);
+        re * re + im * im
+    };
     let squares = |scale: f64| {
-        x.iter()
-            .map(|v| {
-                let (re, im) = (v.re() * scale, v.im() * scale);
-                re * re + im * im
-            })
-            .sum::<f64>()
+        let chunks = x.chunks_exact(LANES);
+        let mut sums = [0.0; LANES];
+        for v in chunks.remainder() {
+            sums[0] += square(v, scale);
+        }
+        for chunk in chunks {
+            for i in 0..LANES {
+                sums[i] += square(&chunk[i], scale);
+            }
+        }
+        sums.iter().sum::<f64>()
     };
     let sum = squares(1.0);
     if (1e-200..1e200).contains(&sum) || sum.is_nan() {
