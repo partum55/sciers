@@ -16,6 +16,7 @@ from ._data import _data_matrix, _minmax_mixin
 from ._index import _broadcast_arrays, _validate_indices
 from ._matrix import spmatrix
 from ._sparsetools import (
+    coo_dense_nd,
     coo_matmat_dense,
     coo_matmat_dense_nd,
     coo_matvec,
@@ -309,6 +310,8 @@ class _coo_base(_data_matrix, _minmax_mixin):
     resize.__doc__ = _spbase.resize.__doc__
 
     def toarray(self, order=None, out=None):
+        if out is None and order in (None, 'C'):
+            return coo_dense_nd(self.shape, self.coords, self.data)
         B = self._process_toarray_args(order, out)
         fortran = int(B.flags.f_contiguous)
         if not fortran and not B.flags.c_contiguous:

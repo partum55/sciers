@@ -458,7 +458,7 @@ Differences from SciPy:
 | SciPy | Rust (`sciers::sparse`) | Python (`sciers.sparse`) |
 | --- | --- | --- |
 | `csr`, `csc` and `bsr` arrays and matrices | yes (`Compressed`) | yes |
-| `coo` arrays (of any dimension) and matrices | to compressed, dense and products (`coo_*`) | yes |
+| `coo` arrays (of any dimension) and matrices | to compressed, dense and products (`Coo`) | yes |
 | `dia` arrays and matrices | yes (`Diagonals`) | yes |
 | `dok` and `lil` arrays and matrices | no | yes |
 | `eye*`, `diags*`, `spdiags`, `identity`, `kron`, `kronsum`, `*stack`, `block_*`, `bmat`, `random*`, `rand` | no | yes |

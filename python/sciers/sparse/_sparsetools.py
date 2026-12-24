@@ -73,7 +73,7 @@ def csr_matmat_maxnnz(M, N, ap, aj, bp, bj):
 
 def csr_matmat(M, N, ap, aj, ax, bp, bj, bx, cp, cj, cx):
     K = len(bp) - 1
-    _put(_s.matmul(_m(M, K, ap, aj, ax), _m(K, N, bp, bj, bx)), cp, cj, cx)
+    _put(_s.matmul(_m(M, K, ap, aj, ax), _m(K, N, bp, bj, bx), len(cj)), cp, cj, cx)
 
 
 def csr_tocsc(M, N, ap, aj, ax, bp, bi, bx):
@@ -91,6 +91,11 @@ def csr_count_blocks(M, N, R, C, ap, aj):
 def csr_todense(M, N, ap, aj, ax, out):
     out = out.reshape(M, N)
     out += _s.to_dense(_m(M, N, ap, aj, ax))
+
+
+def csr_dense(M, N, ap, aj, ax):
+    """:func:`csr_todense` into a new array."""
+    return _s.to_dense(_m(M, N, ap, aj, ax))
 
 
 def get_csr_submatrix(M, N, ap, aj, ax, ir0, ir1, ic0, ic1):
@@ -181,7 +186,7 @@ def bsr_matmat(maxnnz, n_brow, n_bcol, R, C, n, ap, aj, ax, bp, bj, bx, cp, cj, 
     K = len(bp) - 1
     a = _m(n_brow * R, K * n, ap, aj, ax, (R, n))
     b = _m(K * n, n_bcol * C, bp, bj, bx, (n, C))
-    _put(_s.matmul(a, b), cp, cj, cx)
+    _put(_s.matmul(a, b, maxnnz), cp, cj, cx)
 
 
 def bsr_transpose(n_brow, n_bcol, R, C, ap, aj, ax, bp, bj, bx):
@@ -213,6 +218,11 @@ def coo_todense_nd(shape, coords, data, out, fortran):
     """``out`` is the flat view of the dense array in its memory order."""
     dense = _s.coo_to_dense(shape, coords, data)
     out += dense.ravel(order="F" if fortran else "C")
+
+
+def coo_dense_nd(shape, coords, data):
+    """:func:`coo_todense_nd` into a new array, in C order."""
+    return _s.coo_to_dense(shape, coords, data)
 
 
 def coo_todense(M, N, nnz, row, col, data, out, fortran):

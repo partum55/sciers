@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use sciers::Array;
-use sciers::sparse::{BinOp, Compressed, Diagonals, coo_to_compressed, coo_to_dense};
+use sciers::sparse::{BinOp, Compressed, Coo, Diagonals};
 
 const ROWS: usize = 4;
 const COLS: usize = 6;
@@ -32,8 +32,13 @@ fn triplets() -> impl Strategy<Value = (Array, Array, Array, Vec<f64>)> {
     })
 }
 
+fn coo(row: &Array, col: &Array, data: &Array) -> Coo {
+    Coo::new(&[ROWS, COLS], &[row.clone(), col.clone()], data).unwrap()
+}
+
 fn compressed(row: &Array, col: &Array, data: &Array) -> Compressed {
-    coo_to_compressed(ROWS, COLS, row, col, data)
+    coo(row, col, data)
+        .to_compressed()
         .unwrap()
         .sort_indices()
         .unwrap()
@@ -53,7 +58,9 @@ proptest! {
         let (a, b) = (compressed(&row, &col, &data), compressed(&r2, &c2, &d2));
         prop_assert!(a.has_canonical_format().unwrap());
         prop_assert_eq!(vec(&a.to_dense().unwrap()), dense.clone());
-        prop_assert_eq!(vec(&coo_to_dense(&[ROWS, COLS], &[row, col], &data).unwrap()), dense.clone());
+        prop_assert_eq!(vec(&coo(&row, &col, &data).to_dense().unwrap()), dense.clone());
+        let ones = array(vec![1.0_f64; COLS], &[COLS]);
+        prop_assert_eq!(vec(&coo(&row, &col, &data).matmul_dense(&ones).unwrap()), vec(&a.matmul_dense(&ones).unwrap()));
         prop_assert_eq!(vec(&a.transposed().unwrap().to_dense().unwrap()), transposed_dense(&dense));
 
         let sum: Vec<f64> = dense.iter().zip(&other).map(|(x, y)| x + y).collect();

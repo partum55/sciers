@@ -52,7 +52,8 @@ fn check_pointers<I: Index>(p: &[I], rows: usize, len: usize) -> Result<usize> {
             "index pointer size should be the number of rows plus one",
         ));
     }
-    if p[0] != I::NIL || p.windows(2).any(|w| w[0] > w[1]) {
+    // Folds, unlike `any` and `all`, are vectorized: these checks run before every operation.
+    if p[0] != I::NIL || p.windows(2).fold(false, |bad, w| bad | (w[0] > w[1])) {
         return Err(invalid(
             "index pointer should start with 0 and be non-decreasing",
         ));
@@ -68,8 +69,7 @@ fn check_pointers<I: Index>(p: &[I], rows: usize, len: usize) -> Result<usize> {
 
 /// Checks that all of `idx` are in `0..n`.
 fn check_range<I: Index>(idx: &[I], n: usize) -> Result<()> {
-    // A negative index becomes a huge one.
-    match idx.iter().all(|&j| j.at() < n) {
+    match idx.iter().fold(true, |ok, &j| ok & j.below(n)) {
         true => Ok(()),
         false => Err(invalid("index out of bounds")),
     }
@@ -117,9 +117,34 @@ fn dot<I: Index, T: Value>(
     transpose: bool,
 ) {
     let (r, c) = block;
-    if (r, c, k) == (1, 1, 1) && !transpose {
-        for (i, y) in y.iter_mut().enumerate() {
-            *y = row(p, i).fold(*y, |s, n| s.add(a[n].mul(x[j[n].at()])));
+    if (r, c) == (1, 1) {
+        match (transpose, k) {
+            (false, 1) => {
+                for (i, y) in y.iter_mut().enumerate() {
+                    *y = row(p, i).fold(*y, |s, n| s.add(a[n].mul(x[j[n].at()])));
+                }
+            }
+            (true, 1) => {
+                for (i, &x) in x.iter().enumerate() {
+                    for n in row(p, i) {
+                        let y = &mut y[j[n].at()];
+                        *y = y.add(a[n].mul(x));
+                    }
+                }
+            }
+            _ => {
+                for i in 0..p.len() - 1 {
+                    for n in row(p, i) {
+                        let (to, from) = match transpose {
+                            false => (i, j[n].at()),
+                            true => (j[n].at(), i),
+                        };
+                        for (y, &x) in y[to * k..][..k].iter_mut().zip(&x[from * k..][..k]) {
+                            *y = y.add(a[n].mul(x));
+                        }
+                    }
+                }
+            }
         }
         return;
     }
@@ -473,7 +498,8 @@ impl Compressed {
         })
     }
 
-    fn with<I: Index, T: Value>(
+    /// A matrix of arrays that are known to be right.
+    pub(super) fn with<I: Index, T: Value>(
         rows: usize,
         cols: usize,
         block: (usize, usize),
@@ -564,7 +590,14 @@ impl Compressed {
     /// The sparse product `self * other`. Its columns are not sorted; entries that sum to zero are left out unless
     /// there are blocks. The indices are `int64` if the entries are too many for `int32`.
     pub fn matmul(&self, other: &Compressed) -> Result<Compressed> {
-        let size = self.matmul_size(other)?;
+        self.matmul_sized(other, self.matmul_size(other)?)
+    }
+
+    /// [`matmul`](Self::matmul) for who has called [`matmul_size`](Self::matmul_size) and has its result, `size`.
+    pub fn matmul_sized(&self, other: &Compressed, size: usize) -> Result<Compressed> {
+        if self.block_cols() != other.block_rows() || self.block.1 != other.block.0 {
+            return Err(invalid("dimension mismatch"));
+        }
         let (mut a, mut b) = self.common(other)?;
         if i32::try_from(size).is_err() {
             let value = a.data.dtype();

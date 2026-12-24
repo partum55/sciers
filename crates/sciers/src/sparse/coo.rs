@@ -1,6 +1,6 @@
 //! Matrices in coordinate (COO) and diagonal (DIA) form, on the kernels of SciPy's `sparsetools` (`coo.h`, `dia.h`).
 
-use numers::{Array, Error, Result};
+use numers::{Array, DType, Error, Result};
 
 use super::Compressed;
 use super::value::{
@@ -20,19 +20,18 @@ fn coordinates(shape: &[usize], coords: &[Array], nnz: usize) -> Result<Vec<Vec<
         .iter()
         .zip(shape)
         .map(|(c, &n)| {
-            index_dtype(&[c])?;
-            let c = elements::<i64>(c)?;
             if c.len() != nnz {
                 return Err(invalid("all index and data arrays must have the same size"));
             }
-            c.iter()
+            with_index!(index_dtype(&[c])?, I => elements::<I>(c)?
+                .iter()
                 .map(|&i| {
-                    usize::try_from(i)
+                    usize::try_from(i.wide())
                         .ok()
                         .filter(|&i| i < n)
                         .ok_or_else(|| invalid("index out of bounds"))
                 })
-                .collect()
+                .collect())
         })
         .collect()
 }
@@ -55,98 +54,123 @@ fn flat(
     axes.fold(0, |at, d| at * shape[d] + coords[d][n])
 }
 
-/// The CSR matrix of `rows` by `cols` with the value `data[n]` at `(row[n], col[n])`. The entries of a row keep their
-/// order, duplicates included.
-pub fn coo_to_compressed(
-    rows: usize,
-    cols: usize,
-    row: &Array,
-    col: &Array,
-    data: &Array,
-) -> Result<Compressed> {
-    let n = data.len();
-    let mut index = index_dtype(&[row, col])?;
-    if i32::try_from(n.max(cols)).is_err() {
-        index = numers::DType::I64;
-    }
-    let value = value_dtype(&[data])?;
-    let c = coordinates(&[rows, cols], &[row.clone(), col.clone()], n)?;
-    with_index!(index, I => with_value!(value, T => {
-        let a = elements::<T>(data)?;
-        let mut ptr = vec![0usize; rows + 1];
-        for &i in &c[0] {
-            ptr[i + 1] += 1;
-        }
-        for i in 0..rows {
-            ptr[i + 1] += ptr[i];
-        }
-        let mut free = ptr.clone();
-        let (mut j, mut x) = (vec![I::NIL; n], vec![<T as Value>::ZERO; n]);
-        for ((&i, &k), &v) in c[0].iter().zip(&c[1]).zip(a.iter()) {
-            j[free[i]] = I::of(k);
-            x[free[i]] = v;
-            free[i] += 1;
-        }
-        let p: Vec<I> = ptr.into_iter().map(I::of).collect();
-        Compressed::new(rows, cols, &array(p)?, &array(j)?, &array(x)?)
-    }))
+/// A sparse array by the coordinates of its entries, of any dimension: `data[n]` is at `coords[d][n]` along each axis
+/// `d`. Entries at the same place add up.
+#[derive(Clone, Debug)]
+pub struct Coo {
+    shape: Vec<usize>,
+    coords: Vec<Vec<usize>>,
+    index: DType,
+    data: Array,
 }
 
-/// The dense array of `shape` with the values `data` at `coords`, one array of coordinates for each axis. Values at
-/// the same place add up.
-pub fn coo_to_dense(shape: &[usize], coords: &[Array], data: &Array) -> Result<Array> {
-    let c = coordinates(shape, coords, data.len())?;
-    let len = size(shape)?;
-    with_value!(value_dtype(&[data])?, T => {
-        let a = elements::<T>(data)?;
-        let mut y = vec![<T as Value>::ZERO; len];
-        for (n, &v) in a.iter().enumerate() {
-            let at = flat(&c, shape, n, 0..shape.len());
-            y[at] = y[at].add(v);
+impl Coo {
+    /// An array of `shape` from one array of coordinates, `int32` or `int64`, for each axis.
+    pub fn new(shape: &[usize], coords: &[Array], data: &Array) -> Result<Coo> {
+        if data.ndim() != 1 {
+            return Err(invalid("all index and data arrays must have the same size"));
         }
-        Array::from_vec(y, shape)
-    })
-}
+        Ok(Coo {
+            shape: shape.to_vec(),
+            coords: coordinates(shape, coords, data.len())?,
+            index: index_dtype(&coords.iter().collect::<Vec<_>>())?,
+            data: data.clone(),
+        })
+    }
 
-/// The product of the sparse array at `coords` with `x`, over the last axis of the array.
-///
-/// `x` is a vector, and the result has the other axes of `shape`; or `x` has the shape `(..., n, k)` with the axes of
-/// `shape` before the last two, and the result has `(..., m, k)`.
-pub fn coo_matmul_dense(
-    shape: &[usize],
-    coords: &[Array],
-    data: &Array,
-    x: &Array,
-) -> Result<Array> {
-    let c = coordinates(shape, coords, data.len())?;
-    let d = shape.len();
-    let xs = x.shape();
-    let (k, batch) = match xs.len() {
-        1 => (1, 0),
-        n if n == d && d > 1 => (xs[d - 1], d - 2),
-        _ => return Err(invalid("dimension mismatch")),
-    };
-    if xs[batch] != shape[d - 1] || xs[..batch] != shape[..batch] {
-        return Err(invalid("dimension mismatch"));
+    pub fn shape(&self) -> &[usize] {
+        &self.shape
     }
-    let mut out = shape[..d - 1].to_vec();
-    if xs.len() > 1 {
-        out.push(k);
+
+    /// The coordinates, one vector for each axis.
+    pub fn coords(&self) -> &[Vec<usize>] {
+        &self.coords
     }
-    let len = size(&out)?;
-    let n = shape[d - 1];
-    with_value!(value_dtype(&[data, x])?, T => {
-        let (a, x) = (elements::<T>(data)?, elements::<T>(x)?);
-        let mut y = vec![<T as Value>::ZERO; len];
-        for (e, &v) in a.iter().enumerate() {
-            let to = flat(&c, shape, e, 0..d - 1) * k;
-            let from = (flat(&c, shape, e, 0..batch) * n + c[d - 1][e]) * k;
-            for (y, &x) in y[to..to + k].iter_mut().zip(&x[from..from + k]) {
-                *y = y.add(v.mul(x));
+
+    pub fn data(&self) -> &Array {
+        &self.data
+    }
+
+    /// The CSR matrix of a 2-D array. The entries of a row keep their order, duplicates included.
+    pub fn to_compressed(&self) -> Result<Compressed> {
+        let &[rows, cols] = self.shape.as_slice() else {
+            return Err(invalid("only 2-D arrays have compressed rows"));
+        };
+        let (c, n) = (&self.coords, self.data.len());
+        let index = match i32::try_from(n.max(cols)) {
+            Ok(_) => self.index,
+            Err(_) => DType::I64,
+        };
+        with_index!(index, I => with_value!(value_dtype(&[&self.data])?, T => {
+            let a = elements::<T>(&self.data)?;
+            let mut ptr = vec![0usize; rows + 1];
+            for &i in &c[0] {
+                ptr[i + 1] += 1;
             }
+            for i in 0..rows {
+                ptr[i + 1] += ptr[i];
+            }
+            let mut free = ptr.clone();
+            let (mut j, mut x) = (vec![I::NIL; n], vec![<T as Value>::ZERO; n]);
+            for ((&i, &k), &v) in c[0].iter().zip(&c[1]).zip(a.iter()) {
+                j[free[i]] = I::of(k);
+                x[free[i]] = v;
+                free[i] += 1;
+            }
+            let p: Vec<I> = ptr.into_iter().map(I::of).collect();
+            Compressed::with(rows, cols, (1, 1), (p, j, x))
+        }))
+    }
+
+    /// The dense array.
+    pub fn to_dense(&self) -> Result<Array> {
+        let len = size(&self.shape)?;
+        with_value!(value_dtype(&[&self.data])?, T => {
+            let a = elements::<T>(&self.data)?;
+            let mut y = vec![<T as Value>::ZERO; len];
+            for (n, &v) in a.iter().enumerate() {
+                let at = flat(&self.coords, &self.shape, n, 0..self.shape.len());
+                y[at] = y[at].add(v);
+            }
+            Array::from_vec(y, &self.shape)
+        })
+    }
+
+    /// The product with `x`, over the last axis of the array.
+    ///
+    /// `x` is a vector, and the result has the other axes of the array; or `x` has the shape `(..., n, k)` with the
+    /// axes of the array before the last two, and the result has `(..., m, k)`.
+    pub fn matmul_dense(&self, x: &Array) -> Result<Array> {
+        let (shape, c) = (&self.shape, &self.coords);
+        let d = shape.len();
+        let xs = x.shape();
+        let (k, batch) = match xs.len() {
+            1 => (1, 0),
+            n if n == d && d > 1 => (xs[d - 1], d - 2),
+            _ => return Err(invalid("dimension mismatch")),
+        };
+        if xs[batch] != shape[d - 1] || xs[..batch] != shape[..batch] {
+            return Err(invalid("dimension mismatch"));
         }
-        Array::from_vec(y, &out)
-    })
+        let mut out = shape[..d - 1].to_vec();
+        if xs.len() > 1 {
+            out.push(k);
+        }
+        let len = size(&out)?;
+        let n = shape[d - 1];
+        with_value!(value_dtype(&[&self.data, x])?, T => {
+            let (a, x) = (elements::<T>(&self.data)?, elements::<T>(x)?);
+            let mut y = vec![<T as Value>::ZERO; len];
+            for (e, &v) in a.iter().enumerate() {
+                let to = flat(c, shape, e, 0..d - 1) * k;
+                let from = (flat(c, shape, e, 0..batch) * n + c[d - 1][e]) * k;
+                for (y, &x) in y[to..to + k].iter_mut().zip(&x[from..from + k]) {
+                    *y = y.add(v.mul(x));
+                }
+            }
+            Array::from_vec(y, &out)
+        })
+    }
 }
 
 /// A matrix by its diagonals: `data[d, j]` is the element in column `j` of the diagonal `offsets[d]`, which is above

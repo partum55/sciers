@@ -1,7 +1,7 @@
 //! Sparse matrices: `scipy.sparse`.
 //!
-//! [`Compressed`] is CSR, and with it CSC (the same arrays for the transpose) and BSR; [`Diagonals`] is DIA; and the
-//! `coo_` functions take coordinate arrays. Values are booleans, integers, `float32`, `float64` or complex numbers,
+//! [`Compressed`] is CSR, and with it CSC (the same arrays for the transpose) and BSR; [`Coo`] is coordinates, of
+//! any dimension; and [`Diagonals`] is DIA. Values are booleans, integers, `float32`, `float64` or complex numbers,
 //! and indices `int32` or `int64`.
 //!
 //! ```
@@ -22,7 +22,7 @@ mod coo;
 mod value;
 
 pub use compressed::{BinOp, Compressed, expand_pointers};
-pub use coo::{Diagonals, coo_matmul_dense, coo_to_compressed, coo_to_dense};
+pub use coo::{Coo, Diagonals};
 
 pub mod csgraph;
 pub mod linalg;

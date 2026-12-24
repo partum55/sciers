@@ -3,7 +3,7 @@
 use numers::Array;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use sciers::sparse::{self, BinOp, Compressed, Diagonals};
+use sciers::sparse::{self, BinOp, Compressed, Coo, Diagonals};
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
@@ -53,8 +53,8 @@ fn matmul_size(py: Python<'_>, a: Matrix, b: Matrix) -> PyResult<usize> {
 }
 
 #[pyfunction]
-fn matmul<'py>(py: Python<'py>, a: Matrix, b: Matrix) -> PyResult<Arrays<'py>> {
-    arrays(py, run(py, || a.0.matmul(&b.0))?)
+fn matmul<'py>(py: Python<'py>, a: Matrix, b: Matrix, size: usize) -> PyResult<Arrays<'py>> {
+    arrays(py, run(py, || a.0.matmul_sized(&b.0, size))?)
 }
 
 #[pyfunction]
@@ -171,6 +171,11 @@ fn expand_pointers<'py>(py: Python<'py>, indptr: Arg) -> Object<'py> {
     to_python(py, run(py, || sparse::expand_pointers(&indptr.0))?)
 }
 
+fn coo(shape: &[usize], coords: Vec<Arg>, data: &Arg) -> numers::Result<Coo> {
+    let coords: Vec<Array> = coords.into_iter().map(|c| c.0).collect();
+    Coo::new(shape, &coords, &data.0)
+}
+
 #[pyfunction]
 fn coo_to_compressed<'py>(
     py: Python<'py>,
@@ -181,13 +186,9 @@ fn coo_to_compressed<'py>(
     data: Arg,
 ) -> PyResult<Arrays<'py>> {
     let m = run(py, || {
-        sparse::coo_to_compressed(rows, cols, &row.0, &col.0, &data.0)
+        coo(&[rows, cols], vec![row, col], &data)?.to_compressed()
     })?;
     arrays(py, m)
-}
-
-fn coordinates(coords: Vec<Arg>) -> Vec<Array> {
-    coords.into_iter().map(|c| c.0).collect()
 }
 
 #[pyfunction]
@@ -197,8 +198,7 @@ fn coo_to_dense<'py>(
     coords: Vec<Arg>,
     data: Arg,
 ) -> Object<'py> {
-    let coords = coordinates(coords);
-    let y = run(py, || sparse::coo_to_dense(&shape, &coords, &data.0))?;
+    let y = run(py, || coo(&shape, coords, &data)?.to_dense())?;
     to_python(py, y)
 }
 
@@ -210,10 +210,7 @@ fn coo_matmul_dense<'py>(
     data: Arg,
     x: Arg,
 ) -> Object<'py> {
-    let coords = coordinates(coords);
-    let y = run(py, || {
-        sparse::coo_matmul_dense(&shape, &coords, &data.0, &x.0)
-    })?;
+    let y = run(py, || coo(&shape, coords, &data)?.matmul_dense(&x.0))?;
     to_python(py, y)
 }
 

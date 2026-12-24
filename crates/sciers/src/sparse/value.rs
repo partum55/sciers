@@ -13,10 +13,12 @@ pub(crate) trait Index: Item + Ord {
     fn wide(self) -> i64;
     fn of(n: usize) -> Self;
     fn signed(n: i64) -> Self;
+    /// Whether this is in `0..n`, compared in the width of the index so that the compiler can vectorize it.
+    fn below(self, n: usize) -> bool;
 }
 
 macro_rules! index {
-    ($($t:ty),*) => {$(
+    ($($t:ty, $u:ty);*) => {$(
         impl Index for $t {
             const NIL: Self = 0;
             #[inline]
@@ -35,10 +37,15 @@ macro_rules! index {
             fn signed(n: i64) -> Self {
                 n as $t
             }
+            #[inline]
+            fn below(self, n: usize) -> bool {
+                // Negative ones are huge when unsigned.
+                (self as $u) < n.min(<$t>::MAX as usize + 1) as $u
+            }
         }
     )*};
 }
-index!(i32, i64);
+index!(i32, u32; i64, u64);
 
 /// The arithmetic of a value: integers wrap, booleans add with *or* and multiply with *and*, complex numbers are
 /// ordered by their real and then their imaginary parts, and integers divided by zero give zero.

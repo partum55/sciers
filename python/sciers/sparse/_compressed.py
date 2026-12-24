@@ -12,6 +12,7 @@ from ._base import SparseEfficiencyWarning, _spbase, as_operand, issparse, sparr
 from ._data import _data_matrix, _minmax_mixin
 from ._index import IndexMixin
 from ._sparsetools import (
+    csr_dense,
     csr_diagonal,
     csr_eliminate_zeros,
     csr_has_canonical_format,
@@ -965,7 +966,12 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
 
     def toarray(self, order=None, out=None):
         if out is None and order is None:
-            order = self._swap('cf')[0]
+            order = self._swap('CF')[0]
+        if out is None and order in ('C', 'F'):
+            # Into a new array, without first making one of zeros.
+            x = self.tocsr() if order == 'C' or self.ndim == 1 else self.tocsc()
+            dense = csr_dense(*x._swap(x._shape_as_2d), x.indptr, x.indices, x.data)
+            return (dense if x.format == 'csr' else dense.T).reshape(self.shape)
         out = self._process_toarray_args(order, out)
         if not (out.flags.c_contiguous or out.flags.f_contiguous):
             raise ValueError('Output array must be C or F contiguous')
