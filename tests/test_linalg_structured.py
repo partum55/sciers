@@ -426,3 +426,12 @@ def test_empty():
         same(mine, theirs)
     same(ours.circulant([]), sl.circulant([]))
     same(ours.khatri_rao(empty, empty), sl.khatri_rao(empty, empty))
+
+
+@pytest.mark.parametrize("dc, db", [("float32", "float32"), ("complex64", "float32"), ("float16", "float16"),
+                                    ("float32", "float64"), ("float32", "int8")])
+def test_solve_circulant_keeps_single_precision(dc, db):
+    c, b = np.array([3, 1, 0], dc), np.ones(3, db)
+    mine, theirs = np.asarray(ours.solve_circulant(c, b)), sl.solve_circulant(c, b)
+    assert mine.dtype == theirs.dtype
+    np.testing.assert_allclose(mine, theirs, rtol=1e-6)

@@ -406,6 +406,9 @@ def solve_circulant(c, b, singular="raise", tol=None, caxis=-1, baxis=0, outaxis
         single = solve_circulant(_nm.arange(3, dtype=c.dtype), _nm.ones(3, dtype=b.dtype))
         return _nm.empty_like(b, dtype=single.dtype)
     x = _rs.solve_circulant(_nm.moveaxis(c, caxis, -1), _nm.moveaxis(b, baxis, -1), singular != "raise", tol)
+    # As SciPy, whose transforms stay in single precision if both arrays are in it or narrower.
+    if all(a.dtype in (_nm.float16, _nm.float32, _nm.complex64) for a in (c, b)):
+        x = x.astype(_nm.complex64 if x.dtype.kind == "c" else _nm.float32)
     return x if outaxis == -1 else _nm.moveaxis(x, -1, outaxis)
 
 

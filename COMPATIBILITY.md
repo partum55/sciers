@@ -57,10 +57,8 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 
 ### Not yet implemented
 
-Generalized problems in `eig`, `schur`, `hessenberg`, `qz`, `ldl`, `polar`, matrix functions other than `expm`, special
-matrices, banded and tridiagonal eigenvalue problems, `solveh_banded`, `cholesky_banded`, `solve_toeplitz`,
-`solve_sylvester` and the other matrix equations, `subspace_angles`, the updates of factorizations (`qr_update` and
-the like), and the `blas` and `lapack` modules.
+Generalized problems in `eig`, `schur`, `hessenberg`, `qz`, matrix functions other than `expm`, `solve_sylvester` and
+the other matrix equations, and the `blas` and `lapack` modules.
 
 ### Structured matrices and the updates of factorizations
 
