@@ -44,9 +44,9 @@ use crate::par;
 pub use bessel::{i0, i0e, i1, i1e, iv, ive, j0, j1, jv, k0, k0e, k1, k1e, kv, kve, y0, y1, yv};
 pub use combinatorics::{bernoulli, euler, stirling2};
 pub use elementary::{
-    agm, boxcox, boxcox1p, cbrt, cexp2, cexp10, cexpm1, clog1p, cosdg, cosm1, cotdg, diric, entr,
-    exp2, exp10, expit, expm1, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div, log_expit, log1p,
-    logit, powm1, pseudo_huber, radian, rel_entr, round, sindg, softplus, tandg, xlog1py, xlogy,
+    agm, boxcox, boxcox1p, cbrt, cexpm1, clog1p, cosdg, cosm1, cotdg, diric, entr, exp2, exp10,
+    expit, expm1, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div, log_expit, log1p, logit, powm1,
+    pseudo_huber, radian, rel_entr, round, sindg, softplus, tandg, xlog1py, xlogy,
 };
 pub use elliptic::{
     celliprc, celliprd, celliprf, celliprg, celliprj, ellipeinc, ellipj, ellipkinc, elliprc,
@@ -266,8 +266,6 @@ impl Function {
             f,
         };
         Some(match name {
-            "exp2" => one(|x, y| y[0] = cexp2(x[0])),
-            "exp10" => one(|x, y| y[0] = cexp10(x[0])),
             "expm1" => one(|x, y| y[0] = cexpm1(x[0])),
             "log1p" => one(|x, y| y[0] = clog1p(x[0])),
             "elliprc" => complex(2, |x, y| y[0] = celliprc(x[0], x[1])),

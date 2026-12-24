@@ -26,6 +26,9 @@ trait Number:
     fn sqrt(self) -> Self;
     fn ln(self) -> Self;
     fn size(self) -> f64;
+    /// The base 2 logarithm of the number to divide by, for arguments whose sizes go from
+    /// `small` to `large`.
+    fn centre(small: f64, large: f64) -> f64;
     /// `1 + e` of the duplication for `RJ`, where `e` is the product of `(p - x) / (p + x)`
     /// over the three square roots `x`.
     fn one_plus_product(p: Self, x: [Self; 3], e: Self) -> Self;
@@ -45,6 +48,9 @@ impl Number for f64 {
     }
     fn size(self) -> f64 {
         self.abs()
+    }
+    fn centre(small: f64, large: f64) -> f64 {
+        0.5 * (small.log2() + large.log2())
     }
     fn one_plus_product(p: f64, x: [f64; 3], e: f64) -> f64 {
         if e > -0.5 {
@@ -77,6 +83,10 @@ impl Number for c64 {
     fn size(self) -> f64 {
         self.re.hypot(self.im)
     }
+    // Division of complex numbers squares the divisor, so that nothing may be large.
+    fn centre(_: f64, large: f64) -> f64 {
+        large.log2()
+    }
     fn has_nan(self) -> bool {
         self.re.is_nan() || self.im.is_nan()
     }
@@ -93,14 +103,16 @@ fn scaled<T: Number, const N: usize>(mut x: [T; N]) -> ([T; N], f64) {
     if large == 0.0 || !large.is_finite() || (small > 1e-60 && large < 1e60) {
         return (x, 1.0);
     }
-    let root = 2.0_f64.powi(((small.log2() + large.log2()) / 4.0).round() as i32);
+    let root = 2.0_f64.powi((T::centre(small, large) / 2.0).round() as i32);
     for v in &mut x {
-        *v = *v / T::of(root) / T::of(root);
+        // A product, as the division of complex numbers would lose the smallest.
+        *v = *v * T::of(1.0 / root) * T::of(1.0 / root);
     }
     (x, root)
 }
 
-/// The most steps of the duplication; each divides the spread of the arguments by 4.
+/// The most steps of the duplication; each divides the spread of the arguments by 4, but that of
+/// `RJ` from a `p` far above the others takes hundreds.
 const STEPS: usize = 1000;
 
 fn rf<T: Number>(x: T, y: T, z: T) -> T {
@@ -114,7 +126,7 @@ fn rf<T: Number>(x: T, y: T, z: T) -> T {
             .max((mean - z).size());
     let (mut a, mut xn, mut yn, mut zn, mut power) = (mean, x, y, z, 1.0);
     for _ in 0..STEPS {
-        if power * limit <= a.size() {
+        if power * limit <= a.size() || a.has_nan() {
             break;
         }
         let (sx, sy, sz) = (xn.sqrt(), yn.sqrt(), zn.sqrt());
@@ -131,7 +143,7 @@ fn rf<T: Number>(x: T, y: T, z: T) -> T {
     let series =
         T::of(1.0) - e2 * T::of(0.1) + e3 * T::of(1.0 / 14.0) + e2 * e2 * T::of(1.0 / 24.0)
             - e2 * e3 * T::of(3.0 / 44.0);
-    series / a.sqrt() / T::of(root)
+    series / a.sqrt() * T::of(1.0 / root)
 }
 
 fn rc<T: Number>(x: T, y: T) -> T {
@@ -145,7 +157,7 @@ fn rc<T: Number>(x: T, y: T) -> T {
     let limit = 100.0 * (mean - x).size();
     let (mut a, mut xn, mut yn, mut power) = (mean, x, y, 1.0);
     for _ in 0..STEPS {
-        if power * limit <= a.size() {
+        if power * limit <= a.size() || a.has_nan() {
             break;
         }
         let lambda = xn.sqrt() * yn.sqrt() * T::of(2.0) + yn;
@@ -165,7 +177,7 @@ fn rc<T: Number>(x: T, y: T) -> T {
     ]
     .iter()
     .fold(T::of(0.0), |sum, &c| sum * s + T::of(c));
-    (T::of(1.0) + s * tail) / a.sqrt() / T::of(root)
+    (T::of(1.0) + s * tail) / a.sqrt() * T::of(1.0 / root)
 }
 
 /// The terms that `RJ` and `RD` end with.
@@ -188,7 +200,7 @@ fn rd<T: Number>(x: T, y: T, z: T) -> T {
     let (mut a, mut xn, mut yn, mut zn, mut power) = (mean, x, y, z, 1.0);
     let mut sum = T::of(0.0);
     for _ in 0..STEPS {
-        if power * limit <= a.size() {
+        if power * limit <= a.size() || a.has_nan() {
             break;
         }
         let (sx, sy, sz) = (xn.sqrt(), yn.sqrt(), zn.sqrt());
@@ -207,7 +219,7 @@ fn rd<T: Number>(x: T, y: T, z: T) -> T {
     let e4 = (uv - ww) * ww * T::of(3.0);
     let e5 = uv * ww * w;
     let value = T::of(power) * series(e2, e3, e4, e5) / (a * a.sqrt()) + sum * T::of(3.0);
-    value / T::of(root) / T::of(root) / T::of(root)
+    value * T::of(1.0 / root) * T::of(1.0 / root) * T::of(1.0 / root)
 }
 
 /// `RJ` for `p` that is not negative and real.
@@ -224,7 +236,7 @@ fn rj_positive<T: Number>(x: T, y: T, z: T, p: T) -> T {
     let (mut a, mut xn, mut yn, mut zn, mut pn, mut power) = (mean, x, y, z, p, 1.0);
     let mut sum = T::of(0.0);
     for _ in 0..STEPS {
-        if power * limit <= a.size() {
+        if power * limit <= a.size() || a.has_nan() {
             break;
         }
         let (sx, sy, sz, sp) = (xn.sqrt(), yn.sqrt(), zn.sqrt(), pn.sqrt());
@@ -247,12 +259,13 @@ fn rj_positive<T: Number>(x: T, y: T, z: T, p: T) -> T {
     let e4 = (uvw * T::of(2.0) + e2 * q + q * q * q * T::of(3.0)) * q;
     let e5 = uvw * q * q;
     let value = T::of(power) * series(e2, e3, e4, e5) / (a * a.sqrt()) + sum * T::of(6.0);
-    value / T::of(root) / T::of(root) / T::of(root)
+    value * T::of(1.0 / root) * T::of(1.0 / root) * T::of(1.0 / root)
 }
 
 /// `RG` with `z` the argument that is best taken out, which the caller chooses.
 fn rg_middle<T: Number>(x: T, y: T, z: T) -> T {
-    (z * rf(x, y, z) - (x - z) * (y - z) * rd(x, y, z) / T::of(3.0) + (x / z).sqrt() * y.sqrt())
+    (z * rf(x, y, z) - (x - z) * (y - z) * rd(x, y, z) / T::of(3.0)
+        + x.sqrt() / z.sqrt() * y.sqrt())
         * T::of(0.5)
 }
 
@@ -290,7 +303,7 @@ pub fn elliprd(x: f64, y: f64, z: f64) -> f64 {
     if [x, y, z].iter().any(|&v| v.is_nan() || v < 0.0) {
         return f64::NAN;
     }
-    if z == 0.0 || (x == 0.0 && y == 0.0) {
+    if z == 0.0 || (x == 0.0 && y == 0.0 && z.is_finite()) {
         return f64::INFINITY;
     }
     if [x, y, z].iter().any(|v| v.is_infinite()) {
@@ -306,11 +319,15 @@ pub fn elliprj(x: f64, y: f64, z: f64, p: f64) -> f64 {
     if v.iter().any(|&v| v.is_nan() || v < 0.0) || p.is_nan() {
         return f64::NAN;
     }
-    if p == 0.0 || v.iter().filter(|&&v| v == 0.0).count() > 1 {
-        return f64::INFINITY;
-    }
     if p.is_infinite() || v.iter().any(|v| v.is_infinite()) {
         return 0.0;
+    }
+    // As SciPy, which gives no value at p = 0, where the integral diverges.
+    if p == 0.0 {
+        return f64::NAN;
+    }
+    if v.iter().filter(|&&v| v == 0.0).count() > 1 {
+        return f64::INFINITY;
     }
     if p > 0.0 {
         return rj_positive(x, y, z, p);
@@ -337,21 +354,35 @@ pub fn elliprg(x: f64, y: f64, z: f64) -> f64 {
         return f64::INFINITY;
     }
     v.sort_by(f64::total_cmp);
-    let [small, middle, large] = v;
+    let ([small, middle, large], root) = scaled(v);
     if middle == 0.0 {
-        return 0.5 * large.sqrt();
+        return 0.5 * large.sqrt() * root;
     }
     // With the middle one taken out, the two terms have one sign.
-    rg_middle(small, large, middle)
+    rg_middle(small, large, middle) * root
+}
+
+/// Whether all are real and not negative, where the functions of real numbers, which have the
+/// whole range of exponents, are used.
+fn real(v: &[c64]) -> bool {
+    v.iter().all(|v| v.im == 0.0 && v.re >= 0.0)
+}
+
+/// Whether one is a negative number, on the cut of the square root, where SciPy has no value.
+fn on_cut(v: &[c64]) -> bool {
+    v.iter().any(|v| v.im == 0.0 && v.re < 0.0)
 }
 
 /// [`elliprc`] of complex numbers.
 pub fn celliprc(x: c64, y: c64) -> c64 {
-    if x.has_nan() || y.has_nan() || y.size() == 0.0 {
+    if x.has_nan() || y.has_nan() || y.size() == 0.0 || on_cut(&[x]) {
         return c64::NAN;
     }
     if x.size().is_infinite() || y.size().is_infinite() {
         return c64::of(0.0);
+    }
+    if y.im == 0.0 && x.im == 0.0 {
+        return c64::of(elliprc(x.re, y.re));
     }
     if y.im == 0.0 && y.re < 0.0 {
         return (x / (x - y)).sqrt() * rc(x - y, -y);
@@ -362,7 +393,7 @@ pub fn celliprc(x: c64, y: c64) -> c64 {
 /// Whether the integrals of complex numbers have no value to compute: NaN, or what they are for
 /// an infinite argument or `zeros` of them or more.
 fn edge(v: &[c64], zeros: usize) -> Option<c64> {
-    if v.iter().any(|v| v.has_nan()) {
+    if v.iter().any(|v| v.has_nan()) || on_cut(v) {
         Some(c64::NAN)
     } else if v.iter().any(|v| v.size().is_infinite()) {
         Some(c64::of(0.0))
@@ -375,46 +406,75 @@ fn edge(v: &[c64], zeros: usize) -> Option<c64> {
 
 /// [`elliprf`] of complex numbers.
 pub fn celliprf(x: c64, y: c64, z: c64) -> c64 {
+    if real(&[x, y, z]) {
+        return c64::of(elliprf(x.re, y.re, z.re));
+    }
     edge(&[x, y, z], 2).unwrap_or_else(|| rf(x, y, z))
 }
 
 /// [`elliprd`] of complex numbers.
 pub fn celliprd(x: c64, y: c64, z: c64) -> c64 {
+    if real(&[x, y, z]) {
+        return c64::of(elliprd(x.re, y.re, z.re));
+    }
     if z.size() == 0.0 {
         return c64::of(f64::INFINITY);
     }
     edge(&[x, y, z], 2).unwrap_or_else(|| rd(x, y, z))
 }
 
-/// [`elliprj`] of complex numbers.
+/// Whether `x` is real and not negative and the other two are conjugates.
+fn conjugates([x, y, z]: [c64; 3]) -> bool {
+    x.im == 0.0 && x.re >= 0.0 && y == z.conj() && y.size() > 0.0
+}
+
+/// [`elliprj`] of complex numbers. It has a value where Carlson shows that the duplication
+/// holds: `Re p > 0` with `x`, `y` and `z` in the right half plane, or `p` off the negative
+/// numbers with them real and not negative, or one so and the others conjugates.
 pub fn celliprj(x: c64, y: c64, z: c64, p: c64) -> c64 {
-    if p.size() == 0.0 {
-        return c64::of(f64::INFINITY);
-    }
-    if p.im == 0.0 && [x, y, z].iter().all(|v| v.im == 0.0 && v.re >= 0.0) {
+    let v = [x, y, z, p];
+    if p.im == 0.0 && real(&[x, y, z]) {
         return c64::of(elliprj(x.re, y.re, z.re, p.re));
     }
-    edge(&[x, y, z], 2).unwrap_or_else(|| match p.size().is_infinite() {
-        true => c64::of(0.0),
-        false => rj_positive(x, y, z, p),
-    })
+    if v.iter().any(|v| v.has_nan()) {
+        return c64::NAN;
+    }
+    if v.iter().any(|v| v.size().is_infinite()) {
+        return c64::of(0.0);
+    }
+    let few_zeros = [x, y, z].iter().filter(|v| v.size() == 0.0).count() < 2;
+    let right = p.re > 0.0 && [x, y, z].iter().all(|v| v.re >= 0.0) && few_zeros;
+    let off = p.size() > 0.0
+        && !on_cut(&[p])
+        && (real(&[x, y, z]) && few_zeros
+            || conjugates([x, y, z])
+            || conjugates([y, z, x])
+            || conjugates([z, x, y]));
+    if right || off {
+        rj_positive(x, y, z, p)
+    } else {
+        c64::NAN
+    }
 }
 
 /// [`elliprg`] of complex numbers.
 pub fn celliprg(x: c64, y: c64, z: c64) -> c64 {
     let mut v = [x, y, z];
-    if v.iter().any(|v| v.has_nan()) {
+    if real(&v) {
+        return c64::of(elliprg(x.re, y.re, z.re));
+    }
+    if v.iter().any(|v| v.has_nan()) || on_cut(&v) {
         return c64::NAN;
     }
     if v.iter().any(|v| v.size().is_infinite()) {
         return c64::of(f64::INFINITY);
     }
     v.sort_by(|a, b| a.size().total_cmp(&b.size()));
-    let [small, middle, large] = v;
+    let ([small, middle, large], root) = scaled(v);
     if middle.size() == 0.0 {
-        return large.sqrt() * c64::of(0.5);
+        return large.sqrt() * c64::of(0.5 * root);
     }
-    rg_middle(small, large, middle)
+    rg_middle(small, large, middle) * c64::of(root)
 }
 
 /// The integral of the first or second kind from 0 to `phi`, with `complete` its value at
@@ -434,14 +494,15 @@ fn periodic(phi: f64, complete: impl Fn() -> f64, rest: impl Fn(f64, f64) -> f64
 /// The incomplete elliptic integral of the first kind, the integral of
 /// `1 / sqrt(1 - m sin^2 t)` from 0 to `phi`.
 pub fn ellipkinc(phi: f64, m: f64) -> f64 {
-    if phi.is_nan() || m.is_nan() {
+    // Beyond m = 1 it is real for small phi, but SciPy has no value there.
+    if phi.is_nan() || m.is_nan() || m > 1.0 {
         return f64::NAN;
     }
     if m == f64::NEG_INFINITY {
         return if phi.is_finite() { 0.0 } else { f64::NAN };
     }
     if phi.is_infinite() {
-        return if m < 1.0 { phi } else { f64::NAN };
+        return phi;
     }
     if m == 0.0 || phi == 0.0 {
         return phi;
@@ -451,9 +512,6 @@ pub fn ellipkinc(phi: f64, m: f64) -> f64 {
             return f64::INFINITY.copysign(phi);
         }
         return phi.tan().asinh();
-    }
-    if m > 1.0 && phi.abs() > (1.0 / m.sqrt()).asin() {
-        return f64::NAN;
     }
     periodic(
         phi,
@@ -465,7 +523,7 @@ pub fn ellipkinc(phi: f64, m: f64) -> f64 {
             } else {
                 1.0 - m * s * s
             };
-            s * rf(c * c, q.max(0.0), 1.0)
+            s * rf(c * c, q, 1.0)
         },
     )
 }
@@ -473,20 +531,18 @@ pub fn ellipkinc(phi: f64, m: f64) -> f64 {
 /// The incomplete elliptic integral of the second kind, the integral of
 /// `sqrt(1 - m sin^2 t)` from 0 to `phi`.
 pub fn ellipeinc(phi: f64, m: f64) -> f64 {
-    if phi.is_nan() || m.is_nan() || m == f64::INFINITY {
+    // As `ellipkinc`.
+    if phi.is_nan() || m.is_nan() || m > 1.0 {
         return f64::NAN;
     }
     if phi.is_infinite() {
-        return if m <= 1.0 { phi } else { f64::NAN };
+        return phi;
     }
     if m == f64::NEG_INFINITY {
         return f64::INFINITY.copysign(phi);
     }
     if m == 0.0 || phi == 0.0 {
         return phi;
-    }
-    if m > 1.0 && phi.abs() > (1.0 / m.sqrt()).asin() {
-        return f64::NAN;
     }
     periodic(
         phi,
@@ -498,16 +554,13 @@ pub fn ellipeinc(phi: f64, m: f64) -> f64 {
             } else if m < 0.0 {
                 let q = 1.0 - m * ss;
                 s * rf(cc, q, 1.0) - m * s * ss * rd(cc, q, 1.0) / 3.0
-            } else if m < 1.0 {
+            } else {
                 // DLMF 19.25.10, a sum of positive terms.
                 let p = 1.0 - m;
                 let q = cc + p * ss;
                 p * s * rf(cc, q, 1.0)
                     + m * p * s * ss * rd(cc, 1.0, q) / 3.0
                     + m * s * c / q.sqrt()
-            } else {
-                let q = (1.0 - m * ss).max(0.0);
-                s * rf(cc, q, 1.0) - m * s * ss * rd(cc, q, 1.0) / 3.0
             }
         },
     )

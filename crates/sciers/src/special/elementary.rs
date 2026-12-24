@@ -209,16 +209,6 @@ pub fn cosm1(x: f64) -> f64 {
     -2.0 * s * s
 }
 
-/// [`exp2`] of a complex number.
-pub fn cexp2(z: c64) -> c64 {
-    (z * std::f64::consts::LN_2).exp()
-}
-
-/// [`exp10`] of a complex number.
-pub fn cexp10(z: c64) -> c64 {
-    (z * std::f64::consts::LN_10).exp()
-}
-
 /// [`expm1`] of a complex number.
 pub fn cexpm1(z: c64) -> c64 {
     if z.im == 0.0 {
@@ -408,7 +398,8 @@ pub fn powm1(x: f64, y: f64) -> f64 {
             false => f64::NAN,
         };
     }
-    if x < 0.0 && y.trunc() != y {
+    // As SciPy, for which an infinite power is not a whole number.
+    if x < 0.0 && (y.trunc() != y || y.is_infinite()) {
         return f64::NAN;
     }
     // ln(x) from x - 1, which is exact, near 1.

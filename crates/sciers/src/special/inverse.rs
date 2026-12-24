@@ -345,14 +345,18 @@ fn beta_pair(a: f64, b: f64, x: f64) -> (f64, f64) {
 
 /// The `a` with `betainc(a, b, x) = p`.
 pub fn btdtria(p: f64, b: f64, x: f64) -> f64 {
-    if any_nan(&[p, b, x]) || b <= 0.0 || x <= 0.0 || x > 1.0 || !(0.0..=1.0).contains(&p) {
+    if any_nan(&[p, b, x]) || b <= 0.0 || x <= 0.0 || !(0.0..=1.0).contains(&p) {
         return f64::NAN;
     }
+    // As Boost, which answers at the ends of p before it looks at x.
     if p == 0.0 {
         return f64::INFINITY;
     }
     if p == 1.0 {
-        return 0.0;
+        return f64::MIN_POSITIVE;
+    }
+    if x >= 1.0 {
+        return f64::NAN;
     }
     let f = |a: f64| -short(beta_pair(a, b, x), p);
     unbounded(solve(f, f64::MIN_POSITIVE, f64::MAX, 1.0))
@@ -360,14 +364,17 @@ pub fn btdtria(p: f64, b: f64, x: f64) -> f64 {
 
 /// The `b` with `betainc(a, b, x) = p`.
 pub fn btdtrib(a: f64, p: f64, x: f64) -> f64 {
-    if any_nan(&[a, p, x]) || a <= 0.0 || x <= 0.0 || x > 1.0 || !(0.0..=1.0).contains(&p) {
+    if any_nan(&[a, p, x]) || a <= 0.0 || x <= 0.0 || !(0.0..=1.0).contains(&p) {
         return f64::NAN;
     }
     if p == 0.0 {
-        return 0.0;
+        return f64::MIN_POSITIVE;
     }
     if p == 1.0 {
         return f64::INFINITY;
+    }
+    if x >= 1.0 {
+        return f64::NAN;
     }
     let f = |b: f64| short(beta_pair(a, b, x), p);
     unbounded(solve(f, f64::MIN_POSITIVE, f64::MAX, 1.0))
@@ -396,11 +403,14 @@ pub fn bdtrin(k: f64, y: f64, p: f64) -> f64 {
     if any_nan(&[k, y, p]) || k < 0.0 || !(0.0..=1.0).contains(&y) || !(0.0..=1.0).contains(&p) {
         return f64::NAN;
     }
-    if y == 0.0 || p == 0.0 || k.is_infinite() {
-        return f64::INFINITY;
-    }
     if y == 1.0 {
-        return k;
+        return k.max(f64::MIN_POSITIVE);
+    }
+    if y > 0.0 && (p == 0.0 || p == 1.0) {
+        return f64::NAN;
+    }
+    if y == 0.0 || k.is_infinite() {
+        return f64::INFINITY;
     }
     let cdf = |n: f64| (betaincc(k + 1.0, n - k, p), betainc(k + 1.0, n - k, p));
     unbounded(solve(|n| -short(cdf(n), y), k, f64::MAX, k + 1.0))
@@ -429,10 +439,10 @@ pub fn nbdtrin(k: f64, y: f64, p: f64) -> f64 {
     if any_nan(&[k, y, p]) || k < 0.0 || !(0.0..=1.0).contains(&p) || y <= 0.0 || y >= 1.0 {
         return f64::NAN;
     }
-    if p == 0.0 {
-        return 0.0;
+    if p == 0.0 || p == 1.0 {
+        return f64::NAN;
     }
-    if p == 1.0 || k.is_infinite() {
+    if k.is_infinite() {
         return f64::INFINITY;
     }
     let cdf = |n: f64| (betainc(n, k + 1.0, p), betaincc(n, k + 1.0, p));
@@ -444,6 +454,14 @@ pub fn nbdtrin(k: f64, y: f64, p: f64) -> f64 {
     ))
 }
 
+/// `gammaincinv` as that of xsf, which at a shape of 0 has a value only at the ends.
+fn xsf_gammaincinv(b: f64, p: f64) -> f64 {
+    match b == 0.0 && p > 0.0 && p < 1.0 {
+        true => f64::NAN,
+        false => gammaincinv(b, p),
+    }
+}
+
 /// The rate `a` with `gdtr(a, b, x) = p`.
 pub fn gdtria(p: f64, b: f64, x: f64) -> f64 {
     if x == 0.0 {
@@ -452,7 +470,7 @@ pub fn gdtria(p: f64, b: f64, x: f64) -> f64 {
     if b == 0.0 && p == 0.0 {
         return if x == f64::INFINITY { f64::NAN } else { 0.0 };
     }
-    gammaincinv(b, p) / x
+    xsf_gammaincinv(b, p) / x
 }
 
 /// The value `x` with `gdtr(a, b, x) = p`.
@@ -463,7 +481,7 @@ pub fn gdtrix(a: f64, b: f64, p: f64) -> f64 {
     if (a.is_infinite() || b.is_infinite()) && a >= 0.0 && b >= 0.0 {
         return f64::NAN;
     }
-    gammaincinv(b, p) / a
+    xsf_gammaincinv(b, p) / a
 }
 
 /// The shape `b` with `gdtr(a, b, x) = p`.

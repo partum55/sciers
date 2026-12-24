@@ -181,7 +181,7 @@ pub fn owens_t(h: f64, a: f64) -> f64 {
         return f64::NAN;
     }
     let (h, sign, a) = (h.abs(), 1.0_f64.copysign(a), a.abs());
-    let value = if h.is_infinite() {
+    let value = if h.is_infinite() || a == 0.0 {
         0.0
     } else if h == 0.0 {
         a.atan() / (2.0 * PI)
