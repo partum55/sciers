@@ -338,9 +338,11 @@ All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's s
 | `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
 | `Rectangle` | no | yes |
 | `procrustes`, `geometric_slerp` | yes | yes |
+| `transform.Rotation`, `RigidTransform`: every method, one or an array of them of any shape | yes (`transform`) | yes |
+| `transform.Slerp`, `transform.RotationSpline` | yes | yes |
 
 Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
-pairs that SciPy's does.
+pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it gives in SciPy.
 
 ### Differences
 
@@ -354,15 +356,51 @@ pairs that SciPy's does.
 - **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
   weights takes them as they are, as SciPy does).
 - **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+- **`Rotation.random()` without a seed** draws from the global state of `numers.random`, which `np.random.seed` does
+  not set.
+- **The sign of the quaternion of a `mean`** may differ from SciPy's: `q` and `-q` are the same rotation. So may the
+  indices of `reduce` where several elements give the same angle, and the rotation of `align_vectors` where the vectors
+  do not fix one.
+- **A group of order above 2\*\*24** is a `ValueError`.
+- **There is one implementation of rotations**, so none of the private backends of SciPy's.
 
 ### Not yet implemented
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; `transform`; and
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots; and
 the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`
 
-Nothing yet.
+`sciers.cluster` is SciPy's `scipy.cluster`: all of `hierarchy` and `vq`.
+
+| function | notes |
+|---|---|
+| `linkage` and `single` ... `ward`, `optimal_leaf_ordering` | SciPy's algorithms, so ties are merged in the same order |
+| `fcluster`, `fclusterdata`, `leaders`, `cut_tree`, `leaves_list`, `inconsistent`, `cophenet`, `maxdists`, `maxinconsts`, `maxRstat` | |
+| `is_valid_linkage`, `is_valid_im`, `is_monotonic`, `is_isomorphic`, `correspond`, `num_obs_linkage`, `from_mlab_linkage`, `to_mlab_linkage` | |
+| `ClusterNode`, `to_tree`, `DisjointSet`, `dendrogram`, `set_link_color_palette` | in Python; `dendrogram` plots with matplotlib, which `no_plot=True` does not need |
+| `vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
+
+`kmeans` and `kmeans2` take generators of `numers.random` or of NumPy. The streams of the two are the same, so a seed
+gives the clusters that it gives in SciPy. `seed=` is taken as `rng=` is, as an older name with SciPy's meaning.
+
+Differences from SciPy:
+
+- `kmeans2(minit="random")` with more features than observations takes the signs of the singular vectors from `numers`,
+  not from LAPACK, so it draws other starting centroids than SciPy, with the same distribution.
+- `is_isomorphic` is true only for a one-to-one renaming of the clusters. SciPy's also is for some assignments that
+  are not, such as `[1, 2, 3, 4]` and `[5, 6, 5, 6]`.
+- The functions that read a linkage matrix refuse one whose clusters are used twice or before they are formed, also
+  those that SciPy lets read past the end of an array. `fcluster` with `maxclust` needs `t >= 1`.
+- `is_valid_linkage(warning=True)` warns about the first thing that is wrong, not all.
+- `optimal_leaf_ordering` (and `linkage(optimal_ordering=True)`) finds the best order. SciPy's does not trace back
+  which inner leaves gave each minimum, so it often returns a longer path between the leaves, sometimes longer than that
+  of the order it was given.
+- `vq` computes each distance from the differences, not from a product of matrices, which is more accurate for large
+  values and slower for very many features.
+- `cut_tree` fills every column asked for. SciPy leaves the column of one cluster per observation zero unless it is the
+  first.
+- `py_vq`, which SciPy deprecates, is not there.
 
 ## Not planned
 

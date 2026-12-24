@@ -1,4 +1,4 @@
-"""``scipy.spatial`` on the Rust core: distances, kd-trees, ``procrustes`` and ``geometric_slerp``.
+"""``scipy.spatial`` on the Rust core: distances, kd-trees, transforms, ``procrustes`` and ``geometric_slerp``.
 
 The Qhull triangulations and hulls are not implemented.
 """

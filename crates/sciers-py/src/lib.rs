@@ -15,6 +15,7 @@ mod optimize;
 mod signal;
 mod spatial;
 mod special;
+mod transform;
 
 use pyo3::prelude::*;
 
@@ -36,5 +37,6 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_signal", signal::module(m.py())?)?;
     m.add("_spatial", spatial::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
+    m.add("_transform", transform::module(m.py())?)?;
     Ok(())
 }
