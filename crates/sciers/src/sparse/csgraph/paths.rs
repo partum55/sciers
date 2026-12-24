@@ -2,6 +2,7 @@
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use numers::{Array, Error, Result};
 
@@ -31,6 +32,8 @@ pub enum Solved {
     NegativeCycle(usize),
 }
 
+const NEGATIVE_CYCLE: &str = "there are no shortest paths: a cycle has negative length";
+
 /// A distance in the heap.
 #[derive(Clone, Copy, PartialEq)]
 struct Distance(f64);
@@ -53,7 +56,8 @@ impl Ord for Distance {
 type Heap = BinaryHeap<(Reverse<Distance>, usize)>;
 
 /// Dijkstra's algorithm from the `starts` together, over the edges of every graph of `graphs`. `pred` and `from` are
-/// filled if they are not empty.
+/// filled if they are not empty. With negative weights the search would go round a negative cycle for ever; a path of
+/// `n` edges shows that there is one.
 fn search(
     graphs: &[&Graph],
     starts: &[usize],
@@ -62,8 +66,11 @@ fn search(
     pred: &mut [i32],
     from: &mut [i32],
     heap: &mut Heap,
-) {
+) -> Result<()> {
     heap.clear();
+    // How many edges the path to each node has, only where a cycle can be negative.
+    let negative = graphs.iter().any(|g| g.weights.iter().any(|&w| w < 0.0));
+    let mut hops = vec![0_usize; if negative { dist.len() } else { 0 }];
     for &s in starts {
         dist[s] = 0.0;
         heap.push((Reverse(Distance(0.0)), s));
@@ -80,6 +87,12 @@ fn search(
             for k in g.row(v) {
                 let (to, next) = (g.indices[k], d + g.weights[k]);
                 if next <= limit && dist[to] > next {
+                    if negative {
+                        hops[to] = hops[v] + 1;
+                        if hops[to] >= dist.len() {
+                            return Err(Error::Value(NEGATIVE_CYCLE.into()));
+                        }
+                    }
                     dist[to] = next;
                     heap.push((Reverse(Distance(next)), to));
                     if !pred.is_empty() {
@@ -92,6 +105,7 @@ fn search(
             }
         }
     }
+    Ok(())
 }
 
 /// The rows of distances and predecessors of a search from every source on its own, on several threads.
@@ -113,9 +127,15 @@ fn search_each(
             .map(|(&s, d)| (s, d, pred_rows.next().unwrap_or_default()))
             .collect();
         let work = k.saturating_mul(n + graphs[0].indices.len());
+        let cycle = AtomicBool::new(false);
         par::for_each(rows, work, |_, (s, dist, pred)| {
-            search(graphs, &[s], limit, dist, pred, &mut [], &mut Heap::new());
+            if search(graphs, &[s], limit, dist, pred, &mut [], &mut Heap::new()).is_err() {
+                cycle.store(true, Relaxed);
+            }
         });
+        if cycle.into_inner() {
+            return Err(Error::Value(NEGATIVE_CYCLE.into()));
+        }
     }
     Ok(Paths {
         distances: Array::from_vec(dist, &[k, n])?,
@@ -139,8 +159,8 @@ fn list<'a>(g: &'a Graph, back: &'a Option<Graph>) -> Vec<&'a Graph> {
     std::iter::once(g).chain(back.as_ref()).collect()
 }
 
-/// Dijkstra's algorithm from each of `sources`, for paths not longer than `limit`. Weights must not be negative:
-/// lengths would be wrong, and a negative cycle would never end.
+/// Dijkstra's algorithm from each of `sources`, for paths not longer than `limit`. Weights must not be negative, or
+/// lengths can be wrong; a negative cycle that is reached is an error.
 pub fn dijkstra(
     graph: &Compressed,
     directed: bool,
@@ -175,7 +195,7 @@ pub fn nearest_source(
         &mut pred,
         &mut from,
         &mut Heap::new(),
-    );
+    )?;
     Ok([
         Array::from_vec(dist, &[n])?,
         Array::from_vec(pred, &[n])?,
@@ -444,7 +464,7 @@ pub fn yen(
         &mut pred,
         &mut [],
         &mut heap,
-    );
+    )?;
     if count > 0 && dist[sink] != f64::INFINITY {
         lengths.push(dist[sink]);
         paths.resize(n, NO_NODE);
@@ -526,7 +546,7 @@ pub fn yen(
                 &mut pred,
                 &mut [],
                 &mut heap,
-            );
+            )?;
             let total = dist[sink] + root_length;
             if total != f64::INFINITY
                 && (candidates.len() < room || candidates.last().is_some_and(|c| total < c.0))

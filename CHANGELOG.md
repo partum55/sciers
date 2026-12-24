@@ -20,7 +20,8 @@ All notable changes to this project will be documented in this file.
   supernodal LU in Rust.
 - `linalg`: Schur and QZ forms (`schur`, `qz`, `ordqz`, `rsf2csf`, `hessenberg`), `eig` of a pair, Sylvester, Lyapunov
   and Riccati equations and the functions of matrices.
-- `sparse.csgraph`: all of `scipy.sparse.csgraph`, with the graph algorithms in Rust.
+- `sparse.csgraph`: all of `scipy.sparse.csgraph`, with the graph algorithms in Rust. Unlike SciPy, `dijkstra` raises on a
+  negative cycle instead of running for ever.
 - `sparse`: the CSR, CSC, COO, BSR, DIA, DOK and LIL formats as arrays and matrices, construction, `find`, `tril`,
   `triu`, `save_npz` and `load_npz`, with the kernels in Rust.
 - `linalg`: special matrices, banded, tridiagonal and Toeplitz solvers and eigenproblems, `ldl`, `polar`, `rq`,

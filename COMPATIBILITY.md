@@ -3,9 +3,9 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 42,434
-that SciPy itself passes, sciers passes 33,778; 5,094 pass but also call functions that only SciPy has, 2,156 need what is
-listed as not implemented below, and 1,406 fail for known differences, most of them dtypes that numers does not have
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 60,519
+that SciPy itself passes, sciers passes 49,245; 7,186 pass but also call functions that only SciPy has, 1,469 need what is
+listed as not implemented below, and 2,619 fail for known differences, most of them dtypes that numers does not have
 (`longdouble`, objects, swapped byte order) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists
 them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
@@ -573,6 +573,7 @@ representations are in Python.
 - **No `np.matrix`:** `csgraph_from_dense` of one gives a `csr_array`.
 - **Where SciPy fails, sciers answers:** `yen` on a graph without edges, `reverse_cuthill_mckee` of an empty matrix, and
   a masked array without a masked element.
+- **`dijkstra` on a negative cycle** raises `NegativeCycleError`, where SciPy never returns or runs out of memory.
 - **`longdouble` graphs** are not taken.
 
 ## `sparse.linalg`

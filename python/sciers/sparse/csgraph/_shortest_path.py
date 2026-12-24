@@ -51,6 +51,16 @@ def _solved(result):
     return result
 
 
+def _dijkstra(search, *args):
+    """A search by Dijkstra's algorithm, which finds a negative cycle where SciPy's never ends."""
+    try:
+        return search(*args)
+    except ValueError as e:
+        if "negative length" in str(e):
+            raise NegativeCycleError("Negative cycle detected") from None
+        raise
+
+
 def shortest_path(csgraph, method='auto', directed=True, return_predecessors=False, unweighted=False, overwrite=False,
                   indices=None):
     """The shortest paths of a graph, by the method that suits it."""
@@ -153,12 +163,13 @@ def dijkstra(csgraph, directed=True, indices=None, return_predecessors=False, un
 
     graph = _graph(csgraph, unweighted)
     if min_only:
-        dist_matrix, predecessors, start = _c.nearest_source(graph, bool(directed), sources, limit)
+        dist_matrix, predecessors, start = _dijkstra(_c.nearest_source, graph, bool(directed), sources, limit)
         if return_predecessors:
             return dist_matrix, predecessors, start
         return dist_matrix
 
-    dist_matrix, predecessors = _c.dijkstra(graph, bool(directed), sources, limit, bool(return_predecessors))
+    dist_matrix, predecessors = _dijkstra(_c.dijkstra, graph, bool(directed), sources, limit,
+                                          bool(return_predecessors))
     if return_predecessors:
         return dist_matrix.reshape(return_shape), predecessors.reshape(return_shape)
     return dist_matrix.reshape(return_shape)
