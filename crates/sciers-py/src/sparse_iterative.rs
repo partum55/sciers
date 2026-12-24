@@ -38,7 +38,7 @@ impl<'py> Operand<'py> {
 ///
 /// ponytail: the GIL is held for a whole solve, so that one code path serves sparse, dense and
 /// Python operators. Detach around the solves without Python in them if threads need it.
-struct Operator<'c, 'py> {
+pub(crate) struct Operator<'c, 'py> {
     operand: Operand<'py>,
     shape: (usize, usize),
     dtype: DType,
@@ -47,7 +47,7 @@ struct Operator<'c, 'py> {
 }
 
 impl<'c, 'py> Operator<'c, 'py> {
-    fn new(a: &Bound<'py, PyAny>, caller: &'c Caller<'py>) -> PyResult<Self> {
+    pub(crate) fn new(a: &Bound<'py, PyAny>, caller: &'c Caller<'py>) -> PyResult<Self> {
         let operand = Operand::new(a)?;
         let (shape, dtype) = match &operand {
             Operand::Sparse(m, false) => (m.shape(), m.data().dtype()),
@@ -75,7 +75,10 @@ impl<'c, 'py> Operator<'c, 'py> {
         })
     }
 
-    fn optional(a: Option<&Bound<'py, PyAny>>, caller: &'c Caller<'py>) -> PyResult<Option<Self>> {
+    pub(crate) fn optional(
+        a: Option<&Bound<'py, PyAny>>,
+        caller: &'c Caller<'py>,
+    ) -> PyResult<Option<Self>> {
         a.map(|a| Operator::new(a, caller)).transpose()
     }
 
@@ -139,7 +142,7 @@ impl LinearOperator for Operator<'_, '_> {
     }
 }
 
-fn as_dyn<'a>(a: &'a Option<Operator<'_, '_>>) -> Option<&'a dyn LinearOperator> {
+pub(crate) fn as_dyn<'a>(a: &'a Option<Operator<'_, '_>>) -> Option<&'a dyn LinearOperator> {
     a.as_ref().map(|a| a as &dyn LinearOperator)
 }
 
