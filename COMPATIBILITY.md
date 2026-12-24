@@ -475,6 +475,7 @@ read by SciPy and the other way round.
 - **`longdouble`, `clongdouble`, byte-swapped data and arrays of objects** are not taken: numers has no such dtypes. So
   `lil.rows` and `lil.data` are lists of lists.
 - **Powers and some elementwise functions** may differ from SciPy's in the last digit: they are numers'.
+- **A real sparse matrix divided by a complex one** keeps the imaginary part, which SciPy drops with a warning.
 - **`load_npz` of a file with arrays of objects** raises numers' `OSError`, not a `ValueError`.
 
 ### Not yet implemented
