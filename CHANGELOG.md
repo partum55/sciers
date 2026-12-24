@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `linalg`: special matrices, banded, tridiagonal and Toeplitz solvers and eigenproblems, `ldl`, `polar`, `rq`,
+  `cossin`, `matrix_balance` and the updates of QR factorizations.
 - `signal`: filtering, FIR and IIR filter design, linear systems, spline and Savitzky-Golay filters; with the other
   lines on `signal`, all of `scipy.signal`.
 - `signal`: `periodogram`, `welch`, `csd`, `coherence`, `spectrogram`, `stft`, `istft` and `ShortTimeFFT`.
