@@ -8,39 +8,60 @@
 use std::f64::consts::PI;
 
 use super::erf::ndtr;
+use super::gamma::{gammaln, rgamma};
 use super::incomplete::{
     beta_prefix, beta_split, chdtr, chdtrc, fdtr, fdtrc, gamma_both, gamma_prefix, stdtr,
 };
 use crate::integrate::{QuadOptions, quad};
 
-/// The largest half noncentrality that the sums are computed for; they take `20 sqrt(mu)` terms.
-const LARGEST: f64 = 1e11;
+/// The largest half noncentrality that the sums are computed for; they take about
+/// `20 sqrt(mu)` terms.
+const LARGEST: f64 = 1e9;
+
+/// `mu^(j + s) exp(-mu) / gamma(j + s + 1)`.
+fn weight(j: f64, s: f64, mu: f64) -> f64 {
+    if mu < 1.0 {
+        mu.powf(j + s) * (-mu).exp() * rgamma(j + s + 1.0)
+    } else {
+        gamma_prefix(j + s + 1.0, mu) / mu
+    }
+}
+
+/// How far from the largest term, near the `m`th, a term can still count.
+fn width(m: f64) -> f64 {
+    10.0 * m.sqrt() + 30.0
+}
 
 /// The sum over `j >= 0` of `mu^(j + s) exp(-mu) / gamma(j + s + 1)` times `F(j)`, for `F`
 /// that falls with `j` by `F(j) = F(j + 1) + t(j)`, summed downwards so that `F` is made of
-/// positive numbers. `term(j)` is `t(j)`, and `ratio(j)` is `t(j) / t(j + 1)`.
+/// positive numbers. `term(j)` is `t(j)`, `ratio(j)` is `t(j) / t(j + 1)`, and the largest
+/// part of the sum has `j` between `low` and `high`. Deep in the tail that is far below `mu`.
 fn sum_falling(
     mu: f64,
     s: f64,
+    (low, high): (f64, f64),
     f: impl Fn(f64) -> f64,
     term: impl Fn(f64) -> f64,
     ratio: impl Fn(f64) -> f64,
 ) -> f64 {
-    // The weights beyond this are below 1e-20 of the largest.
-    let mut j = (mu + 10.0 * mu.sqrt() + 30.0).floor();
-    let mut weight = gamma_prefix(j + s + 1.0, mu) / mu;
+    let mut j = (high + width(high)).floor();
+    let floor = (low - width(low)).floor().max(0.0);
+    let mut w = weight(j, s, mu);
     let mut value = f(j);
     let (mut t, mut sum, mut last) = (0.0, 0.0, 0.0);
     loop {
-        let part = weight * value;
+        let part = w * value;
         sum += part;
-        let gone = part < last && part <= 1e-17 * sum || part == 0.0 && sum > 0.0;
-        if j == 0.0 || j < mu && gone {
+        if j <= floor || sum > 0.0 && part <= last && part <= 1e-17 * sum {
             return sum;
         }
         last = part;
-        weight *= (j + s) / mu;
+        w *= (j + s) / mu;
         j -= 1.0;
+        // Made anew where it has underflowed, as the recurrence cannot recover from that.
+        if w < 1e-280 {
+            w = weight(j, s, mu);
+        }
         t = if (1e-280..1e280).contains(&t) {
             t * ratio(j)
         } else {
@@ -55,19 +76,20 @@ fn sum_falling(
 fn sum_rising(
     mu: f64,
     s: f64,
+    (low, high): (f64, f64),
     f: impl Fn(f64) -> f64,
     term: impl Fn(f64) -> f64,
     ratio: impl Fn(f64) -> f64,
 ) -> f64 {
-    let mut j = (mu - 10.0 * mu.sqrt() - 30.0).floor().max(0.0);
-    let mut weight = gamma_prefix(j + s + 1.0, mu) / mu;
+    let mut j = (low - width(low)).floor().max(0.0);
+    let ceiling = high + width(high);
+    let mut w = weight(j, s, mu);
     let mut value = f(j);
     let (mut t, mut sum, mut last) = (0.0, 0.0, 0.0);
     loop {
-        let part = weight * value;
+        let part = w * value;
         sum += part;
-        let gone = part < last && part <= 1e-17 * sum || part == 0.0 && sum > 0.0;
-        if j > mu && (weight == 0.0 || gone) {
+        if j >= ceiling || sum > 0.0 && part <= last && part <= 1e-17 * sum {
             return sum;
         }
         last = part;
@@ -78,7 +100,7 @@ fn sum_rising(
         };
         value += t;
         j += 1.0;
-        weight *= mu / (j + s);
+        w *= mu / (j + s);
     }
 }
 
@@ -86,14 +108,27 @@ fn sum_rising(
 /// of [`sum_falling`].
 fn beta_sum(mu: f64, s: f64, (a, b): (f64, f64), (x, y): (f64, f64), upper: bool) -> f64 {
     let term = |j: f64| beta_prefix(a + j, b, x, y) / (a + j);
+    // Where the ratio of a part to the one before it is 1, if `F` falls or rises by the ratio of
+    // its terms: the root of `j^2 + p j - c`.
+    let (p, c) = (a - mu * x, mu * x * (a + b));
+    let root = p.hypot(2.0 * c.sqrt());
+    let turn = if p > 0.0 {
+        2.0 * c / (p + root)
+    } else {
+        0.5 * (root - p)
+    };
+    // Where `F` steps from 1 to 0, and the width of the step.
+    let (step, spread) = (b * x / y - a, 10.0 * (b * x).sqrt() / y);
     if upper {
         let f = |j: f64| beta_split(a + j, b, x, y).1;
         let ratio = |j: f64| (a + j - 1.0 + b) * x / (a + j);
-        sum_rising(mu, s, f, term, ratio)
+        let bracket = (mu.max(turn.min(step - spread)), mu.max(turn));
+        sum_rising(mu, s, bracket, f, term, ratio)
     } else {
         let f = |j: f64| beta_split(a + j, b, x, y).0;
         let ratio = |j: f64| (a + j + 1.0) / ((a + j + b) * x);
-        sum_falling(mu, s, f, term, ratio)
+        let bracket = (mu.min(turn), mu.min(turn.max(step + spread)));
+        sum_falling(mu, s, bracket, f, term, ratio)
     }
 }
 
@@ -111,13 +146,18 @@ pub(super) fn chi_square(x: f64, k: f64, nc: f64) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     let term = |j: f64| gamma_prefix(a + j, y) / (a + j);
+    // As in `beta_sum`: the root of `j^2 + a j - mu y`, and where `F` steps.
+    let turn = 2.0 * mu * y / (a + a.hypot(2.0 * (mu * y).sqrt()));
+    let (step, spread) = (y - a, 10.0 * y.sqrt());
     if x < k + nc {
         let f = |j: f64| gamma_both(a + j, y).0;
-        let p = sum_falling(mu, 0.0, f, term, |j| (a + j + 1.0) / y).min(1.0);
+        let bracket = (mu.min(turn), mu.min(turn.max(step + spread)));
+        let p = sum_falling(mu, 0.0, bracket, f, term, |j| (a + j + 1.0) / y).min(1.0);
         (p, 1.0 - p)
     } else {
         let f = |j: f64| gamma_both(a + j, y).1;
-        let q = sum_rising(mu, 0.0, f, term, |j| y / (a + j)).min(1.0);
+        let bracket = (mu.max(turn.min(step - spread)), mu.max(turn));
+        let q = sum_rising(mu, 0.0, bracket, f, term, |j| y / (a + j)).min(1.0);
         (1.0 - q, q)
     }
 }
@@ -239,7 +279,8 @@ pub(super) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
     if t.is_infinite() {
         return if (t > 0.0) != upper { 1.0 } else { 0.0 };
     }
-    if nc == 0.0 {
+    let mu = 0.5 * nc * nc;
+    if mu == 0.0 {
         return stdtr(df, if upper { -t } else { t });
     }
     if df > 1e14 {
@@ -252,8 +293,7 @@ pub(super) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
         return t_side(df, -nc, -t, !upper);
     }
     let half = 0.5 * df;
-    let mu = 0.5 * nc * nc;
-    if (nc > 0.0 || !upper) && mu <= LARGEST {
+    if (nc > 0.0 || !upper) && mu <= 1e6 {
         // x = t^2 / (t^2 + df) and y = 1 - x, neither from the other.
         let ratio = t / df.sqrt();
         let (x, y) = if ratio < 1.0 {
@@ -269,7 +309,13 @@ pub(super) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
     }
     let chi = |w: f64| {
         let r = w / t;
-        gamma_both(half, half * r * r)
+        let z = half * r * r;
+        if z < 1e-290 && r > 0.0 {
+            // By the first term of the series, as `z` itself has lost its digits.
+            let p = (half * (half.ln() + 2.0 * r.ln()) - gammaln(half + 1.0)).exp();
+            return (p, 1.0 - p);
+        }
+        gamma_both(half, z)
     };
     let width = t / (2.0 * df).sqrt();
     if upper {

@@ -127,18 +127,32 @@ fn either_way(f: impl Fn(f64) -> f64, (low, high): (f64, f64), (below, above): (
     let (at_low, at_high) = (f(low), f(high));
     // A function that is equal at both ends counts as one that does not rise.
     let sign = if at_high > at_low { 1.0 } else { -1.0 };
-    if sign * at_low > 0.0 {
-        return below;
-    }
-    if sign * at_high < 0.0 {
-        return above;
-    }
-    match solve(|x| sign * f(x), low, high, 5.0) {
+    let found = |solved: Solved| match solved {
         Solved::At(x) => x,
         Solved::Below => below,
         Solved::Above => above,
         Solved::Failed => f64::NAN,
+    };
+    if sign * at_low <= 0.0 && sign * at_high >= 0.0 {
+        return found(solve(|x| sign * f(x), low, high, 5.0));
     }
+    // Some of these functions rise and then fall, as the F distribution in its degrees of
+    // freedom: the first change of sign on the way up, if there is one.
+    let mut last = (low, at_low);
+    for x in [
+        1e-50, 1e-10, 1e-4, 0.01, 0.1, 1.0, 10.0, 100.0, 1e3, 1e5, 1e10,
+    ] {
+        if x <= low || x >= high {
+            continue;
+        }
+        let at = f(x);
+        if at * last.1 < 0.0 {
+            let sign = at.signum();
+            return found(solve(|x| sign * f(x), last.0, x, x));
+        }
+        last = (x, at);
+    }
+    if sign * at_low > 0.0 { below } else { above }
 }
 
 fn any_nan(x: &[f64]) -> bool {
@@ -181,14 +195,15 @@ pub fn chndtrix(p: f64, k: f64, nc: f64) -> f64 {
 
 /// The degrees of freedom `k` with `chndtr(x, k, nc) = p`.
 pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
-    if any_nan(&[x, p, nc]) || nc < 0.0 || x < 0.0 || !(0.0..=1.0).contains(&p) {
+    // As Boost, which has no result at the ends of p, and next to 0 at x = 0.
+    if any_nan(&[x, p, nc]) || nc < 0.0 || x < 0.0 || !(p > 0.0 && p < 1.0) {
         return f64::NAN;
     }
     if x.is_infinite() || nc.is_infinite() {
         return f64::NAN;
     }
-    if p == 0.0 {
-        return f64::INFINITY;
+    if x == 0.0 {
+        return 0.0;
     }
     let f = |k: f64| -short(chi_square(x, k, nc), p);
     unbounded(solve(f, f64::MIN_POSITIVE, f64::MAX, x.max(1.0)))
@@ -196,17 +211,17 @@ pub fn chndtridf(x: f64, p: f64, nc: f64) -> f64 {
 
 /// The noncentrality `nc` with `chndtr(x, k, nc) = p`.
 pub fn chndtrinc(x: f64, k: f64, p: f64) -> f64 {
-    if any_nan(&[x, k, p]) || k < 0.0 || x < 0.0 || !(0.0..=1.0).contains(&p) {
+    if any_nan(&[x, k, p]) || k <= 0.0 || x < 0.0 || !(p > 0.0 && p < 1.0) {
         return f64::NAN;
     }
-    if x.is_infinite() || k == 0.0 || k.is_infinite() {
+    if x.is_infinite() || k.is_infinite() {
         return f64::NAN;
     }
-    if p == 0.0 {
-        return f64::INFINITY;
+    if x == 0.0 {
+        return 0.0;
     }
     let f = |nc: f64| -short(chi_square(x, k, nc), p);
-    unbounded(solve(f, 0.0, 2e11, x.max(1.0)))
+    unbounded(solve(f, 0.0, 2e9, x.max(1.0)))
 }
 
 /// The `x` with `ncfdtr(dfn, dfd, nc, x) = p`.
