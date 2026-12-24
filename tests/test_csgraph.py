@@ -333,3 +333,11 @@ def test_repeated_entries():
     once.sum_duplicates()
     same(ours.min_weight_full_bipartite_matching(g), ours.min_weight_full_bipartite_matching(once))
     assert ours.depth_first_order(g, 0)[0].tolist() == [0]
+
+
+@pytest.mark.parametrize("kw", [{"indices": 0}, {}, {"indices": [0, 1], "min_only": True}])
+def test_dijkstra_on_a_negative_cycle(kw):
+    """SciPy never returns from these."""
+    graph = nm.asarray([[0, 1.0, 0], [0, 0, -2], [0.5, 0, 0]])
+    with pytest.warns(UserWarning, match="negative weights"), pytest.raises(ours.NegativeCycleError):
+        ours.dijkstra(ss.csr_array(graph), **kw)
