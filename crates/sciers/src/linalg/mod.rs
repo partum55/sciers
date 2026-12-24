@@ -40,7 +40,6 @@ pub use factor::Trans;
 use factor::{BandLu, Factor, Failure, Lu as LuParts, identity};
 #[allow(unused_imports)] // until the lane adds items
 pub use schur::*;
-#[allow(unused_imports)] // until the lane adds items
 pub use structured::*;
 
 /// What is known about a matrix (SciPy's `assume_a`). It is believed, not checked.

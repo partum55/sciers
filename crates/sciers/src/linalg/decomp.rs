@@ -114,7 +114,7 @@ pub fn qr_with(a: &Array, options: QrOptions) -> Result<Qr> {
 }
 
 /// `q` with `rows` columns unless not wanted, `r` with `rows` rows, and the order of the columns.
-fn qr_one<T: Field>(
+pub(crate) fn qr_one<T: Field>(
     a: MatRef<'_, T>,
     rows: usize,
     options: QrOptions,
