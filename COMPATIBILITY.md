@@ -86,8 +86,8 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 - **`bandwidth` of a matrix with more columns than rows counts its last row**, which SciPy 1.18 skips.
 - **`matrix_balance` follows the published algorithm**, not LAPACK's `gebal`; scalings can differ by a power of 2 on
   some matrices.
-- **`ldl`, `rq`, `qr_multiply`, `cossin`, `polar` and the updates are not LAPACK's**, so signs and phases, and the
-  pivots that `ldl` picks for complex matrices, can differ. The results have the same shapes, dtypes and properties.
+- **`ldl`, `rq`, `qr_multiply`, `cossin`, `polar` and the updates are not LAPACK's**, so signs and phases of factors can
+  differ. The results have the same shapes, dtypes and properties.
 - **`eig_banded` finds eigenvectors on the dense matrix**, so they need memory of order `n * n`. Eigenvalues alone of a
   narrow band come from its reduction to a tridiagonal matrix. `max_ev` changes nothing.
 - **`eigh_tridiagonal` computes subsets by bisection and inverse iteration** and everything by the QL family of `faer`.
