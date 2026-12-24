@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `sparse.linalg`: `LinearOperator`, the iterative solvers (`cg`, `gmres`, `minres`, `lsqr`, `lsmr` and the others),
+  `expm`, `expm_multiply`, `funm_multiply_krylov`, `onenormest`, `norm`, `matrix_power` and `LaplacianNd`.
+- Sparse input and output in the older modules: sparse Jacobians and `jac_sparsity` in `BDF` and `Radau`,
+  `KDTree.sparse_distance_matrix` as a sparse matrix, sparse constraints in `optimize`. **Rust API change:**
+  `interpolate::design_matrix` returns a sparse matrix, and `Jacobian` has three new variants.
 - `sparse.linalg`: the direct solvers `splu`, `spilu`, `spsolve`, `spsolve_triangular`, `factorized` and `inv`, with a
   supernodal LU in Rust.
 - `linalg`: Schur and QZ forms (`schur`, `qz`, `ordqz`, `rsf2csf`, `hessenberg`), `eig` of a pair, Sylvester, Lyapunov

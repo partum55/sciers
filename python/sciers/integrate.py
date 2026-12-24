@@ -14,6 +14,8 @@ import numers as _nm
 
 from ._sciers import _integrate
 from .optimize import OptimizeResult as _OptimizeResult
+from .sparse import csr_array as _csr_array
+from .sparse import issparse as _issparse
 
 __all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
            "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "quad", "romb",
@@ -307,16 +309,39 @@ def _tolerances(rtol, atol, n):
     return rtol.ravel().tolist(), atol.ravel().tolist()
 
 
-def _jacobian(jac, sparsity):
-    """``jac`` for the core: ``None``, a function or a matrix."""
-    def dense(j):
-        if hasattr(j, "tocsc"):
-            raise NotImplementedError("sparse Jacobians are not implemented")
-        return j
+def _jacobian(jac, sparsity, t0, y0):
+    """``jac`` and ``jac_sparsity`` for the core: the function or matrix, and where the Jacobian is sparse, which of
+    ``'function'``, ``'matrix'`` or ``'structure'`` it is.
+    """
+    n = y0.size
+    dtype = complex if y0.dtype.kind == "c" else float
 
-    if sparsity is not None:
-        raise NotImplementedError("`jac_sparsity` is not implemented")
-    return (lambda t, y: dense(jac(t, y))) if callable(jac) else dense(jac)
+    def arrays(a, name="jac", dtype=dtype):
+        a = _csr_array(a, dtype=dtype)
+        if a.shape != (n, n):
+            raise ValueError(f"`{name}` is expected to have shape ({n}, {n}), but actually has {a.shape}.")
+        return a.shape, (1, 1), a.indptr, a.indices, a.data
+
+    if callable(jac):
+        if y0.ndim != 1:
+            return jac, None
+        # The first matrix says whether all of them are sparse.
+        first = [jac(t0, y0.astype(dtype))]
+        if not _issparse(first[0]):
+            return (lambda t, y: first.pop() if first else jac(t, y)), None
+        return (lambda t, y: arrays(first.pop() if first else jac(t, y))), "function"
+    if jac is not None:
+        return (arrays(jac), "matrix") if _issparse(jac) else (jac, None)
+    if sparsity is None:
+        return None, None
+    # Only the entries that are not zero count.
+    if _issparse(sparsity):
+        sparsity = _csr_array(sparsity, copy=True)
+        sparsity.sum_duplicates()
+        sparsity.eliminate_zeros()
+    else:
+        sparsity = _nm.asarray(sparsity)
+    return arrays(sparsity, "jac_sparsity", None), "structure"
 
 
 def _extraneous(names):
@@ -337,14 +362,16 @@ class OdeSolver:
                  first_step=None, **extraneous):
         if type(self) not in _METHODS.values():
             raise NotImplementedError("solvers of your own are not implemented")
-        jac = None
-        if self._implicit:
-            jac = _jacobian(extraneous.pop("jac", None), extraneous.pop("jac_sparsity", None))
-        _extraneous(extraneous)
         y0 = _nm.asarray(y0)
+        jac = sparse = None
+        if self._implicit:
+            given = extraneous.pop("jac", None), extraneous.pop("jac_sparsity", None)
+            jac, sparse = _jacobian(*given, float(t0), y0)
+        _extraneous(extraneous)
         steps = (*_tolerances(rtol, atol, y0.size), float(max_step), first_step)
         self.t_bound, self.vectorized, self.n = t_bound, vectorized, y0.size
-        self._solver = _integrate.Solver(type(self).__name__, fun, t0, y0, t_bound, steps, jac, vectorized)
+        self._solver = _integrate.Solver(type(self).__name__, fun, t0, y0, t_bound, steps, jac, sparse,
+                                         vectorized)
 
     t = property(lambda self: self._solver.t, doc="Where the solver is.")
     t_old = property(lambda self: self._solver.t_old, doc="Where it was before the last step.")
@@ -466,7 +493,9 @@ def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, e
     given at ``t_eval``, or at the ends of the steps, and with ``dense_output`` also as a function ``sol``. ``events``
     are functions of ``t`` and ``y`` whose zeros are looked for; one with an attribute ``terminal`` ends the integration,
     and one with a ``direction`` counts only where it grows (positive) or falls (negative). Options are ``rtol``,
-    ``atol``, ``max_step``, ``first_step``, and for the methods for stiff equations ``jac``.
+    ``atol``, ``max_step``, ``first_step``, and for the methods for stiff equations ``jac`` and ``jac_sparsity``. Where
+    ``jac`` is or gives a sparse matrix, or ``jac_sparsity`` says which of its entries can be other than zero, the
+    systems are solved by a sparse factorization.
     """
     if isinstance(method, type):
         if method not in _METHODS.values():
@@ -492,18 +521,20 @@ def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, e
 
         fun, jac = bound(fun), bound(jac) if callable(jac) else jac
         watched = [(bound(f), terminal, direction) for f, terminal, direction in watched]
+    y0 = _nm.asarray(y0)
+    sparse = None
     if _METHODS[method]._implicit:
-        jac = _jacobian(jac, options.pop("jac_sparsity", None))
+        jac, sparse = _jacobian(jac, options.pop("jac_sparsity", None), t0, y0)
     if t_eval is not None:
         t_eval = _nm.asarray(t_eval, dtype=float)
         if t_eval.ndim != 1:
             raise ValueError("`t_eval` must be 1-dimensional.")
         t_eval = t_eval.tolist()
-    y0 = _nm.asarray(y0)
     tolerances = _tolerances(options.pop("rtol", 1e-3), options.pop("atol", 1e-6), y0.size)
     steps = (*tolerances, float(options.pop("max_step", _math.inf)), options.pop("first_step", None))
     _extraneous(options)
-    r = _integrate.solve_ivp(fun, (t0, tf), y0, method, t_eval, bool(dense_output), watched, steps, jac, vectorized)
+    r = _integrate.solve_ivp(fun, (t0, tf), y0, method, t_eval, bool(dense_output), watched, steps, jac, sparse,
+                             vectorized)
     sol = r["sol"] and OdeSolution(*r["sol"], alt_segment=method == "BDF")
     t_events = y_events = None
     if events is not None:

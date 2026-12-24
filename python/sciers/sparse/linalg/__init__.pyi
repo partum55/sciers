@@ -2,4 +2,37 @@ from ._direct import *
 from ._eigen import *
 from ._iterative import *
 
-__all__: list[str] = []
+__all__ = [
+    "LaplacianNd",
+    "LinearOperator",
+    "MatrixRankWarning",
+    "SuperLU",
+    "aslinearoperator",
+    "bicg",
+    "bicgstab",
+    "cg",
+    "cgs",
+    "expm",
+    "expm_multiply",
+    "factorized",
+    "funm_multiply_krylov",
+    "gcrotmk",
+    "gmres",
+    "inv",
+    "is_sptriangular",
+    "lgmres",
+    "lsmr",
+    "lsqr",
+    "matrix_power",
+    "minres",
+    "norm",
+    "onenormest",
+    "qmr",
+    "spbandwidth",
+    "spilu",
+    "splu",
+    "spsolve",
+    "spsolve_triangular",
+    "tfqmr",
+    "use_solver",
+]

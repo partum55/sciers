@@ -11,6 +11,7 @@ use sciers::interpolate::{
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
+use crate::sparse::{Arrays, arrays as sparse_arrays};
 
 type Object<'py> = PyResult<Bound<'py, PyAny>>;
 type Tck<'py> = PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, usize)>;
@@ -245,10 +246,15 @@ fn bspline_insert(py: Python<'_>, s: Spline, x: f64, periodic: bool) -> Tck<'_> 
 }
 
 #[pyfunction]
-fn design_matrix(py: Python<'_>, x: Arg, t: Arg, k: usize, extrapolate: Mode) -> Object<'_> {
-    array(py, || {
-        interpolate::design_matrix(&x.0, &t.0, k, extrapolate.0)
-    })
+fn design_matrix(
+    py: Python<'_>,
+    x: Arg,
+    t: Arg,
+    k: usize,
+    extrapolate: Mode,
+) -> PyResult<((usize, usize), Arrays<'_>)> {
+    let m = interpolate::design_matrix(&x.0, &t.0, k, extrapolate.0).map_err(|e| to_py(py, e))?;
+    Ok((m.shape(), sparse_arrays(py, m)?))
 }
 
 #[pyfunction]

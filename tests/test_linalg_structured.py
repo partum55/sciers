@@ -409,10 +409,6 @@ def test_sketch(dtype):
             same(ours.clarkson_woodruff_transform(a, 5, **kwargs), sl.clarkson_woodruff_transform(a, 5, **kwargs))
     stack = np.stack([a, 2 * a])
     same(ours.clarkson_woodruff_transform(stack, 5, rng=2), sl.clarkson_woodruff_transform(stack, 5, rng=2))
-    import scipy.sparse
-
-    with pytest.raises(NotImplementedError):
-        ours.clarkson_woodruff_transform(scipy.sparse.csc_array(a), 5)
 
 
 def test_empty():

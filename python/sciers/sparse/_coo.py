@@ -419,10 +419,11 @@ class _coo_base(_data_matrix, _minmax_mixin):
         self.sum_duplicates()
         dok = self._dok_container(self.shape, dtype=self.dtype)
         # ensure that 1d coordinates are not tuples
+        # Python ints: ``numers`` scalars are slow to hash.
         if self.ndim == 1:
-            coords = self.coords[0]
+            coords = self.coords[0].tolist()
         else:
-            coords = zip(*self.coords)
+            coords = zip(*(c.tolist() for c in self.coords))
 
         dok._dict = dict(zip(coords, self.data))
         return dok

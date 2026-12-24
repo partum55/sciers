@@ -54,10 +54,7 @@ def _laplace_normed_sym(m, d, nd):
 
 
 def _linearoperator(mv, shape, dtype):
-    try:
-        from ..linalg import LinearOperator
-    except ImportError:
-        raise NotImplementedError("form='lo' needs `sciers.sparse.linalg.LinearOperator`") from None
+    from ..linalg import LinearOperator
     return LinearOperator(matvec=mv, matmat=mv, shape=shape, dtype=dtype)
 
 
