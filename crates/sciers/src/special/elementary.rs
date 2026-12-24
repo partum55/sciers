@@ -2,6 +2,8 @@
 
 use std::ops::{Add, Div, Mul, Sub};
 
+use faer::c64;
+
 /// `b + a(1) / (b(1) + a(2) / (b(2) + ...))`, where `terms(k)` gives `a(k)` and `b(k)`, of real or
 /// complex numbers, the magnitude of which is `size`.
 ///
@@ -174,4 +176,284 @@ pub fn inv_boxcox(y: f64, lambda: f64) -> f64 {
     } else {
         ((lambda * y).ln_1p() / lambda).exp()
     }
+}
+
+/// `2^x`
+pub fn exp2(x: f64) -> f64 {
+    x.exp2()
+}
+
+/// `10^x`
+pub fn exp10(x: f64) -> f64 {
+    10.0_f64.powf(x)
+}
+
+/// The cube root, negative for negative `x`.
+pub fn cbrt(x: f64) -> f64 {
+    x.cbrt()
+}
+
+/// `exp(x) - 1`
+pub fn expm1(x: f64) -> f64 {
+    x.exp_m1()
+}
+
+/// `ln(1 + x)`
+pub fn log1p(x: f64) -> f64 {
+    x.ln_1p()
+}
+
+/// `cos(x) - 1`
+pub fn cosm1(x: f64) -> f64 {
+    let s = (0.5 * x).sin();
+    -2.0 * s * s
+}
+
+/// [`exp2`] of a complex number.
+pub fn cexp2(z: c64) -> c64 {
+    (z * std::f64::consts::LN_2).exp()
+}
+
+/// [`exp10`] of a complex number.
+pub fn cexp10(z: c64) -> c64 {
+    (z * std::f64::consts::LN_10).exp()
+}
+
+/// [`expm1`] of a complex number.
+pub fn cexpm1(z: c64) -> c64 {
+    if z.im == 0.0 {
+        return c64::new(z.re.exp_m1(), z.im);
+    }
+    // exp(x) cos(y) - 1 = (exp(x) - 1) cos(y) + (cos(y) - 1)
+    let e = z.re.exp();
+    let re = match z.re <= -40.0 {
+        true => -1.0,
+        false => z.re.exp_m1() * z.im.cos() + cosm1(z.im),
+    };
+    c64::new(re, e * z.im.sin())
+}
+
+/// [`log1p`] of a complex number.
+pub fn clog1p(z: c64) -> c64 {
+    let (x, y) = (z.re, z.im);
+    if y == 0.0 && x >= -1.0 {
+        return c64::new(x.ln_1p(), y);
+    }
+    let im = y.atan2(x + 1.0);
+    if !(x.abs() < 0.7 && y.abs() < 1.5) {
+        return c64::new((x + 1.0).hypot(y).ln(), im);
+    }
+    // |1 + z|^2 - 1 = 2x + x^2 + y^2, with the rounding errors of the squares and sums, as they
+    // cancel near the circle |1 + z| = 1.
+    let (xx, yy) = (x * x, y * y);
+    let (xe, ye) = (x.mul_add(x, -xx), y.mul_add(y, -yy));
+    let two_sum = |a: f64, b: f64| {
+        let s = a + b;
+        let t = s - a;
+        (s, (a - (s - t)) + (b - t))
+    };
+    let (s, e1) = two_sum(2.0 * x, xx);
+    let (s, e2) = two_sum(s, yy);
+    c64::new(0.5 * (s + (e1 + e2 + xe + ye)).ln_1p(), im)
+}
+
+/// The sine and cosine of an angle in degrees, exact at the multiples of 90, and 0 beyond
+/// `1e14`, where no digits of it are left.
+fn sincos_degrees(x: f64) -> (f64, f64) {
+    if x.abs() > 1e14 {
+        return (0.0, 0.0);
+    }
+    let quarter = (x / 90.0).round_ties_even();
+    let rest = (x - 90.0 * quarter).to_radians();
+    let (s, c) = rest.sin_cos();
+    match (quarter as i64).rem_euclid(4) {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
+/// The sine of an angle in degrees.
+pub fn sindg(x: f64) -> f64 {
+    sincos_degrees(x).0
+}
+
+/// The cosine of an angle in degrees.
+pub fn cosdg(x: f64) -> f64 {
+    // Zeros are positive.
+    sincos_degrees(x).1 + 0.0
+}
+
+/// The tangent of an angle in degrees, infinite at 90 and so on.
+pub fn tandg(x: f64) -> f64 {
+    tancot(x, false)
+}
+
+/// The cotangent of an angle in degrees, infinite at 0 and so on.
+pub fn cotdg(x: f64) -> f64 {
+    tancot(x, true)
+}
+
+fn tancot(angle: f64, cotangent: bool) -> f64 {
+    let x = angle.abs();
+    if x > 1e14 {
+        return 0.0;
+    }
+    let mut sign = 1.0_f64.copysign(angle);
+    let mut x = x % 180.0;
+    if cotangent {
+        if x <= 90.0 {
+            x = 90.0 - x;
+        } else {
+            x -= 90.0;
+            sign = -sign;
+        }
+    } else if x > 90.0 {
+        x = 180.0 - x;
+        sign = -sign;
+    }
+    if x == 0.0 {
+        sign * 0.0
+    } else if x == 45.0 {
+        sign
+    } else if x == 90.0 {
+        f64::INFINITY
+    } else {
+        sign * x.to_radians().tan()
+    }
+}
+
+/// The angle of `d` degrees, `m` minutes and `s` seconds, in radians.
+pub fn radian(d: f64, m: f64, s: f64) -> f64 {
+    ((d * 60.0 + m) * 60.0 + s) * (std::f64::consts::PI / 648_000.0)
+}
+
+/// The nearest integer, the even one of two that are as near.
+pub fn round(x: f64) -> f64 {
+    x.round_ties_even()
+}
+
+/// `ln(1 + exp(x))`
+pub fn softplus(x: f64) -> f64 {
+    if x > 0.0 {
+        x + (-x).exp().ln_1p()
+    } else {
+        x.exp().ln_1p()
+    }
+}
+
+/// The periodic sinc function, or Dirichlet's: `sin(n x / 2) / (n sin(x / 2))` for positive
+/// integers `n`, NaN for other `n`.
+pub fn diric(x: f64, n: f64) -> f64 {
+    if n <= 0.0 || n != n.floor() {
+        return f64::NAN;
+    }
+    let half = x / 2.0;
+    let d = half.sin();
+    if d.abs() < 1e-7 {
+        let z = (half / std::f64::consts::PI).round_ties_even();
+        return (-1.0_f64).powf(z * (n - 1.0));
+    }
+    (n * half).sin() / (n * d)
+}
+
+/// [`boxcox`] of `1 + x`.
+pub fn boxcox1p(x: f64, lambda: f64) -> f64 {
+    let ln = x.ln_1p();
+    if lambda.abs() < 1e-19 || (ln.abs() < 1e-289 && lambda.abs() < 1e273) {
+        ln
+    } else if lambda * ln < 709.78 {
+        (lambda * ln).exp_m1() / lambda
+    } else {
+        (lambda * ln - lambda.abs().ln()).exp().copysign(lambda) - 1.0 / lambda
+    }
+}
+
+/// The inverse of [`boxcox1p`].
+pub fn inv_boxcox1p(y: f64, lambda: f64) -> f64 {
+    if lambda == 0.0 {
+        y.exp_m1()
+    } else if (lambda * y).abs() < 1e-154 {
+        y
+    } else if lambda * y < 1.79e308 {
+        ((lambda * y).ln_1p() / lambda).exp_m1()
+    } else {
+        let shifted = lambda.signum() * (y + 1.0 / lambda);
+        ((shifted.ln() + lambda.abs().ln()) / lambda).exp_m1()
+    }
+}
+
+/// The loss of pseudo-Huber, `delta^2 (sqrt(1 + (r / delta)^2) - 1)`.
+pub fn pseudo_huber(delta: f64, r: f64) -> f64 {
+    if delta < 0.0 {
+        return f64::INFINITY;
+    }
+    if delta == 0.0 || r == 0.0 {
+        return 0.0;
+    }
+    let v = r / delta;
+    delta * delta * (0.5 * (v * v).ln_1p()).exp_m1()
+}
+
+/// `x^y - 1`
+pub fn powm1(x: f64, y: f64) -> f64 {
+    if y == 0.0 || x == 1.0 {
+        return 0.0;
+    }
+    if x == 0.0 {
+        return match y < 0.0 {
+            true => f64::INFINITY,
+            false if y > 0.0 => -1.0,
+            false => f64::NAN,
+        };
+    }
+    if x < 0.0 && y.trunc() != y {
+        return f64::NAN;
+    }
+    // ln(x) from x - 1, which is exact, near 1.
+    let ln = match (0.5..2.0).contains(&x) {
+        true => (x - 1.0).ln_1p(),
+        false => x.abs().ln(),
+    };
+    let odd = x < 0.0 && (y % 2.0).abs() == 1.0;
+    if !odd && (y * ln).abs() < 0.5 {
+        (y * ln).exp_m1()
+    } else {
+        x.powf(y) - 1.0
+    }
+}
+
+/// The arithmetic-geometric mean of two numbers of the same sign.
+pub fn agm(a: f64, b: f64) -> f64 {
+    if a.is_nan()
+        || b.is_nan()
+        || (a < 0.0 && b > 0.0)
+        || (a > 0.0 && b < 0.0)
+        || ((a.is_infinite() || b.is_infinite()) && (a == 0.0 || b == 0.0))
+    {
+        return f64::NAN;
+    }
+    if a == 0.0 || b == 0.0 {
+        return 0.0;
+    }
+    if a == b {
+        return a;
+    }
+    if a < 0.0 {
+        return -agm(-a, -b);
+    }
+    let (mut a, mut b) = (a, b);
+    let mut mean = 0.5 * a + 0.5 * b;
+    for _ in 0..30 {
+        if (mean - a).abs() <= 2e-16 * mean
+            || (mean - b).abs() <= 2e-16 * mean
+            || mean.is_infinite()
+        {
+            break;
+        }
+        (a, b) = (mean, a.sqrt() * b.sqrt());
+        mean = 0.5 * a + 0.5 * b;
+    }
+    mean
 }

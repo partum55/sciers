@@ -11,6 +11,7 @@ import math as _math
 import numers as _nm
 
 from .._sciers import _special
+from . import _errors
 
 __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv", "betaincinv", "betaln", "binom",
            "boxcox", "chdtr", "chdtrc", "chdtri", "comb", "dawsn", "digamma", "ellipe", "ellipk", "ellipkm1", "entr",
@@ -59,19 +60,24 @@ def _into(result, out):
 
 def _call(name, *args, has_complex=False, takes_complex=False, out=None):
     """The function of the core of that name. With several results, ``out`` is a tuple of arrays."""
-    result = _special.call(name, _arrays(name, args, has_complex, takes_complex))
+    arrays = _arrays(name, args, has_complex, takes_complex)
+    result = _special.call(name, arrays)
+    if _errors.active():
+        _errors.check(name, arrays, result[0] if isinstance(result, tuple) else result)
     if isinstance(result, tuple):
         out = (None,) * len(result) if out is None else out
         return tuple(_into(r, o) for r, o in zip(result, out, strict=True))
     return _into(result, out)
 
 
-def _elementwise(name, args, doc, has_complex=False, degree=False):
-    """A function of every element, with positional arguments and ``out``. ``degree`` refuses fractions in the first."""
+def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex=False, results=1):
+    """A function of every element, with positional arguments and ``out``. ``degree`` refuses fractions in the first.
+    With several ``results``, ``out`` is a tuple of arrays.
+    """
     args = args.split()
 
     def f(*values, out=None):
-        if len(values) == len(args) + 1 and out is None:
+        if results == 1 and len(values) == len(args) + 1 and out is None:
             *values, out = values
         if len(values) != len(args):
             raise TypeError(f"{name}() takes {len(args)} positional arguments but {len(values)} were given")
@@ -79,7 +85,7 @@ def _elementwise(name, args, doc, has_complex=False, degree=False):
             n = _nm.asarray(values[0])
             if n.dtype.kind == "f" and (_nm.isfinite(n) & (n != _nm.floor(n))).any():
                 raise NotImplementedError(f"{name} is not implemented for degrees that are not integers")
-        return _call(name, *values, has_complex=has_complex, out=out)
+        return _call(name, *values, has_complex=has_complex, takes_complex=takes_complex, out=out)
 
     kind = _inspect.Parameter
     f.__signature__ = _inspect.Signature([*(kind(a, kind.POSITIONAL_ONLY) for a in args),
@@ -225,7 +231,11 @@ def lambertw(z, k=0, tol=1e-8):
 
     ``tol`` is accepted and changes nothing: the result has the precision of its dtype.
     """
-    return _special.lambertw(z, _nm.asarray(k, dtype=_nm.int64))[()]
+    k = _nm.asarray(k, dtype=_nm.int64)
+    result = _special.lambertw(z, k)[()]
+    if _errors.active() and ((_nm.asarray(z) == 0) & (k != 0)).any():
+        _errors.emit("lambertw", "singular", "singularity")
+    return result
 
 
 def _axes(axis):

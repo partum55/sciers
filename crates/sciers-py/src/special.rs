@@ -39,6 +39,36 @@ fn call<'py>(py: Python<'py>, name: &str, args: Vec<Arg>) -> Out<'py> {
     Ok(PyTuple::new(py, out.collect::<PyResult<Vec<_>>>()?)?.into_any())
 }
 
+/// The kinds of errors that SciPy reports for these values, as names and words.
+#[pyfunction]
+fn errors(
+    py: Python<'_>,
+    name: &str,
+    args: Vec<Arg>,
+    result: Arg,
+) -> PyResult<Vec<(&'static str, &'static str)>> {
+    let args: Vec<&Array> = args.iter().map(|a| &a.0).collect();
+    let r = py.detach(|| special::errors(name, &args, &result.0));
+    let found = r.map_err(|e| to_py(py, e))?;
+    Ok(found.into_iter().map(|e| (e.name(), e.message())).collect())
+}
+
+/// The numbers of Bernoulli, or of Euler.
+#[pyfunction]
+fn numbers(py: Python<'_>, n: usize, euler: bool) -> Out<'_> {
+    let f = if euler {
+        special::euler
+    } else {
+        special::bernoulli
+    };
+    let values = py.detach(|| f(n));
+    let len = values.len();
+    to_python(
+        py,
+        Array::from_vec(values, &[len]).map_err(|e| to_py(py, e))?,
+    )
+}
+
 #[pyfunction]
 fn lambertw(py: Python<'_>, z: Arg, k: Arg) -> Out<'_> {
     let r = py.detach(|| special::lambertw(&z.0, &k.0));
@@ -89,6 +119,8 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_special")?;
     m.add_function(wrap_pyfunction!(call, &m)?)?;
     m.add_function(wrap_pyfunction!(lambertw, &m)?)?;
+    m.add_function(wrap_pyfunction!(errors, &m)?)?;
+    m.add_function(wrap_pyfunction!(numbers, &m)?)?;
     m.add_function(wrap_pyfunction!(logsumexp, &m)?)?;
     m.add_function(wrap_pyfunction!(softmax, &m)?)?;
     m.add_function(wrap_pyfunction!(gauss_points, &m)?)?;

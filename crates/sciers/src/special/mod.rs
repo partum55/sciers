@@ -20,11 +20,17 @@
 //! the result.
 
 mod bessel;
+mod combinatorics;
 mod elementary;
+mod elliptic;
 mod erf;
+mod errors;
 mod gamma;
 mod incomplete;
 mod integrals;
+mod inverse;
+mod kolmogorov;
+mod noncentral;
 mod orthogonal;
 mod reduce;
 
@@ -36,11 +42,18 @@ use crate::field::{Field, load, store, work_dtype};
 use crate::par;
 
 pub use bessel::{i0, i0e, i1, i1e, iv, ive, j0, j1, jv, k0, k0e, k1, k1e, kv, kve, y0, y1, yv};
+pub use combinatorics::{bernoulli, euler, stirling2};
 pub use elementary::{
-    boxcox, entr, expit, exprel, huber, inv_boxcox, kl_div, log_expit, logit, rel_entr, xlog1py,
-    xlogy,
+    agm, boxcox, boxcox1p, cbrt, cexp2, cexp10, cexpm1, clog1p, cosdg, cosm1, cotdg, diric, entr,
+    exp2, exp10, expit, expm1, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div, log_expit, log1p,
+    logit, powm1, pseudo_huber, radian, rel_entr, round, sindg, softplus, tandg, xlog1py, xlogy,
+};
+pub use elliptic::{
+    celliprc, celliprd, celliprf, celliprg, celliprj, ellipeinc, ellipj, ellipkinc, elliprc,
+    elliprd, elliprf, elliprg, elliprj,
 };
 pub use erf::{dawsn, erf, erfc, erfcinv, erfcx, erfi, erfinv, log_ndtr, ndtr, ndtri, ndtri_exp};
+pub use errors::{SfError, error, errors};
 pub use gamma::{
     beta, betaln, binom, digamma, gamma, gammaln, gammasgn, loggamma, poch, polygamma, rgamma,
     riemann_zeta, zeta, zetac,
@@ -51,6 +64,13 @@ pub use incomplete::{
     nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
 };
 pub use integrals::{ellipe, ellipk, ellipkm1, exp1, expi, expn, sici};
+pub use inverse::{
+    bdtrik, bdtrin, btdtria, btdtrib, chdtriv, chndtridf, chndtrinc, chndtrix, fdtridfd, gdtria,
+    gdtrib, gdtrix, nbdtrik, nbdtrin, ncfdtri, ncfdtridfd, ncfdtridfn, ncfdtrinc, nctdtridf,
+    nctdtrinc, nctdtrit, nrdtrimn, nrdtrisd, pdtrik, stdtridf,
+};
+pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
+pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
     Family, eval_chebyc, eval_chebys, eval_chebyt, eval_chebyu, eval_gegenbauer, eval_genlaguerre,
     eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_chebyt,
@@ -235,8 +255,28 @@ impl Function {
 
     /// The function of this name in `scipy.special` for complex arguments, if there is one.
     pub fn named_complex(name: &str) -> Option<Self> {
-        let _ = name;
-        None
+        let one = |f| Function::Complex {
+            args: 1,
+            results: 1,
+            f,
+        };
+        let complex = |args, f| Function::Complex {
+            args,
+            results: 1,
+            f,
+        };
+        Some(match name {
+            "exp2" => one(|x, y| y[0] = cexp2(x[0])),
+            "exp10" => one(|x, y| y[0] = cexp10(x[0])),
+            "expm1" => one(|x, y| y[0] = cexpm1(x[0])),
+            "log1p" => one(|x, y| y[0] = clog1p(x[0])),
+            "elliprc" => complex(2, |x, y| y[0] = celliprc(x[0], x[1])),
+            "elliprd" => complex(3, |x, y| y[0] = celliprd(x[0], x[1], x[2])),
+            "elliprf" => complex(3, |x, y| y[0] = celliprf(x[0], x[1], x[2])),
+            "elliprg" => complex(3, |x, y| y[0] = celliprg(x[0], x[1], x[2])),
+            "elliprj" => complex(4, |x, y| y[0] = celliprj(x[0], x[1], x[2], x[3])),
+            _ => return None,
+        })
     }
 
     /// The function of this name in `scipy.special`, of real numbers.
@@ -347,6 +387,72 @@ impl Function {
             "eval_gegenbauer" => Three(eval_gegenbauer),
             "eval_jacobi" => Four(eval_jacobi),
             "eval_sh_jacobi" => Four(eval_sh_jacobi),
+            "cbrt" => One(cbrt),
+            "exp2" => One(exp2),
+            "exp10" => One(exp10),
+            "expm1" => One(expm1),
+            "log1p" => One(log1p),
+            "cosm1" => One(cosm1),
+            "sindg" => One(sindg),
+            "cosdg" => One(cosdg),
+            "tandg" => One(tandg),
+            "cotdg" => One(cotdg),
+            "round" => One(round),
+            "softplus" => One(softplus),
+            "kolmogorov" => One(kolmogorov),
+            "kolmogi" => One(kolmogi),
+            "boxcox1p" => Two(boxcox1p),
+            "inv_boxcox1p" => Two(inv_boxcox1p),
+            "pseudo_huber" => Two(pseudo_huber),
+            "powm1" => Two(powm1),
+            "agm" => Two(agm),
+            "diric" => Two(diric),
+            "stirling2" => Two(stirling2),
+            "chdtriv" => Two(chdtriv),
+            "pdtrik" => Two(pdtrik),
+            "stdtridf" => Two(stdtridf),
+            "smirnov" => Two(smirnov),
+            "smirnovi" => Two(smirnovi),
+            "owens_t" => Two(owens_t),
+            "tklmbda" => Two(tklmbda),
+            "ellipkinc" => Two(ellipkinc),
+            "ellipeinc" => Two(ellipeinc),
+            "elliprc" => Two(elliprc),
+            "radian" => Three(radian),
+            "chndtr" => Three(chndtr),
+            "chndtridf" => Three(chndtridf),
+            "chndtrinc" => Three(chndtrinc),
+            "chndtrix" => Three(chndtrix),
+            "nctdtr" => Three(nctdtr),
+            "nctdtridf" => Three(nctdtridf),
+            "nctdtrinc" => Three(nctdtrinc),
+            "nctdtrit" => Three(nctdtrit),
+            "btdtria" => Three(btdtria),
+            "btdtrib" => Three(btdtrib),
+            "bdtrik" => Three(bdtrik),
+            "bdtrin" => Three(bdtrin),
+            "nbdtrik" => Three(nbdtrik),
+            "nbdtrin" => Three(nbdtrin),
+            "gdtria" => Three(gdtria),
+            "gdtrib" => Three(gdtrib),
+            "gdtrix" => Three(gdtrix),
+            "fdtridfd" => Three(fdtridfd),
+            "nrdtrimn" => Three(nrdtrimn),
+            "nrdtrisd" => Three(nrdtrisd),
+            "elliprd" => Three(elliprd),
+            "elliprf" => Three(elliprf),
+            "elliprg" => Three(elliprg),
+            "ncfdtr" => Four(ncfdtr),
+            "ncfdtridfd" => Four(ncfdtridfd),
+            "ncfdtridfn" => Four(ncfdtridfn),
+            "ncfdtri" => Four(ncfdtri),
+            "ncfdtrinc" => Four(ncfdtrinc),
+            "elliprj" => Four(elliprj),
+            "ellipj" => Function::Real {
+                args: 2,
+                results: 4,
+                f: |x, y| (y[0], y[1], y[2], y[3]) = ellipj(x[0], x[1]),
+            },
             "sici" => Function::Real {
                 args: 1,
                 results: 2,
