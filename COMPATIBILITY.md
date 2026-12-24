@@ -180,7 +180,9 @@ Linear and integer programs:
 - **One solver runs every method.** SciPy calls HiGHS; sciers has its own primal simplex method with a presolve, scaling
   and, for integers, branch and bound. `'highs'`, `'highs-ds'` and `'highs-ipm'` are the same, and so are the deprecated
   `'simplex'`, `'revised simplex'` and `'interior-point'`, which warn as in SciPy and give its `'highs'` results:
-  `crossover_nit` is 0, and `x` is `None` where there is no solution.
+  `crossover_nit` is 0, and `x` is `None` where there is no solution. So what SciPy's own tests expect of those
+  solvers does not happen: `x` of `inf` from their presolve, status 5, cycling without Bland's rule, warnings about a
+  small `tol`, and errors for bounds of `inf`. `tol`, `bland`, `autoscale` and `rr` change nothing.
 - **The solution and the marginals** are one of those that are optimal; where there are several, SciPy's may be others.
   `nit`, `mip_node_count` and the other counts differ.
 - **The tolerance options, `simplex_dual_edge_weight_strategy` and `disp` of `linprog`** are checked and change nothing.
