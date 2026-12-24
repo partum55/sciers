@@ -8,10 +8,12 @@ use sciers::integrate::{
     self, Event, IvpOptions, IvpStatus, Jacobian, Method, OdeSolver, QuadOptions, QuadStatus,
     SolverStatus, Spacing, StepOptions, System,
 };
+use sciers::sparse::Compressed;
 
 use crate::bridge::{Arg, to_python};
 use crate::caller::{Caller, to_number};
 use crate::error::to_py;
+use crate::sparse::Matrix;
 
 type Object<'py> = PyResult<Bound<'py, PyAny>>;
 type Rule = fn(&Array, Spacing<'_>, isize) -> numers::Result<Array>;
@@ -163,23 +165,47 @@ fn at<'py>(
     caller.keep(call())
 }
 
-/// Runs `$call` with `$system` as the equations of these Python objects.
+/// `f(t, y)` as a sparse matrix.
+fn sparse_at<'py>(
+    caller: &Caller<'py>,
+    py: Python<'py>,
+    f: &Bound<'py, PyAny>,
+    t: f64,
+    y: &Array,
+) -> numers::Result<Compressed> {
+    let call = || {
+        let y = f.call1((t, to_python(py, y.clone())?))?;
+        Ok(y.extract::<Matrix>()?.0)
+    };
+    caller.keep(call())
+}
+
+/// Runs `$call` with `$system` as the equations of these Python objects. `$sparse` says what
+/// `$jac` is where the Jacobian is sparse: a `"function"`, a `"matrix"` or its `"structure"`.
 macro_rules! with_system {
-    ($caller:ident, $py:ident, $fun:expr, $jac:expr, $vectorized:expr, $system:pat => $call:expr) => {{
+    ($caller:ident, $py:ident, $fun:expr, $jac:expr, $sparse:expr, $vectorized:expr,
+     $system:pat => $call:expr) => {{
         let fun = $fun;
         let mut fun = |t: f64, y: &Array| at(&$caller, $py, fun, t, y);
         let function = $jac.filter(|j: &&Bound<'_, PyAny>| j.is_callable());
-        let constant = match (&function, $jac) {
-            (None, Some(j)) => Some(j.extract::<Arg>()?.0),
-            _ => None,
-        };
+        let (mut constant, mut matrix) = (None, None);
+        match (&function, $jac, $sparse) {
+            (None, Some(j), None) => constant = Some(j.extract::<Arg>()?.0),
+            (None, Some(j), Some(_)) => matrix = Some(j.extract::<Matrix>()?.0),
+            _ => {}
+        }
         let mut jac = |t: f64, y: &Array| at(&$caller, $py, function.expect("one"), t, y);
+        let mut sparse_jac =
+            |t: f64, y: &Array| sparse_at(&$caller, $py, function.expect("one"), t, y);
         let $system = System {
             fun: &mut fun,
-            jac: match &constant {
-                Some(j) => Jacobian::Constant(j),
-                None if function.is_some() => Jacobian::Function(&mut jac),
-                None => Jacobian::Differences,
+            jac: match (&constant, &matrix) {
+                (Some(j), _) => Jacobian::Constant(j),
+                (_, Some(j)) if $sparse == Some("structure") => Jacobian::SparseDifferences(j),
+                (_, Some(j)) => Jacobian::SparseConstant(j),
+                _ if function.is_none() => Jacobian::Differences,
+                _ if $sparse.is_some() => Jacobian::SparseFunction(&mut sparse_jac),
+                _ => Jacobian::Function(&mut jac),
             },
             vectorized: $vectorized,
         };
@@ -236,6 +262,7 @@ struct Solver {
     inner: OdeSolver,
     fun: Py<PyAny>,
     jac: Option<Py<PyAny>>,
+    sparse: Option<String>,
     vectorized: bool,
 }
 
@@ -252,18 +279,20 @@ impl Solver {
         t_bound: f64,
         steps: Steps,
         jac: Option<Bound<'py, PyAny>>,
+        sparse: Option<String>,
         vectorized: bool,
     ) -> PyResult<Self> {
         let caller = Caller::new(py);
         let method = method(name)?;
         let options = step_options(steps);
-        let inner = with_system!(caller, py, &fun, jac.as_ref(), vectorized, mut system => {
+        let inner = with_system!(caller, py, &fun, jac.as_ref(), sparse.as_deref(), vectorized, mut system => {
             OdeSolver::new(&mut system, method, t0, &y0.0, t_bound, &options)
         });
         Ok(Solver {
             inner: caller.finish(inner)?,
             fun: fun.unbind(),
             jac: jac.map(Bound::unbind),
+            sparse,
             vectorized,
         })
     }
@@ -273,7 +302,8 @@ impl Solver {
         let caller = Caller::new(py);
         let jac = self.jac.as_ref().map(|j| j.bind(py));
         let solver = &mut self.inner;
-        let status = with_system!(caller, py, self.fun.bind(py), jac, self.vectorized, mut system => {
+        let sparse = self.sparse.as_deref();
+        let status = with_system!(caller, py, self.fun.bind(py), jac, sparse, self.vectorized, mut system => {
             solver.step(&mut system)
         });
         Ok(caller.finish(status)? != SolverStatus::Failed)
@@ -283,7 +313,8 @@ impl Solver {
         let caller = Caller::new(py);
         let jac = self.jac.as_ref().map(|j| j.bind(py));
         let solver = &mut self.inner;
-        let inner = with_system!(caller, py, self.fun.bind(py), jac, self.vectorized, mut system => {
+        let sparse = self.sparse.as_deref();
+        let inner = with_system!(caller, py, self.fun.bind(py), jac, sparse, self.vectorized, mut system => {
             solver.dense_output(&mut system)
         });
         Ok(DenseOutput {
@@ -369,6 +400,7 @@ fn solve_ivp<'py>(
     events: Vec<PyEvent<'py>>,
     steps: Steps,
     jac: Option<Bound<'py, PyAny>>,
+    sparse: Option<&str>,
     vectorized: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let caller = Caller::new(py);
@@ -386,7 +418,7 @@ fn solve_ivp<'py>(
         })
         .collect();
     let steps = step_options(steps);
-    let r = with_system!(caller, py, &fun, jac.as_ref(), vectorized, system => {
+    let r = with_system!(caller, py, &fun, jac.as_ref(), sparse, vectorized, system => {
         let options = IvpOptions {
             method,
             t_eval,

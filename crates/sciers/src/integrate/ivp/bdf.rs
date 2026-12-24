@@ -1,15 +1,13 @@
 //! Backward differentiation of variable order, with steps of one length between changes.
 
-use faer::Mat;
 use numers::Result;
 
 use super::dense::Interpolant;
-use super::jacobian::{factors, jacobian, solve};
+use super::jacobian::{Differencing, Factors, Matrix, factors, jacobian, solve};
 use super::radau::newton_tol;
 use super::solver::{Jacobian, State, System, combine, least, most, norm};
 use crate::field::Field;
 use crate::integrate::by;
-use crate::linalg::factor::Lu;
 
 const MAX_ORDER: usize = 5;
 const NEWTON_MAXITER: i32 = 4;
@@ -37,9 +35,9 @@ pub(super) struct Bdf<F: Field> {
     order: usize,
     equal_steps: usize,
     newton_tol: f64,
-    jac_factor: Vec<f64>,
-    j: Mat<F>,
-    lu: Option<Lu<F>>,
+    jac_state: Differencing,
+    j: Matrix<F>,
+    lu: Option<Factors<F>>,
 }
 
 /// The solution at the end of a step, its distance from what was predicted, and the number of
@@ -62,7 +60,7 @@ fn change_matrix(order: usize, factor: f64) -> Vec<Vec<f64>> {
 
 impl<F: Field> Bdf<F> {
     pub fn new(s: &mut State<F>, system: &mut System<'_>, f: Vec<F>, rtol: f64) -> Result<Self> {
-        let mut jac_factor = Vec::new();
+        let mut jac_state = Differencing::default();
         let j = jacobian(
             system,
             &mut s.counts,
@@ -70,7 +68,7 @@ impl<F: Field> Bdf<F> {
             &s.y,
             None,
             &s.atol,
-            &mut jac_factor,
+            &mut jac_state,
         )?;
         let first = f.iter().map(|&f| by(f, s.h_abs * s.direction)).collect();
         let mut d = vec![vec![F::zero(); s.y.len()]; MAX_ORDER + 3];
@@ -81,7 +79,7 @@ impl<F: Field> Bdf<F> {
             order: 1,
             equal_steps: 0,
             newton_tol: newton_tol(rtol),
-            jac_factor,
+            jac_state,
             j,
             lu: None,
         })
@@ -117,7 +115,7 @@ impl<F: Field> Bdf<F> {
         predicted: &[F],
         c: f64,
         psi: &[F],
-        lu: &Lu<F>,
+        lu: &Factors<F>,
         scale: &[f64],
     ) -> Result<Option<Newton<F>>> {
         let mut y = predicted.to_vec();
@@ -129,7 +127,7 @@ impl<F: Field> Bdf<F> {
                 break;
             }
             let right = f.iter().zip(psi).zip(&d);
-            let dy = solve(lu, right.map(|((&f, &p), &d)| by(f, c) - p - d).collect());
+            let dy = solve(lu, right.map(|((&f, &p), &d)| by(f, c) - p - d).collect())?;
             let size = norm(&dy, scale);
             let rate = norm_old.map(|old| size / old);
             if let Some(rate) = rate
@@ -163,7 +161,10 @@ impl<F: Field> Bdf<F> {
         let order = self.order;
         let zero = vec![F::zero(); s.y.len()];
         let gammas: Vec<f64> = (1..=order).map(gamma).collect();
-        let mut current = matches!(system.jac, Jacobian::Constant(_));
+        let mut current = matches!(
+            system.jac,
+            Jacobian::Constant(_) | Jacobian::SparseConstant(_)
+        );
         let (t_new, y_new, d, scale, error, safety) = loop {
             if h_abs.is_nan() || h_abs < min_step {
                 return Ok(false);
@@ -184,7 +185,7 @@ impl<F: Field> Bdf<F> {
             let newton = loop {
                 let lu = match self.lu.take() {
                     Some(lu) => lu,
-                    None => factors(&mut s.counts, F::one(), -c, &self.j),
+                    None => factors(&mut s.counts, F::one(), -c, &self.j)?,
                 };
                 let found = self.newton(s, system, t_new, &predicted, c, &psi, &lu, &scale)?;
                 if found.is_some() || current {
@@ -198,7 +199,7 @@ impl<F: Field> Bdf<F> {
                     &predicted,
                     None,
                     &s.atol,
-                    &mut self.jac_factor,
+                    &mut self.jac_state,
                 )?;
                 current = true;
             };

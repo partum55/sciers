@@ -4,6 +4,7 @@ from typing import Any, Literal
 from numers import Array
 
 from .optimize import OptimizeResult
+from .sparse import sparray, spmatrix
 
 type _ArrayLike = Any
 type _Args = tuple[Any, ...]
@@ -109,4 +110,5 @@ def solve_ivp(fun: _Function, t_span: tuple[float, float] | Sequence[float], y0:
               t_eval: _ArrayLike | None = None, dense_output: bool = False,
               events: _Function | Sequence[_Function] | None = None, vectorized: bool = False, args: _Args | None = None,
               *, rtol: _ArrayLike = 1e-3, atol: _ArrayLike = 1e-6, max_step: float = ..., first_step: float | None = None,
-              jac: _ArrayLike | _Function | None = None, **options: Any) -> OdeResult: ...
+              jac: _ArrayLike | sparray | spmatrix | _Function | None = None,
+              jac_sparsity: _ArrayLike | sparray | spmatrix | None = None, **options: Any) -> OdeResult: ...

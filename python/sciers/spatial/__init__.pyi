@@ -3,11 +3,12 @@ from typing import Any, Literal
 
 from numers import Array
 
+from ..sparse import coo_array, coo_matrix, dok_array, dok_matrix
 from . import distance as distance
 from . import transform as transform
 
 type _ArrayLike = Any
-type _Output = Literal["dict", "ndarray"]
+type _Output = Literal["dok_matrix", "dok_array", "coo_matrix", "coo_array", "dict", "ndarray"]
 
 __all__ = ["KDTree", "Rectangle", "cKDTree", "distance", "geometric_slerp", "procrustes", "transform"]
 
@@ -62,7 +63,9 @@ class cKDTree:
                         weights: _ArrayLike | tuple[_ArrayLike | None, _ArrayLike | None] | None = None,
                         cumulative: bool = True) -> Any: ...
     def sparse_distance_matrix(self, other: cKDTree, max_distance: float, p: float = 2.0,
-                               output_type: _Output = ...) -> dict[tuple[int, int], float] | Array: ...
+                               output_type: _Output = "dok_matrix"
+                               ) -> (dok_matrix | dok_array | coo_matrix | coo_array | dict[tuple[int, int], float]
+                                     | Array): ...
 
 class KDTree(cKDTree):
     class node:

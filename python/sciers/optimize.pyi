@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from numers import Array
 
+from .sparse import sparray, spmatrix
+
 type _ArrayLike = Any
 type _Args = tuple[Any, ...]
 type _Function = Callable[..., Any]
@@ -39,11 +41,11 @@ class Bounds:
     def __init__(self, lb: _ArrayLike = ..., ub: _ArrayLike = ..., keep_feasible: bool = False) -> None: ...
 
 class LinearConstraint:
-    A: Array
+    A: Array | sparray | spmatrix
     lb: Array
     ub: Array
     keep_feasible: Array
-    def __init__(self, A: _ArrayLike, lb: _ArrayLike = ..., ub: _ArrayLike = ...,
+    def __init__(self, A: _ArrayLike | sparray | spmatrix, lb: _ArrayLike = ..., ub: _ArrayLike = ...,
                  keep_feasible: _ArrayLike = False) -> None: ...
     def residual(self, x: _ArrayLike) -> tuple[Array, Array]: ...
 

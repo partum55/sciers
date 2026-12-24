@@ -677,18 +677,20 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, seed=None, *, rng=Non
     """``S @ input_matrix`` for a random sketching matrix ``S`` of ``sketch_size`` rows with one 1 or -1 per column.
 
     ``rng`` is a generator of ``numers.random`` or NumPy, or a seed for ``default_rng``. The third argument, ``seed``, is
-    a generator or a seed for ``RandomState``. Sparse matrices are not implemented.
+    a generator or a seed for ``RandomState``. A sparse ``input_matrix`` of ``sciers.sparse`` gives a sparse result.
     """
     if rng is not None:
         if seed is not None:
             raise TypeError("clarkson_woodruff_transform() got multiple values for argument now known as `rng`. "
                             "Specify one of `rng` or `seed`.")
         seed = rng if hasattr(rng, "choice") else _nm.random.default_rng(rng)
-    if hasattr(input_matrix, "nnz") or hasattr(input_matrix, "toarray"):
-        if input_matrix.ndim > 2:
-            raise NotImplementedError("Batch support for sparse arrays is not available.")
-        raise NotImplementedError("clarkson_woodruff_transform of sparse input is not implemented")
-    a = _nm.asarray(input_matrix)
+    # Here, because ``sciers.sparse`` imports this package.
+    from ..sparse import csc_array, issparse
+
+    sparse = issparse(input_matrix)
+    if sparse and input_matrix.ndim > 2:
+        raise NotImplementedError("Batch support for sparse arrays is not available.")
+    a = input_matrix if sparse else _nm.asarray(input_matrix)
     columns = a.shape[-2]
     if seed is None or seed is _nm.random:
         seed = _nm.random
@@ -699,6 +701,10 @@ def clarkson_woodruff_transform(input_matrix, sketch_size, seed=None, *, rng=Non
     draw = seed.integers if hasattr(seed, "integers") else seed.randint
     rows = draw(0, sketch_size, columns)
     signs = seed.choice([1, -1], columns)
+    if sparse:
+        s = csc_array((signs, rows, _nm.arange(columns + 1)), shape=(sketch_size, columns))
+        # ``s @ a``, in the format and the class of ``a``.
+        return (a.T @ s.T).T
     a = a.astype(_nm.result_type(_nm.int64, a.dtype))
     batch = a.shape[:-2]
     sketch = [_rs.count_sketch(a[index], rows, signs, sketch_size).astype(a.dtype) for index in _nm.ndindex(*batch)]

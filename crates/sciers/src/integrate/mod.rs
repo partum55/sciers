@@ -35,7 +35,7 @@ mod samples;
 pub use gauss::{fixed_quad, gauss_legendre, newton_cotes};
 pub use ivp::{
     Counts, DenseOutput, Event, IvpOptions, IvpResult, IvpStatus, Jacobian, Method, OdeFn,
-    OdeSolution, OdeSolver, SolverStatus, StepOptions, System, solve_ivp,
+    OdeSolution, OdeSolver, SolverStatus, SparseOdeFn, StepOptions, System, solve_ivp,
 };
 pub use quadpack::{Quad, QuadOptions, QuadStatus, Subdivision, quad};
 pub use samples::{Spacing, cumulative_simpson, cumulative_trapezoid, romb, simpson, trapezoid};

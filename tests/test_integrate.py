@@ -428,8 +428,6 @@ def test_ivp_errors():
             m.solve_ivp(decay, (0, 1), [1.0], rtol=1e-20)
     with pytest.raises(NotImplementedError, match="LSODA"):
         si.solve_ivp(decay, (0, 1), [1.0], method="LSODA")
-    with pytest.raises(NotImplementedError, match="jac_sparsity"):
-        si.solve_ivp(decay, (0, 1), [1.0], method="BDF", jac_sparsity=np.eye(1))
 
 
 def test_results_are_ours():

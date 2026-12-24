@@ -13,6 +13,7 @@ import numers as _nm
 
 from . import linalg as _la
 from ._sciers import _optimize
+from .sparse import issparse as _issparse
 
 __all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
            "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
@@ -81,9 +82,12 @@ class LinearConstraint:
     """``lb <= A @ x <= ub``, for one row of ``A`` or several. Where both limits are the same, it is an equality."""
 
     def __init__(self, A, lb=-_math.inf, ub=_math.inf, keep_feasible=False):
-        if hasattr(A, "tocsr"):
-            raise NotImplementedError("sparse constraints are not implemented")
-        self.A = _nm.atleast_2d(_nm.asarray(A, dtype=float))
+        if _issparse(lb) or _issparse(ub):
+            raise ValueError("Constraint limits must be dense arrays.")
+        if _issparse(keep_feasible):
+            raise ValueError("`keep_feasible` must be a dense array.")
+        # A sparse ``A`` stays sparse.
+        self.A = A if _issparse(A) else _nm.atleast_2d(_nm.asarray(A, dtype=float))
         if self.A.ndim != 2:
             raise ValueError("`A` must have exactly two dimensions.")
         try:
@@ -109,6 +113,10 @@ class NonlinearConstraint:
         self.fun, self.lb, self.ub, self.jac, self.hess = fun, lb, ub, jac, hess
         self.keep_feasible, self.finite_diff_rel_step = keep_feasible, finite_diff_rel_step
         self.finite_diff_jac_sparsity = finite_diff_jac_sparsity
+
+
+def _dense(a):
+    return a.toarray() if _issparse(a) else a
 
 
 def _tuple(args):
@@ -497,11 +505,14 @@ def _split_constraint(con, x0):
             _warnings.warn("Constraint option `keep_feasible` is ignored by this method.", OptimizeWarning,
                            stacklevel=4)
 
+        # The method takes dense matrices.
+        A = _dense(con.A)
+
         def fun(x):
-            return con.A @ x
+            return A @ x
 
         def jac(x):
-            return con.A
+            return A
     else:
         if (con.finite_diff_jac_sparsity is not None or con.finite_diff_rel_step is not None or con.hess is not None
                 or con.keep_feasible):
@@ -524,7 +535,7 @@ def _split_constraint(con, x0):
         sign, limit = _nm.asarray([s for _, s, _ in rows]), _nm.asarray([v for _, _, v in rows])
         out = {"type": kind, "fun": lambda x: sign * (_nm.asarray(fun(x)).ravel()[at] - limit)}
         if jac is not None:
-            out["jac"] = lambda x: sign[:, None] * _nm.atleast_2d(_nm.asarray(jac(x)))[at]
+            out["jac"] = lambda x: sign[:, None] * _nm.atleast_2d(_nm.asarray(_dense(jac(x))))[at]
         return out
 
     if equal and unequal:
@@ -619,8 +630,7 @@ def _hessian(hess, hessp, args):
     """What ``_optimize.newton_cg`` takes for these arguments of ``minimize``: a kind and a function."""
     if callable(hess):
         def matrix(x):
-            h = hess(x, *args)
-            return h.toarray() if hasattr(h, "toarray") else h
+            return _dense(hess(x, *args))
 
         return "matrix", matrix
     if hess is not None:
