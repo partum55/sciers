@@ -579,22 +579,42 @@ def dunder(name):
     return f
 
 
+def scalar_array(self, dtype=None, copy=None):
+    """``self`` as the only element of an array of objects."""
+    array = np.empty((), dtype=object)
+    array[()] = self
+    return array
+
+
+ORIGINALS = {}  # SciPy's class of each stand-in
+
+
+class StandIn(abc.ABCMeta):
+    def __instancecheck__(cls, x):
+        # Also what SciPy's own modules, which imported its classes before, still make.
+        return super().__instancecheck__(x) or isinstance(x, ORIGINALS.get(cls, ()))
+
+
 def stand_in(ours):
     """The stand-in for a class of ``sciers.sparse``."""
     if ours not in stands:
         public = [b for b in ours.__mro__[1:] if b in (sciers.sparse.sparray, sciers.sparse.spmatrix)]
         content = {"_kind": ours, "__slots__": ()}
+        if hasattr(ours, "_swap"):  # asked of the class by SciPy's ``coo_array.tocsr``
+            content["_swap"] = staticmethod(ours._swap)
         for name in DUNDERS:
             found = inspect.getattr_static(ours, name, None)
             if found is not None and found is not getattr(object, name, None):
                 content[name] = dunder(name)
         # The methods of dictionaries are listed on the class of DOK.
         if issubclass(ours, dict):
+            # NumPy takes what has a length and items for a sequence, unless it is a dictionary or says otherwise.
+            content["__array__"] = scalar_array
             for name in dir(dict):
                 if not name.startswith("__") and name != "fromkeys":
                     content[name] = property(functools.partial(SparseStand.__getattr__, name=name))
             content["fromkeys"] = classmethod(lambda cls, *args: sout(cls._kind.fromkeys(*map(sin, args))))
-        stands[ours] = abc.ABCMeta(ours.__name__, tuple(map(stand_in, public)) or (SparseStand,), content)
+        stands[ours] = StandIn(ours.__name__, tuple(map(stand_in, public)) or (SparseStand,), content)
     return stands[ours]
 
 
@@ -630,6 +650,10 @@ for name in [*sciers.sparse.__all__, "_compressed_sparse_stack"]:
         if issubclass(ours, Warning):
             continue
         new = stand_in(ours)
+        if hasattr(scipy.sparse, name):
+            ORIGINALS[new] = getattr(scipy.sparse, name)
+            if isinstance(ORIGINALS[new], abc.ABCMeta):
+                ORIGINALS[new].register(new)  # and SciPy's modules take the stand-in for theirs
     elif inspect.isfunction(ours):
         def new(*args, _name=name, _ours=ours, **kwargs):
             return sparse_call(_name, _ours, args, kwargs)
@@ -644,6 +668,10 @@ for name in [*sciers.sparse.__all__, "_compressed_sparse_stack"]:
             setattr(module, name, new)
 
 scipy.sparse._csr.csr_array = scipy.sparse.csr_array
+# csgraph asks ``isinstance(x, spmatrix)`` of SciPy's class, which is no abstract one that a stand-in could register with.
+for module in [m for key, m in sys.modules.items() if key.startswith("scipy.sparse.csgraph.")]:
+    if inspect.isclass(getattr(module, "spmatrix", None)):
+        module.spmatrix = scipy.sparse.spmatrix
 # Stand-ins count as SciPy's classes where SciPy asks what an object is.
 scipy.sparse._base._spbase.register(SparseStand)
 scipy.sparse._data._minmax_mixin = abc.ABCMeta("_minmax_mixin", (), {})
