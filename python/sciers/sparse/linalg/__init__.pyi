@@ -3,6 +3,8 @@ from ._eigen import *
 from ._iterative import *
 
 __all__ = [
+    "ArpackError",
+    "ArpackNoConvergence",
     "LaplacianNd",
     "LinearOperator",
     "MatrixRankWarning",
@@ -12,6 +14,8 @@ __all__ = [
     "bicgstab",
     "cg",
     "cgs",
+    "eigs",
+    "eigsh",
     "expm",
     "expm_multiply",
     "factorized",
@@ -21,6 +25,7 @@ __all__ = [
     "inv",
     "is_sptriangular",
     "lgmres",
+    "lobpcg",
     "lsmr",
     "lsqr",
     "matrix_power",
@@ -33,6 +38,7 @@ __all__ = [
     "splu",
     "spsolve",
     "spsolve_triangular",
+    "svds",
     "tfqmr",
     "use_solver",
 ]

@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 - **sciers is built on numers 2.0.** Rust programs that pass arrays to sciers or take them from it need numers 2.
   The Python modules pass arrays through `numers-pyo3`, and sciers has no `unsafe` code.
+- `sparse.linalg`: `eigs`, `eigsh`, `lobpcg` and `svds`, with restarted Lanczos, Arnoldi and bidiagonalization in Rust.
+  With them, all of `scipy.sparse`.
+- `optimize`: `least_squares` with `tr_solver="lsmr"`, sparse Jacobians, `LinearOperator`s and `jac_sparsity`;
+  `lsq_linear` with sparse matrices, operators and `lsq_solver="lsmr"`. **Rust API change:** `LeastSquares.jac` is a
+  `FinalJacobian`, `TrustOptions` has new fields `solver` and `lsmr`, and `LinearLeastSquares` is generic.
 - `sparse.linalg`: `LinearOperator`, the iterative solvers (`cg`, `gmres`, `minres`, `lsqr`, `lsmr` and the others),
   `expm`, `expm_multiply`, `funm_multiply_krylov`, `onenormest`, `norm`, `matrix_power` and `LaplacianNd`.
 - Sparse input and output in the older modules: sparse Jacobians and `jac_sparsity` in `BDF` and `Radau`,

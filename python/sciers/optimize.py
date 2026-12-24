@@ -13,7 +13,11 @@ import numers as _nm
 
 from . import linalg as _la
 from ._sciers import _optimize
+from .sparse import csr_array as _csr_array
 from .sparse import issparse as _issparse
+from .sparse.linalg import LinearOperator as _LinearOperator
+from .sparse.linalg import aslinearoperator as _aslinearoperator
+from .sparse.linalg._interface import _native
 
 __all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
            "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
@@ -1047,8 +1051,9 @@ def lsq_linear(A, b, bounds=(-_math.inf, _math.inf), method="trf", tol=1e-10, ls
     """The minimum of half the square of the norm of ``A @ x - b`` inside ``bounds``, as ``OptimizeResult``.
 
     ``method`` is ``'trf'``, which takes steps inside the bounds, or ``'bvls'``, which finds the variables at their
-    bounds one by one and is exact, but slow for many variables. ``unbounded_sol`` is what ``numpy.linalg.lstsq``
-    gives.
+    bounds one by one and is exact, but slow for many variables. ``lsq_solver`` is ``'exact'``, by factorizations, for
+    a dense ``A``, or ``'lsmr'``, the default for a sparse matrix or ``LinearOperator``; ``lsmr_tol``, a number or
+    ``'auto'``, and ``lsmr_maxiter`` are for it. ``unbounded_sol`` is what ``numpy.linalg.lstsq`` or ``lsmr`` gives.
     """
     if method not in ("trf", "bvls"):
         raise ValueError("`method` must be 'trf' or 'bvls'")
@@ -1056,20 +1061,25 @@ def lsq_linear(A, b, bounds=(-_math.inf, _math.inf), method="trf", tol=1e-10, ls
         raise ValueError("`solver` must be None, 'exact' or 'lsmr'.")
     if verbose not in (0, 1, 2):
         raise ValueError("`verbose` must be in [0, 1, 2].")
-    sparse = hasattr(A, "tocsr") or hasattr(A, "rmatvec")
+    if _issparse(A):
+        A = _csr_array(A)
+    elif hasattr(A, "matvec"):
+        A = _aslinearoperator(A)
+    else:
+        A = _nm.atleast_2d(_nm.asarray(A, dtype=float))
+    dense = isinstance(A, _nm.Array)
     if method == "bvls" and lsq_solver == "lsmr":
         raise ValueError("method='bvls' can't be used with lsq_solver='lsmr'")
-    if method == "bvls" and sparse:
+    if method == "bvls" and not dense:
         raise ValueError("method='bvls' can't be used with `A` being sparse or LinearOperator.")
-    if lsq_solver == "exact" and sparse:
+    if lsq_solver == "exact" and not dense:
         raise ValueError("`exact` solver can't be used when `A` is sparse or LinearOperator.")
-    if sparse or lsq_solver == "lsmr":
-        raise NotImplementedError("sparse matrices, linear operators and lsq_solver='lsmr' are not implemented")
-    A, b = _nm.atleast_2d(_nm.asarray(A, dtype=float)), _nm.atleast_1d(_nm.asarray(b, dtype=float))
-    if A.ndim != 2:
+    lsq_solver = lsq_solver or ("exact" if dense else "lsmr")
+    if len(A.shape) != 2:
         raise ValueError("`A` must have at most 2 dimensions.")
     if max_iter is not None and max_iter <= 0:
         raise ValueError("`max_iter` must be None or positive integer.")
+    b = _nm.atleast_1d(_nm.asarray(b, dtype=float))
     if b.ndim != 1:
         raise ValueError("`b` must have at most 1 dimension.")
     if b.size != A.shape[0]:
@@ -1079,7 +1089,11 @@ def lsq_linear(A, b, bounds=(-_math.inf, _math.inf), method="trf", tol=1e-10, ls
     if not (isinstance(lsmr_tol, float) and lsmr_tol > 0 or lsmr_tol in ("auto", None)):
         raise ValueError("`lsmr_tol` must be None, 'auto', or positive float.")
     low, high = _pair_limits(bounds, A.shape[1])
-    result = OptimizeResult(_optimize.lsq_linear(A, b, low, high, method == "bvls", tol, max_iter))
+    lsmr = None
+    if lsq_solver == "lsmr":
+        A = _native(_aslinearoperator(A))
+        lsmr = (None if lsmr_tol == "auto" else lsmr_tol), lsmr_tol == "auto", lsmr_maxiter
+    result = OptimizeResult(_optimize.lsq_linear(A, b, low, high, method == "bvls", tol, max_iter, lsmr))
     initial_cost = result.pop("initial_cost")
     result.message, result.success = _LINEAR_MESSAGES[result.status], result.status > 0
     if verbose:
@@ -1100,12 +1114,16 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
     ``method`` is ``'trf'``, which knows ``bounds`` and robust losses (``'soft_l1'``, ``'huber'``, ``'cauchy'``,
     ``'arctan'`` or a function), or ``'lm'``, which is fast for small problems without either. ``jac`` is the Jacobian,
     ``'2-point'`` or ``'3-point'``. ``x_scale`` holds the scales of the variables, or is ``'jac'``.
+
+    For large problems with few entries that are not zero, ``jac`` gives a sparse matrix or a ``LinearOperator``, or
+    ``jac_sparsity`` says where those of the differences are. The steps are then found by ``lsmr``
+    (``tr_solver='lsmr'``), which takes ``tr_options``: its own and ``'regularize'``.
     """
     if method not in ("trf", "dogbox", "lm"):
         raise ValueError("`method` must be 'trf', 'dogbox' or 'lm'.")
-    if method == "dogbox" or tr_solver == "lsmr" or jac_sparsity is not None:
-        raise NotImplementedError("method='dogbox', tr_solver='lsmr' and jac_sparsity= are not implemented")
-    if tr_solver not in (None, "exact"):
+    if method == "dogbox":
+        raise NotImplementedError("method='dogbox' is not implemented")
+    if tr_solver not in (None, "exact", "lsmr"):
         raise ValueError("`tr_solver` must be None, 'exact' or 'lsmr'.")
     if not callable(loss) and loss not in ("linear", "soft_l1", "huber", "cauchy", "arctan"):
         raise ValueError("`loss` must be one of 'linear', 'soft_l1', 'huber', 'cauchy' and 'arctan', or a callable.")
@@ -1143,14 +1161,33 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
             raise ValueError(f"`fun` must return at most 1-d array_like. f0.shape: {r.shape}")
         return r
 
+    tr_options = dict(tr_options or {})
+    operator = []  # the last one that ``jac`` gave
+
     def derivative(x):
         j = jac(x, *args, **kwargs)
-        if hasattr(j, "tocsr") or hasattr(j, "rmatvec"):
-            raise NotImplementedError("sparse Jacobians and linear operators are not implemented")
-        return _nm.atleast_2d(j)
+        if not (_issparse(j) or hasattr(j, "matvec")):
+            return _nm.atleast_2d(j)
+        if method == "lm":
+            raise ValueError("method='lm' works only with dense Jacobian matrices.")
+        if tr_solver != "exact":
+            _lsmr_options(tr_options)
+        if _issparse(j):
+            return _compressed(_csr_array(j, dtype=float))
+        operator[:] = [_aslinearoperator(j)]
+        return operator[0]
 
     exact = derivative if callable(jac) else None
     steps = _steps("2-point" if exact else jac, rel_step=diff_step)
+    structure = None
+    if jac_sparsity is not None and not exact:
+        if method == "lm":
+            raise ValueError("method='lm' does not support `jac_sparsity`.")
+        sparsity = jac_sparsity if _issparse(jac_sparsity) else _nm.atleast_2d(_nm.asarray(jac_sparsity))
+        sparsity = _csr_array(sparsity, dtype=float, copy=True)
+        sparsity.sum_duplicates()
+        sparsity.eliminate_zeros()
+        structure = _compressed(sparsity)
     if method == "lm":
         if callback is not None:
             _warnings.warn("Callback function specified, but not supported with `lm` method.", stacklevel=2)
@@ -1164,14 +1201,47 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
              "njev": d["njev"] if exact else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
     else:
         stop = None if callback is None else _Stop(callback, "cost")
-        d = _optimize.trf(f, x0, exact, steps, limits, loss, f_scale, None if jac_scale else x_scale, jac_scale, ftol,
-                          xtol, gtol, max_nfev, stop)
+        lsmr = _lsmr_options(tr_options, check=tr_solver == "lsmr" or structure is not None)
+        d = _optimize.trf(f, x0, exact, steps, structure, limits, loss, f_scale, None if jac_scale else x_scale,
+                          jac_scale, ftol, xtol, gtol, max_nfev, stop, tr_solver, lsmr)
+        if isinstance(d["jac"], tuple):
+            shape, indptr, indices, data = d["jac"]
+            d["jac"] = _csr_array((data, indices, indptr), shape=shape)
+        elif d["jac"] is None:
+            d["jac"] = _weighed(operator[0], d.pop("weights"))
     result = OptimizeResult(d, message=_LSQ_MESSAGES[d["status"]], success=d["status"] > 0)
     if verbose:
         print(result.message)
         print(f"Function evaluations {result.nfev}, final cost {result.cost:.4e}, first-order optimality "
               f"{result.optimality:.2e}.")
     return result
+
+
+def _compressed(a):
+    """A CSR matrix as the core takes it."""
+    return a.shape, (1, 1), a.indptr, a.indices, a.data
+
+
+def _lsmr_options(options, check=True):
+    """``tr_options`` for ``tr_solver='lsmr'``, in the order in which the core takes them."""
+    names = {"damp": 0.0, "atol": 1e-6, "btol": 1e-6, "conlim": 1e8, "maxiter": None, "x0": None, "regularize": True}
+    unknown = [name for name in options if name not in names and name != "show"]
+    if check and unknown:
+        raise TypeError(f"lsmr() got an unexpected keyword argument '{unknown[0]}'")
+    if check and options.get("show"):
+        raise NotImplementedError("tr_options={'show': True} is not implemented")
+    names.update((name, options[name]) for name in names if name in options)
+    if names["x0"] is not None:
+        names["x0"] = _nm.asarray(names["x0"], dtype=float)
+    return tuple(names.values())
+
+
+def _weighed(a, weights):
+    """``diag(weights) @ a`` for an operator ``a``."""
+    if weights is None:
+        return a
+    return _LinearOperator(a.shape, matvec=lambda x: weights * a.matvec(x), matmat=lambda x: weights[:, None] * a.matmat(x),
+                           rmatvec=lambda x: a.rmatvec(x.ravel() * weights), dtype=float)
 
 
 def _first_guess(limits):
@@ -1254,7 +1324,13 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False, check_
     def residuals(p):
         return weigh(_nm.asarray(f(xdata, *p.tolist())) - ydata)
 
-    exact = (lambda p: weigh(_nm.asarray(jac(xdata, *p.tolist())))) if callable(jac) else jac
+    def dense(j):
+        # The covariance takes the singular values of the Jacobian, so it has to be dense.
+        if _issparse(j) or hasattr(j, "matvec"):
+            raise ValueError("Sparse Jacobians and linear operators are not supported by this function.")
+        return j
+
+    exact = (lambda p: weigh(_nm.asarray(dense(jac(xdata, *p.tolist()))))) if callable(jac) else jac
     if "args" in kwargs:
         raise ValueError("'args' is not a supported keyword argument.")
     if method == "lm":
@@ -1273,7 +1349,7 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False, check_
         popt, message, status = r.x, r.message, r.status
         info, cost, size = {"nfev": r.nfev, "fvec": r.fun}, 2 * r.cost, r.fun.size
         # The pseudoinverse of J.T @ J, without the singular values that are 0 but for rounding.
-        _, s, vh = _la.svd(r.jac, full_matrices=False)
+        _, s, vh = _la.svd(dense(r.jac), full_matrices=False)
         big = s > _EPS * max(r.jac.shape) * s[0]
         vh = vh[big] / s[big][:, None]
         pcov = vh.T @ vh

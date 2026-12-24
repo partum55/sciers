@@ -5,6 +5,5 @@ mod eigen;
 mod iterative;
 
 pub use direct::*;
-#[allow(unused_imports)] // until the lane adds items
 pub use eigen::*;
 pub use iterative::*;

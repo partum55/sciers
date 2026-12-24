@@ -1,9 +1,10 @@
 //! Vectors of `f64`, and the way to and from arrays.
 
 use faer::Mat;
-use numers::{Array, Error, Result};
+use numers::{Array, DType, Error, Result};
 
 use crate::field::{load, owned, view};
+use crate::sparse::linalg::LinearOperator;
 
 pub fn value(msg: impl Into<String>) -> Error {
     Error::Value(msg.into())
@@ -104,4 +105,100 @@ pub fn apply(m: &Mat<f64>, x: &[f64]) -> Vec<f64> {
 /// `m.T @ x`
 pub fn apply_transpose(m: &Mat<f64>, x: &[f64]) -> Vec<f64> {
     (0..m.ncols()).map(|j| dot(m.col_as_slice(j), x)).collect()
+}
+
+/// A matrix as least squares use it: by what it does to vectors, which can fail.
+pub trait Product {
+    /// Rows and columns.
+    fn size(&self) -> (usize, usize);
+    /// `a @ x`
+    fn times(&self, x: &[f64]) -> Result<Vec<f64>>;
+    /// `a.T @ y`
+    fn transposed_times(&self, y: &[f64]) -> Result<Vec<f64>>;
+}
+
+impl Product for Mat<f64> {
+    fn size(&self) -> (usize, usize) {
+        (self.nrows(), self.ncols())
+    }
+
+    fn times(&self, x: &[f64]) -> Result<Vec<f64>> {
+        Ok(apply(self, x))
+    }
+
+    fn transposed_times(&self, y: &[f64]) -> Result<Vec<f64>> {
+        Ok(apply_transpose(self, y))
+    }
+}
+
+/// `a @ x`, or `a.H @ x`, of an operator.
+pub fn operate(a: &dyn LinearOperator, x: &[f64], adjoint: bool) -> Result<Vec<f64>> {
+    let x = array(x);
+    let y = elements(&match adjoint {
+        false => a.matmul(&x)?,
+        true => a.adjoint_matmul(&x)?,
+    })?;
+    let (m, n) = a.shape();
+    let size = if adjoint { n } else { m };
+    match y.len() == size {
+        true => Ok(y),
+        false => Err(value(format!(
+            "dimension mismatch: the operator gave {} values instead of {size}",
+            y.len()
+        ))),
+    }
+}
+
+/// `j @ diag(d)`, with `diag(diag)` below it if there is one: what LSMR solves with.
+pub struct Scaled<'a> {
+    pub j: &'a dyn Product,
+    pub d: &'a [f64],
+    pub diag: Option<&'a [f64]>,
+}
+
+impl Product for Scaled<'_> {
+    fn size(&self) -> (usize, usize) {
+        let (m, n) = self.j.size();
+        (m + self.diag.map_or(0, <[f64]>::len), n)
+    }
+
+    fn times(&self, x: &[f64]) -> Result<Vec<f64>> {
+        let mut y = self.j.times(&times(x, self.d))?;
+        if let Some(diag) = self.diag {
+            y.extend(times(diag, x));
+        }
+        Ok(y)
+    }
+
+    fn transposed_times(&self, y: &[f64]) -> Result<Vec<f64>> {
+        let (top, bottom) = y.split_at(self.j.size().0);
+        let mut x = times(self.d, &self.j.transposed_times(top)?);
+        if let Some(diag) = self.diag {
+            x = x
+                .iter()
+                .zip(diag)
+                .zip(bottom)
+                .map(|((x, d), y)| x + d * y)
+                .collect();
+        }
+        Ok(x)
+    }
+}
+
+impl LinearOperator for Scaled<'_> {
+    fn shape(&self) -> (usize, usize) {
+        self.size()
+    }
+
+    fn dtype(&self) -> DType {
+        DType::F64
+    }
+
+    fn matmul(&self, x: &Array) -> Result<Array> {
+        Ok(array(&self.times(&elements(x)?)?))
+    }
+
+    fn adjoint_matmul(&self, y: &Array) -> Result<Array> {
+        Ok(array(&self.transposed_times(&elements(y)?)?))
+    }
 }

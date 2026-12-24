@@ -139,11 +139,11 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
-| `nnls`, `lsq_linear` (dense) | `nnls`, `lsq_linear` | yes |
+| `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
-| `least_squares`: `trf`, `lm`; `leastsq` | `trf`, `levenberg` | yes |
+| `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
 | `curve_fit` | use `levenberg` or `trf` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
 
@@ -162,15 +162,20 @@ written anew from their papers: they find the same minima, in about as many step
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
+- **With `tr_solver='lsmr'`, the steps are SciPy's but for rounding**, and where they end depends on it: a few calls
+  more or less, as for SciPy itself from a start moved by `1e-14`.
+- **The columns that `jac_sparsity` lets differences move at once** are grouped in their order, SciPy's in a random one,
+  so a `fun` can be called another number of times (`nfev` does not count these calls).
+- **The sparse matrices and `LinearOperator`s are those of `sciers.sparse`**; a sparse `jac` of the result is a
+  `csr_array`.
 - **`workers=` is accepted and changes nothing.**
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
 ### Not yet implemented
 
-The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); sparse
-matrices, linear operators and `lsmr`, `dogbox` and `jac_sparsity=` in the least squares functions; `hess=` as an update
-strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
+The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
+the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
 complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
@@ -627,10 +632,38 @@ Differences:
   whose `dtype` is `None`.
 - **No array API:** `LinearOperator` and `aslinearoperator` take no `xp`. `longdouble` is not taken.
 
-Not yet implemented: the 2-norm of a sparse matrix in `norm`, which needs `svds`, and the deprecated namespaces
-`scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
+Not yet implemented: the deprecated namespaces `scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
 
 ### Eigenvalues and singular values
+
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `eigs`, `eigsh` | `eigs`, `eigsh`, `EigenOptions` | yes |
+| `ArpackError`, `ArpackNoConvergence` | no: `Eigen::converged` | yes |
+| `lobpcg` | `lobpcg`, `LobpcgOptions` | yes |
+| `svds` | `svds`, `SvdsOptions` | yes |
+
+All modes of SciPy's are there, on dense and sparse matrices and on operators.
+
+Differences:
+
+- **`eigs` and `eigsh` are not ARPACK.** Lanczos and Arnoldi processes with a thick (Krylov-Schur) restart, with ARPACK's
+  convergence test and transformations. Iteration counts differ, and so do the signs and phases of the eigenvectors and
+  which vectors span the eigenspace of a repeated eigenvalue. Without `v0` the start is drawn from `rng`, so it is
+  another one than SciPy's. The only codes of `ArpackError` are -1 (no convergence) and -9 (a zero starting vector).
+- **The `'propack'` solver of `svds` is not PROPACK**, but the Golub-Kahan bidiagonalization with full
+  reorthogonalization and a thick restart. Its basis has at most `max(3 k, 40)` vectors, or `maxiter` if that is less,
+  and is restarted until converged; SciPy's `maxiter` bounds the whole Krylov space. A `tol` above `1e-4` counts as
+  `1e-4`. It is slower than PROPACK where many vectors are needed.
+- **A `sigma` on an eigenvalue, or next to it**, which leaves `A - sigma M` singular but for rounding, moves by about
+  `1.5e-7` times the size of the matrix before it is factorized, where SciPy takes it as it is. An exactly singular sparse
+  matrix is an error, as in SciPy.
+- **With `sigma`, `float32` and `complex64` matrices are computed in double precision**, and the results rounded.
+- **`svds` keeps the precision of `A`** where SciPy's `'lobpcg'` gives `float64` for a `float32` matrix.
+- **`lobpcg` prints less** with `verbosityLevel`, iterates in the widest of the dtypes of `X` and the operators, calls a
+  callable once more to learn its dtype, and does not warn of the in-place products of SciPy.
+- **A real `eigs` with a complex `sigma` and `return_eigenvectors=False`** gives the eigenvalues; SciPy gives zeros.
+- `longdouble` and object arrays are not taken.
 
 ## Not planned
 
@@ -640,4 +673,3 @@ SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `appr
 ## Not yet implemented
 
 - `stats`
-- the eigenvalue and singular value solvers of `sparse.linalg`: `eigs`, `eigsh`, `lobpcg`, `svds`
