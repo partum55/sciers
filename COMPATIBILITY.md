@@ -70,7 +70,7 @@ The `blas` and `lapack` modules.
 | `eig_banded`, `eigvals_banded`, `eigh_tridiagonal`, `eigvalsh_tridiagonal` | `eig_banded`, `eigh_tridiagonal` | yes |
 | `ldl`, `polar`, `rq`, `qr_multiply`, `cossin`, `diagsvd`, `subspace_angles`, `orthogonal_procrustes`, `matrix_balance` | the same names | yes |
 | `qr_insert`, `qr_delete`, `qr_update` | `qr_insert_rows`, `qr_insert_cols`, `qr_delete_rows`, `qr_delete_cols`, `qr_update` | yes |
-| `clarkson_woodruff_transform` (dense input) | `count_sketch`, with the rows and signs given | yes |
+| `clarkson_woodruff_transform` | `count_sketch` for dense matrices, with the rows and signs given | yes |
 
 The Python functions take stacks where SciPy's do. The Rust functions take one matrix, but for `block_diag` and
 `fiedler`, which take stacks.
@@ -96,7 +96,6 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 
 - `pascal` and `invpascal` with `exact=True` of orders whose elements do not fit 64 bits (above 34 or so; SciPy gives
   Python integers), and `invhilbert(exact=True)` above order 14. `exact=False` works.
-- `clarkson_woodruff_transform` of a sparse matrix.
 
 ### Schur decompositions, matrix equations and matrix functions
 
@@ -164,6 +163,7 @@ written anew from their papers: they find the same minima, in about as many step
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
 - **`workers=` is accepted and changes nothing.**
+- **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
 ### Not yet implemented
@@ -180,7 +180,7 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 | `trapezoid`, `cumulative_trapezoid`, `simpson`, `cumulative_simpson`, `romb`, `newton_cotes`, `fixed_quad` | the same | yes |
 | `quad` (without `weight=`) | `quad` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
-| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution` | `solve_ivp` | yes |
+| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
 
 `quad` and the solvers take the steps that SciPy takes, but for rounding.
 
@@ -191,11 +191,13 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 - **`quad` with a NaN as a limit** is a `ValueError`; SciPy gives 0.
 - **`cumulative_simpson` of `float32`** without `x` stays `float32`.
 - **The mask of masked arrays** is ignored.
+- **The columns that `jac_sparsity` lets differences move at once** are grouped in their order, SciPy's in a random one,
+  so a `fun` that is not vectorized can be called another number of times (`nfev` does not count these calls). Sparse
+  matrices are those of `sciers.sparse`, factorized by its `splu`.
 
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA`, sparse Jacobians, `jac_sparsity=` and solver classes of your own in
-`solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
+`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
 
 ## `interpolate`
 
@@ -210,7 +212,8 @@ complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global
 
 ### Differences
 
-- **`BSpline.design_matrix`** gives a dense array.
+- **`NdBSpline.design_matrix`** has a column for every coefficient; SciPy's ends at the last column that a point needs.
+  In Rust, `design_matrix` is that of `BSpline` alone.
 - **`PPoly.roots` and `solve`** of several polynomials give nested lists: numers has no arrays of objects.
 - **Splines on grids** are solved directly, so `solver` and `solver_args` change nothing.
 - **`make_lsq_spline`** uses QR for both methods, and `set_smoothing_factor` fits from the start.
@@ -485,8 +488,7 @@ pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it
 
 ### Not yet implemented
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots; and
-the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots.
 
 ## `cluster`
 

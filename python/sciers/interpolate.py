@@ -10,6 +10,7 @@ from operator import index as _index
 import numers as _nm
 
 from ._sciers import _interpolate
+from .sparse import csr_array as _csr_array
 
 __all__ = ["Akima1DInterpolator", "BPoly", "BSpline", "BarycentricInterpolator", "CubicHermiteSpline", "CubicSpline",
            "InterpolatedUnivariateSpline", "KroghInterpolator", "LSQUnivariateSpline", "NdBSpline", "PPoly",
@@ -434,12 +435,14 @@ class BSpline:
 
     @classmethod
     def design_matrix(cls, x, t, k, extrapolate=False):
-        """The values at ``x`` of all B-splines with the knots ``t``, a row for each point: a dense array, where SciPy
-        gives a sparse one."""
+        """The values at ``x`` of all B-splines with the knots ``t``, a row for each point: a sparse matrix in CSR
+        format with the ``k + 1`` values that can be other than zero in each row."""
         k = _index(k)
         if k < 0:
             raise ValueError("Spline order cannot be negative.")
-        return _interpolate.design_matrix(_nm.atleast_1d(_numbers(x, True)), _numbers(t, True), k, _mode(extrapolate))
+        x, t = _nm.atleast_1d(_numbers(x, True)), _numbers(t, True)
+        shape, (indptr, indices, data) = _interpolate.design_matrix(x, t, k, _mode(extrapolate))
+        return _csr_array((data, indices, indptr), shape=shape)
 
     def __call__(self, x, nu=0, extrapolate=None):
         """The derivative of order ``nu`` at ``x``."""
@@ -1455,19 +1458,27 @@ class NdBSpline:
 
     @classmethod
     def design_matrix(cls, xvals, t, k, extrapolate=True):
-        """The values at ``xvals`` of all products of B-splines, a row for each point: a dense array, where SciPy gives a
-        sparse one."""
+        """The values at ``xvals`` of all products of B-splines, a row for each point: a sparse matrix in CSR
+        format."""
         xvals = _nm.asarray(xvals, dtype=float)
         if xvals.ndim != 2:
             raise ValueError("`xvals` must be a 2-dimensional array.")
         if len(t) != xvals.shape[-1]:
             raise ValueError(f"Data and knots are inconsistent: len(t) = {len(t)} for  ndim = {xvals.shape[-1]!r}.")
         k = [_index(d) for d in k] if hasattr(k, "__len__") else [_index(k)] * len(t)
-        out = _nm.ones((len(xvals), 1))
+        # The values of each row, their columns, and how many columns there are.
+        n = len(xvals)
+        values, columns, width = _nm.ones((n, 1)), _nm.zeros((n, 1), dtype=_nm.int64), 1
         for d, (knots, degree) in enumerate(zip(t, k, strict=True)):
             one = BSpline.design_matrix(xvals[:, d], knots, degree, extrapolate)
-            out = (out[:, :, None] * one[:, None, :]).reshape(len(xvals), -1)
-        return out
+            entries = (n, degree + 1)
+            values = (values[:, :, None] * one.data.reshape(entries)[:, None, :]).reshape(n, -1)
+            # ``int64`` on both sides: ``numers`` adds mixed types slowly.
+            theirs = one.indices.astype(_nm.int64).reshape(entries)
+            columns = columns[:, :, None] * one.shape[1] + theirs[:, None, :]
+            columns, width = columns.reshape(n, -1), width * one.shape[1]
+        indptr = _nm.arange(n + 1, dtype=_nm.int64) * values.shape[1]
+        return _csr_array((values.ravel(), columns.ravel(), indptr), shape=(n, width))
 
 
 def griddata(points, values, xi, method="linear", fill_value=_nm.nan, rescale=False):

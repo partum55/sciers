@@ -228,8 +228,6 @@ def test_tree_results():
             bad()
     with pytest.raises(TypeError):
         ss.KDTree(POINTS * 1j)
-    with pytest.raises(NotImplementedError):
-        tree.sparse_distance_matrix(tree, 0.1)
     empty = ss.KDTree(np.zeros((0, 3)))
     assert empty.query([0, 0, 0]) == (np.inf, 0)
 

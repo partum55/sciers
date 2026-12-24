@@ -10,6 +10,7 @@ import os as _os
 import numers as _nm
 
 from .._sciers import _spatial
+from ..sparse import coo_array, coo_matrix
 from ._pairs import minkowski
 
 
@@ -228,9 +229,12 @@ class cKDTree:
         return counts
 
     def sparse_distance_matrix(self, other, max_distance, p=2.0, output_type="dok_matrix"):
-        """The distances up to ``max_distance`` between points here and in ``other``, as a dict from ``(i, j)`` to the
-        distance or, with ``output_type='ndarray'``, as a structured array with fields ``i``, ``j`` and ``v``. Sparse
-        matrices are not implemented.
+        """The distances up to ``max_distance`` between points here and in ``other``: the entry ``(i, j)`` of a sparse
+        matrix is the distance from the point ``i`` here to the point ``j`` there.
+
+        ``output_type`` is ``'dok_matrix'``, ``'dok_array'``, ``'coo_matrix'`` or ``'coo_array'`` of ``sciers.sparse``,
+        ``'dict'`` from ``(i, j)`` to the distance, or ``'ndarray'``, a structured array with the fields ``i``, ``j`` and
+        ``v``.
         """
         i, j, v = self._tree.sparse_distance_matrix(other._tree, max_distance, p)
         if output_type == "dict":
@@ -239,9 +243,11 @@ class cKDTree:
             result = _nm.zeros(len(v), dtype=[("i", _nm.intp), ("j", _nm.intp), ("v", _nm.float64)])
             result["i"], result["j"], result["v"] = i, j, v
             return result
-        if output_type in ("dok_matrix", "dok_array", "coo_matrix", "coo_array"):
-            raise NotImplementedError(f"output_type={output_type!r} is not implemented; use 'dict' or 'ndarray'")
-        raise ValueError("Invalid output type")
+        if output_type not in ("dok_matrix", "dok_array", "coo_matrix", "coo_array"):
+            raise ValueError("Invalid output type")
+        kind = coo_array if output_type.endswith("array") else coo_matrix
+        result = kind((v, (i.astype(_nm.intp), j.astype(_nm.intp))), shape=(self.n, other.n))
+        return result.todok() if output_type.startswith("dok") else result
 
 
 def _check_real(x):

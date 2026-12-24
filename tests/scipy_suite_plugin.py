@@ -182,7 +182,7 @@ def method(name, kind):
         x = getattr(cls._kind if kind is classmethod else self._ours, name)
         x = out(x(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
         if name == "design_matrix":
-            return scipy.sparse.csr_array(x)
+            return sout(x)
         if name in ("roots", "solve") and type(x) is list:
             # SciPy gives an array of arrays.
             shape = self._ours.c.shape[2:]
@@ -776,3 +776,31 @@ for name in sciers.sparse.linalg._direct.__all__:
                                           for key in ("_dsolve", "_dsolve.linsolve", "_matfuncs"))]:
         if hasattr(module, name):
             setattr(module, name, new)
+
+
+# -- sparse input and output of the other modules ----------------------------------------------------------------------
+
+# Sparse matrices of SciPy's tests go in as those of sciers, and those of sciers come out with SciPy's interface. A
+# function of a test, such as a Jacobian, can give one too.
+def into(x, _into=into):
+    if isinstance(x, (SparseStand, scipy.sparse._base._spbase)):
+        return sin(x)
+    if isinstance(x, scipy.optimize.LinearConstraint):
+        return sciers.optimize.LinearConstraint(into(x.A), x.lb, x.ub, x.keep_feasible)
+    y = _into(x)
+    if y is x or not inspect.isfunction(y):
+        return y
+
+    @functools.wraps(y)
+    def f(*args, **kwargs):
+        result = y(*args, **kwargs)
+        return sin(result) if isinstance(result, (SparseStand, scipy.sparse._base._spbase)) else result
+
+    del f.__wrapped__  # so that the signature stays what ``into`` gave
+    if hasattr(y, "__signature__"):
+        f.__signature__ = y.__signature__
+    return f
+
+
+def out(x, _out=out):
+    return sout(x) if isinstance(x, sciers.sparse._base._spbase) else _out(x)

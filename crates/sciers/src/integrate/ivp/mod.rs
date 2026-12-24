@@ -11,4 +11,6 @@ mod solver;
 
 pub use dense::{DenseOutput, OdeSolution};
 pub use solve::{Event, IvpOptions, IvpResult, IvpStatus, solve_ivp};
-pub use solver::{Counts, Jacobian, Method, OdeFn, OdeSolver, SolverStatus, StepOptions, System};
+pub use solver::{
+    Counts, Jacobian, Method, OdeFn, OdeSolver, SolverStatus, SparseOdeFn, StepOptions, System,
+};
