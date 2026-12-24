@@ -244,3 +244,13 @@ domain.
 
 `stft` and `welch` in `signal::spectral`, and the classes and functions of `python/sciers/signal/_spectral.py` over
 them, follow `scipy/signal/_short_time_fft.py` and `_spectral_py.py`, under SciPy's license above.
+
+## linalg: structured matrices
+
+`linalg::structured` follows `scipy/linalg` under SciPy's license above: the special matrices follow
+`_special_matrices.py`, `matmul_toeplitz` and `solve_circulant` follow `_basic.py`, `count_sketch` follows `_sketches.py`,
+and the Levinson recursion of `solve_toeplitz` follows `_solve_toeplitz.pyx`, which was adapted from `toeplitz.f90` by
+Alan Miller, released into the public domain.
+
+The factorizations, the eigenproblems of banded and tridiagonal matrices, the updates of QR factorizations and `matrix_balance` are
+written from the books and papers that their modules name, not from LAPACK's or SciPy's code.
