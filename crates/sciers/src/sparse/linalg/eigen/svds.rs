@@ -1,6 +1,6 @@
 //! `scipy.sparse.linalg.svds`. The `'arpack'` and `'lobpcg'` solvers find eigenvectors of the Gram matrix `A^H A` or
 //! `A A^H`, the smaller, and then take the singular value decomposition of `A` on their span, as SciPy does. The
-//! `'propack'` solver is the Lanczos bidiagonalization of `A` itself, which keeps the accuracy of small singular values,
+//! `'propack'` solver is the Golub-Kahan bidiagonalization of `A` itself, which keeps the accuracy of small singular values,
 //! with the thick restart of J. Baglama and L. Reichel ("Augmented implicitly restarted Lanczos bidiagonalization
 //! methods", 2005).
 
@@ -283,52 +283,57 @@ fn bidiagonalization<T: Field>(
     options: SvdsOptions,
 ) -> Result<Svds> {
     let (m, n) = a.shape();
+    // The bidiagonalization is that of `A`, or of `A^H` for a wide one, so that the right basis is in the smaller space.
+    let wide = m < n;
+    let (rows, cols) = (m.max(n), m.min(n));
+    let times = |x: &[T]| if wide { apply_adjoint(a, x) } else { apply(a, x) };
+    let adjoint = |x: &[T]| if wide { apply(a, x) } else { apply_adjoint(a, x) };
     // The dimension of the basis.
     let d = options
         .maxiter
         .unwrap_or_else(|| (10 * k).max(20))
-        .min(m.min(n));
-    let failed = |s| {
+        .min(cols);
+    let failed = || {
         Ok(Svds {
             u: None,
-            s,
+            s: values::<T>(&[])?,
             vh: None,
             converged: false,
             warnings: Vec::new(),
         })
     };
     if d < k {
-        return failed(values::<T>(&[])?);
+        return failed();
     }
-    let tol = options.tol.max(2.0 * T::EPS);
+    // No residual is computed better than this.
+    let tol = options.tol.max(16.0 * T::EPS);
     let mut random = Random::new();
     let start = match &options.v0 {
         Some(v0) => load::<T>(&v0.ravel(numers::Order::C)?, &[m])?,
         None => random.vector(m),
     };
-    // `A V = U G`, and `U` has one column more.
-    let mut u = Mat::<T>::zeros(m, d + 1);
-    let mut v = Mat::<T>::zeros(n, d);
-    let mut g = Mat::<T>::zeros(d + 1, d);
-    append(&mut u, 0, start, &mut random);
+    // `A V = U G` with a square upper triangular `G`; `V` has one column more.
+    let mut u = Mat::<T>::zeros(rows, d);
+    let mut v = Mat::<T>::zeros(cols, d + 1);
+    let mut g = Mat::<T>::zeros(d, d);
+    // The start is a vector of length `m`: a right one of `A^H`.
+    let start = if wide { start } else { adjoint(&start)? };
+    append(&mut v, 0, start, &mut random);
 
     let mut from = 0;
     for cycle in 1.. {
+        let mut beta = 0.0;
         for j in from..d {
-            let w = apply_adjoint(a, u.col_as_slice(j))?;
-            append(&mut v, j, w, &mut random);
-            let z = apply(a, v.col_as_slice(j))?;
-            let (beta, h) = append(&mut u, j + 1, z, &mut random);
+            let z = times(v.col_as_slice(j))?;
+            let (alpha, h) = append(&mut u, j, z, &mut random);
             for (i, &h) in h.iter().enumerate() {
                 g[(i, j)] = h;
             }
-            g[(j + 1, j)] = T::parts(beta, 0.0);
+            g[(j, j)] = T::parts(alpha, 0.0);
+            let w = adjoint(u.col_as_slice(j))?;
+            beta = append(&mut v, j + 1, w, &mut random).0;
         }
-        // A basis of the whole space gives `A V = U G` with the last row, and exact values.
-        let full = d == n;
-        let rows = if full { d + 1 } else { d };
-        let (p, s, qh) = svd(&g.as_ref().submatrix(0, 0, rows, d).to_owned())?;
-        let beta = if full { 0.0 } else { g[(d, d - 1)].re() };
+        let (p, s, qh) = svd(&g)?;
         let order: Vec<usize> = match options.smallest {
             false => (0..d).collect(),
             true => (0..d).rev().collect(),
@@ -336,20 +341,25 @@ fn bidiagonalization<T: Field>(
         let small = tol * s[0];
         let count = order[..k]
             .iter()
-            .filter(|&&i| beta * qh[(i, d - 1)].modulus() <= small)
+            .filter(|&&i| beta * p[(d - 1, i)].modulus() <= small)
             .count();
         if count == k {
             // Ascending.
             let mut chosen = order[..k].to_vec();
             chosen.sort_by(|&i, &j| j.cmp(&i));
             let right = Mat::from_fn(d, k, |i, j| qh[(chosen[j], i)].conj());
-            let left = Mat::from_fn(rows, k, |i, j| p[(i, chosen[j])]);
+            let left = Mat::from_fn(d, k, |i, j| p[(i, chosen[j])]);
             let s: Vec<f64> = chosen.iter().map(|&i| s[i]).collect();
-            let vectors = mul(v.as_ref(), right.as_ref());
-            let u = mul(u.as_ref().subcols(0, rows), left.as_ref());
-            let vh = vectors.adjoint().to_owned();
+            let right = mul(v.as_ref().subcols(0, d), right.as_ref());
+            let left = mul(u.as_ref(), left.as_ref());
+            let (left, right) = if wide {
+                (right, left)
+            } else {
+                (left, right)
+            };
+            let vh = right.adjoint().to_owned();
             return Ok(Svds {
-                u: (!options.no_u).then(|| array(u.as_ref())).transpose()?,
+                u: (!options.no_u).then(|| array(left.as_ref())).transpose()?,
                 s: values::<T>(&s)?,
                 vh: (!options.no_vh).then(|| array(vh.as_ref())).transpose()?,
                 converged: true,
@@ -359,22 +369,21 @@ fn bidiagonalization<T: Field>(
         if d == k || cycle >= 1000 {
             break;
         }
+        // Thick restart: the wanted triplets and the next right vector.
         let keep = (k + count.min((d - k) / 2)).max(d / 2).min(d - 1);
         let right = Mat::from_fn(d, keep, |i, j| qh[(order[j], i)].conj());
         let left = Mat::from_fn(d, keep, |i, j| p[(i, order[j])]);
-        let kept_v = mul(v.as_ref(), right.as_ref());
-        let kept_u = mul(u.as_ref().subcols(0, d), left.as_ref());
-        let next = u.col_as_slice(d).to_vec();
+        let kept_v = mul(v.as_ref().subcols(0, d), right.as_ref());
+        let kept_u = mul(u.as_ref(), left.as_ref());
+        let next = v.col_as_slice(d).to_vec();
         v.as_mut().subcols_mut(0, keep).copy_from(kept_v.as_ref());
         u.as_mut().subcols_mut(0, keep).copy_from(kept_u.as_ref());
-        u.col_as_slice_mut(keep).copy_from_slice(&next);
-        let last = T::parts(beta, 0.0);
+        v.col_as_slice_mut(keep).copy_from_slice(&next);
         g.fill(T::zero());
         for j in 0..keep {
             g[(j, j)] = T::parts(s[order[j]], 0.0);
-            g[(keep, j)] = last * right[(d - 1, j)];
         }
         from = keep;
     }
-    failed(values::<T>(&[])?)
+    failed()
 }

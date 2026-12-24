@@ -408,7 +408,8 @@ def lobpcg(A, X, B=None, M=None, Y=None, tol=None, maxiter=None, largest=True, v
         if m is None:
             return None
         if callable(m) and not isinstance(m, LinearOperator):
-            m = LinearOperator((n, n), matvec=m, matmat=m, dtype=X.dtype)
+            # SciPy declares the dtype of X; a complex operator with a real X has to be known as complex here.
+            m = LinearOperator((n, n), matvec=m, matmat=m, dtype=np.result_type(X.dtype, np.asarray(m(X)).dtype))
         return _operand(m)
 
     w, v, lambdas, residuals, messages = _core.lobpcg(

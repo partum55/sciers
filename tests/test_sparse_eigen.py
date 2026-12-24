@@ -38,6 +38,12 @@ def as_ours(A, form):
     return getattr(sciers.sparse, form)(mine)
 
 
+def inverse(A, sigma, M=None):
+    """``(A - sigma M)^-1``."""
+    shifted = A - sigma * (np.eye(len(A)) if M is None else M)
+    return numers.asarray(np.linalg.inv(shifted))
+
+
 def check(A, w, v, M=None, rtol=1e-8):
     """``A v = w M v`` for unit vectors."""
     v = np.asarray(v)
@@ -66,6 +72,8 @@ def test_eigsh_generalized_and_modes(form, mode, sigma):
     M = matrix("spd", seed=2)
     kwargs = {} if sigma is None else {"sigma": sigma, "mode": mode}
     expected = theirs.eigsh(A, 4, M, return_eigenvectors=False, **kwargs)
+    if form == "operator" and sigma is not None:
+        kwargs["OPinv"] = inverse(A, sigma, M)
     w, v = ours.eigsh(as_ours(A, form), 4, as_ours(M, form), **kwargs)
     np.testing.assert_allclose(np.asarray(w), np.sort(expected), rtol=1e-7)
     check(A, w, v, M, rtol=1e-6)
@@ -92,11 +100,21 @@ def test_eigs(form, dtype, which):
 def test_eigs_shift_invert(form, dtype, sigma, part, general):
     A = matrix("general", dtype)
     M = matrix("spd", seed=2) if general else None
-    expected = theirs.eigs(A, 4, M, sigma=sigma, OPpart=part, return_eigenvectors=False)
-    w, v = ours.eigs(as_ours(A, form), 4, None if M is None else as_ours(M, form), sigma=sigma, OPpart=part)
+    # SciPy's eigenvalues of a real problem with a complex shift are zero without the vectors.
+    expected = theirs.eigs(A, 4, M, sigma=sigma, OPpart=part)[0]
+    # GMRES, which inverts an operator for SciPy and for sciers, does not converge on these.
+    OPinv = inverse(A, sigma, M) if form == "operator" else None
+    w, v = ours.eigs(as_ours(A, form), 4, None if M is None else as_ours(M, form), sigma=sigma, OPpart=part,
+                     OPinv=OPinv)
     for value in np.asarray(w):
         assert np.abs(expected - value).min() < 1e-6 or np.abs(expected - value.conjugate()).min() < 1e-6
     check(A, w, v, M, rtol=1e-6)
+
+
+def test_shift_invert_of_an_operator_with_gmres():
+    A = matrix("spd")
+    w = ours.eigsh(as_ours(A, "operator"), 3, sigma=1.0, return_eigenvectors=False, tol=1e-10)
+    np.testing.assert_allclose(np.sort(np.asarray(w)), np.linalg.eigvalsh(A)[:3], rtol=1e-6)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.complex64])
@@ -207,12 +225,13 @@ def test_lobpcg(form, largest, generalized):
     n = 80
     A = np.diag(np.arange(1.0, n + 1))
     B = np.diag(np.linspace(1, 2, n)) if generalized else None
-    M = np.diag(1 / np.arange(1.0, n + 1))
     X = np.random.default_rng(7).standard_normal((n, 3))
-    kwargs = {"largest": largest, "maxiter": 200, "tol": 1e-7}
+    # An approximate inverse of A preconditions the smallest eigenvalues only.
+    M = None if largest else np.diag(1 / np.arange(1.0, n + 1))
+    kwargs = {"largest": largest, "maxiter": 500, "tol": 1e-7}
     expected = theirs.lobpcg(A, X, B, M, **kwargs)[0]
-    w, v = ours.lobpcg(as_ours(A, form), numers.asarray(X), None if B is None else as_ours(B, form), as_ours(M, form),
-                       **kwargs)
+    w, v = ours.lobpcg(as_ours(A, form), numers.asarray(X), None if B is None else as_ours(B, form),
+                       None if M is None else as_ours(M, form), **kwargs)
     np.testing.assert_allclose(np.asarray(w), expected, rtol=1e-9)
     check(A, w, v, B, rtol=1e-6)
 

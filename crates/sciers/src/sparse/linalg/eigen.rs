@@ -620,8 +620,15 @@ fn iterate<T: Field>(
                 need += 1;
             }
         }
+        // The estimate of a pair that has converged is rounding of the size of the projected matrix, which can be above
+        // the tolerance of a small eigenvalue; ARPACK's tridiagonal and Hessenberg solvers give it as zero.
+        let largest = values.iter().fold(0.0, |a: f64, x| a.max(x.norm()));
         let converged: Vec<bool> = (0..ncv)
-            .map(|i| beta * vectors[(ncv - 1, i)].norm() <= tol * values[i].norm().max(eps23))
+            .map(|i| {
+                let size = values[i].norm().max(eps23);
+                let rounding = (16.0 * T::EPS * largest).min(1e4 * T::EPS * size);
+                beta * vectors[(ncv - 1, i)].norm() <= (tol * size).max(rounding)
+            })
             .collect();
         let count = order[..need].iter().filter(|&&i| converged[i]).count();
         if count == need || iterations >= maxiter {
