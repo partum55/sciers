@@ -75,6 +75,7 @@ type Drop = Option<(f64, f64, bool, bool)>;
 
 /// Factorizes the matrix with these arrays in compressed columns. `order` is SciPy's `permc_spec` in capitals.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 fn splu(
     py: Python<'_>,
     n: usize,

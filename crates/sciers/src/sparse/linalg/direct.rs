@@ -332,8 +332,7 @@ fn block<T: Scalar>(l: &Factor<T>, first: usize, t: &mut [T], below: &mut [T]) {
         }
         a += 4;
     }
-    for a in a..w {
-        let top = t[a];
+    for (a, &top) in t.iter().enumerate().skip(a) {
         for (y, &v) in below.iter_mut().zip(tail(a)) {
             *y = y.add(v.mul(top));
         }
