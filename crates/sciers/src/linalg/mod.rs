@@ -38,7 +38,6 @@ pub use decomp::{
 pub use expm::expm;
 pub use factor::Trans;
 use factor::{BandLu, Factor, Failure, Lu as LuParts, identity};
-#[allow(unused_imports)] // until the lane adds items
 pub use schur::*;
 pub use structured::*;
 
