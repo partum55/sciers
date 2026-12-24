@@ -35,6 +35,9 @@ impl<'py> Operand<'py> {
 }
 
 /// An [`Operand`] with what it takes to call Python.
+///
+/// ponytail: the GIL is held for a whole solve, so that one code path serves sparse, dense and
+/// Python operators. Detach around the solves without Python in them if threads need it.
 struct Operator<'c, 'py> {
     operand: Operand<'py>,
     shape: (usize, usize),

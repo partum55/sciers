@@ -73,23 +73,6 @@ impl<T: Field> Hessenberg<T> {
         self.g[j + 1].modulus()
     }
 
-    /// The solution, with zeros for the diagonal elements up to `tol`.
-    fn solve(&self, tol: f64) -> Vec<T> {
-        let n = self.r.len();
-        let mut y = self.g[..n].to_vec();
-        for k in (0..n).rev() {
-            let diagonal = self.r[k][k];
-            y[k] = if diagonal.modulus() > tol {
-                y[k].over(diagonal)
-            } else {
-                T::zero()
-            };
-            let found = -y[k];
-            axpy(&mut y[..k], found, &self.r[k][..k]);
-        }
-        y
-    }
-
     /// The `y` of least norm among those of the least residual, from the singular values of
     /// the triangular factor: a breakdown leaves it rank deficient.
     fn least_squares(&self) -> Result<Vec<T>> {
@@ -226,7 +209,7 @@ fn gmres_impl<T: Field>(
                 break;
             }
         }
-        axpy(&mut x, T::one(), &combine(&v, &problem.solve(0.0)));
+        axpy(&mut x, T::one(), &combine(&v, &problem.least_squares()?));
         r = residual(a, &x, &b)?;
         rnorm = nrm2(&r);
 

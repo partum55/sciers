@@ -556,6 +556,8 @@ Differences:
 
 - **Rounding:** iterates agree with SciPy's to rounding. Where a method amplifies it, as `lsqr` and `lsmr` do on
   ill-conditioned problems, the iteration counts can differ by a few.
+- **`gmres` on a singular matrix**, whose Krylov space leaves the least squares problem rank deficient, solves it from
+  its singular values, as `lgmres` and `gcrotmk` do. SciPy divides by the rounding left on the diagonal.
 - **`funm_multiply_krylov` of an eigenvector**, or of any `b` whose Krylov space is invariant early, uses all the vectors
   found. SciPy drops the last and can give zeros. A complex `f(tH)` of real input is kept.
 - **`expm_multiply` over an interval** picks its parameters for the first time point itself, and by the magnitude of
