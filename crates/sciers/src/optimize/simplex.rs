@@ -12,10 +12,7 @@
 
 use std::time::Instant;
 
-use numers::Array;
-
-use crate::sparse::Compressed;
-use crate::sparse::linalg::{LuOptions, SparseLu, Trans};
+use crate::sparse::linalg::{SparseLu, Trans};
 
 /// The smallest entry of a column that can be a pivot.
 const PIVOT: f64 = 1e-9;
@@ -204,6 +201,7 @@ pub(super) struct Simplex<'a> {
     /// Scratch: a row of the constraint matrix by positions, and the columns that are in it.
     row: Vec<f64>,
     in_row: Vec<u32>,
+    marked: Vec<bool>,
 }
 
 impl<'a> Simplex<'a> {
@@ -228,6 +226,7 @@ impl<'a> Simplex<'a> {
             seed: 0x2545_f491_4f6c_dd1d,
             row: vec![0.0; n],
             in_row: Vec::new(),
+            marked: vec![false; n],
         };
         s.slack_basis();
         s
@@ -281,30 +280,21 @@ impl<'a> Simplex<'a> {
         if m == 0 {
             return true;
         }
-        // The columns of the basis as the rows of the matrix whose transpose is factorized.
-        let mut ptr = vec![0_i64];
+        let mut ptr = vec![0];
         let (mut idx, mut val) = (Vec::new(), Vec::new());
         for &j in &self.basis.head {
             let j = j as usize;
             if j < n {
                 let (rows, values) = self.model.columns.line(j);
-                idx.extend(rows.iter().map(|&i| i64::from(i)));
+                idx.extend(rows.iter().map(|&i| i as usize));
                 val.extend_from_slice(values);
             } else {
-                idx.push((j - n) as i64);
+                idx.push(j - n);
                 val.push(-1.0);
             }
-            ptr.push(idx.len() as i64);
+            ptr.push(idx.len());
         }
-        let nnz = idx.len();
-        let lu = (|| {
-            let ptr = Array::from_vec(ptr, &[m + 1])?;
-            let idx = Array::from_vec(idx, &[nnz])?;
-            let val = Array::from_vec(val, &[nnz])?;
-            let columns = Compressed::new(m, m, &ptr, &idx, &val)?;
-            SparseLu::of_transpose(&columns, &LuOptions::default())
-        })();
-        self.factor.lu = lu.ok();
+        self.factor.lu = SparseLu::of_basis(&ptr, &idx, &val).ok();
         self.factor.lu.is_some()
     }
 
@@ -377,7 +367,7 @@ impl<'a> Simplex<'a> {
 
     /// The reduced costs: of the sum of what lies outside the bounds in the first phase, else of
     /// the objective.
-    fn price(&mut self, loose: f64, first: bool) {
+    fn price(&mut self, loose: f64, first: bool, mix: f64) {
         let g = self
             .basis
             .head
@@ -387,19 +377,19 @@ impl<'a> Simplex<'a> {
                 if !first {
                     return self.cost(j);
                 }
-                match self.outside(j, loose) {
-                    v if v < 0.0 => -1.0,
-                    v if v > 0.0 => 1.0,
-                    _ => 0.0,
-                }
+                mix * self.cost(j)
+                    + match self.outside(j, loose) {
+                        v if v < 0.0 => -1.0,
+                        v if v > 0.0 => 1.0,
+                        _ => 0.0,
+                    }
             })
             .collect();
         let y = self.duals_for(g);
         let n = self.model.n;
-        if first {
-            self.d[..n].fill(0.0);
-        } else {
-            self.d[..n].copy_from_slice(&self.model.cost);
+        let of_cost = if first { mix } else { 1.0 };
+        for (d, &c) in self.d[..n].iter_mut().zip(&self.model.cost) {
+            *d = of_cost * c;
         }
         for (i, &y) in y.iter().enumerate() {
             self.d[n + i] = y;
@@ -528,6 +518,7 @@ impl<'a> Simplex<'a> {
         self.factor.btran(&mut rho);
         for &j in &self.in_row {
             self.row[j as usize] = 0.0;
+            self.marked[j as usize] = false;
         }
         self.in_row.clear();
         for (i, &r) in rho.iter().enumerate() {
@@ -536,15 +527,13 @@ impl<'a> Simplex<'a> {
             }
             let (columns, values) = self.model.rows.line(i);
             for (&j, &a) in columns.iter().zip(values) {
-                if self.row[j as usize] == 0.0 {
+                if !self.marked[j as usize] {
+                    self.marked[j as usize] = true;
                     self.in_row.push(j);
                 }
                 self.row[j as usize] += a * r;
             }
         }
-        // A sum that came to 0 on the way is listed twice.
-        self.in_row.sort_unstable();
-        self.in_row.dedup();
         rho
     }
 
@@ -603,6 +592,9 @@ impl<'a> Simplex<'a> {
         let mut changes = 0_usize;
         // Whether `d` holds the reduced costs of the objective.
         let mut priced = false;
+        // The part of the objective in that of the first phase, which leads it to a good point;
+        // it is taken out where it stands against feasibility.
+        let mut mix = 0.1;
         let (mut stall, mut perturbed, mut perturbations) = (0_usize, false, 0);
         let mut bland = false;
         let mut resets = 0;
@@ -651,7 +643,7 @@ impl<'a> Simplex<'a> {
             }
             feasible = !first;
             if first || !priced {
-                self.price(loose, first);
+                self.price(loose, first, mix);
                 priced = !first;
             }
             let Some(q) = self.entering(bland, dull) else {
@@ -666,6 +658,8 @@ impl<'a> Simplex<'a> {
                     (perturbed, stale) = (false, true);
                 } else if !first {
                     return Outcome::Optimal;
+                } else if mix > 0.0 {
+                    mix = less(mix);
                 } else if worst <= 1e-6 && loose == 1.0 {
                     // Only just outside: rounding.
                     loose = 100.0;
@@ -700,6 +694,8 @@ impl<'a> Simplex<'a> {
                         self.up.clone_from(&self.upper);
                         self.settle();
                         (perturbed, stale) = (false, true);
+                    } else if first && mix > 0.0 {
+                        mix = less(mix);
                     } else if first {
                         return Outcome::Numerical;
                     } else {
@@ -769,6 +765,11 @@ impl<'a> Simplex<'a> {
             }
         }
     }
+}
+
+/// The next smaller part of the objective in the first phase.
+fn less(mix: f64) -> f64 {
+    if mix > 1e-3 { mix * 0.1 } else { 0.0 }
 }
 
 enum Step {
