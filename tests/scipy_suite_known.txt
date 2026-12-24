@@ -1327,6 +1327,7 @@ spatial.test_distance.TestCdist::test_cdist_custom_notdouble
 spatial.test_distance.TestPdist::test_pdist_custom_notdouble
 spatial.test_distance::test_sqeuclidean_dtypes
 spatial.test_kdtree::test_kdtree_attributes
+spatial.transform.test_rotation::test_cython_backend_selection
 special.test_basic.TestBetaInc::test_betainc_domain_errors[args0-betainc]
 special.test_basic.TestBetaInc::test_betainc_domain_errors[args0-betaincc]
 special.test_basic.TestBetaInc::test_betainc_domain_errors[args0-betainccinv]

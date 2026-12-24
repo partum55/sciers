@@ -326,9 +326,11 @@ All of `scipy.signal.windows`, and these names of `scipy.signal`, with SciPy's s
 | `KDTree`, `cKDTree` | yes (`KdTree`) | yes |
 | `Rectangle` | no | yes |
 | `procrustes`, `geometric_slerp` | yes | yes |
+| `transform.Rotation`, `RigidTransform`: every method, one or an array of them of any shape | yes (`transform`) | yes |
+| `transform.Slerp`, `transform.RotationSpline` | yes | yes |
 
 Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
-pairs that SciPy's does.
+pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it gives in SciPy.
 
 ### Differences
 
@@ -342,10 +344,17 @@ pairs that SciPy's does.
 - **`Metric::Dice`** and the other boolean metrics of the Rust core take elements that are not 0 as true (`Dice` without
   weights takes them as they are, as SciPy does).
 - **`directed_hausdorff` of no points** is a `ValueError`; SciPy gives indices that mean nothing.
+- **`Rotation.random()` without a seed** draws from the global state of `numers.random`, which `np.random.seed` does
+  not set.
+- **The sign of the quaternion of a `mean`** may differ from SciPy's: `q` and `-q` are the same rotation. So may the
+  indices of `reduce` where several elements give the same angle, and the rotation of `align_vectors` where the vectors
+  do not fix one.
+- **A group of order above 2\*\*24** is a `ValueError`.
+- **There is one implementation of rotations**, so none of the private backends of SciPy's.
 
 ### Not yet implemented
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots; `transform`; and
+Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots; and
 the sparse matrices of `sparse_distance_matrix` (`output_type` `dict` and `ndarray` work).
 
 ## `cluster`

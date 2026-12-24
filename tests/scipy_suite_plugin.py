@@ -328,3 +328,29 @@ def sweep_poly(t, poly, phi=0, _ours=scipy.signal.sweep_poly):
 
 sweep_poly.from_sciers = True
 scipy.signal.sweep_poly = scipy.signal._waveforms.sweep_poly = sweep_poly
+
+
+# -- scipy.spatial.transform -------------------------------------------------------------------------------------------
+
+def operator(name):
+    """An operator or other special method that calls that of the object of sciers."""
+    def f(self, *args):
+        return out(getattr(self._ours, name)(*map(into, args)))
+
+    return f
+
+
+OPERATORS = ("__bool__", "__getitem__", "__len__", "__mul__", "__pow__", "__repr__", "__rmul__", "__setitem__")
+for name in ("Rotation", "RigidTransform", "Slerp", "RotationSpline"):
+    ours = getattr(sciers.spatial.transform, name)
+    stand_in = proxied(ours, getattr(scipy.spatial.transform, name))
+    for special in OPERATORS:
+        if special in vars(ours):
+            setattr(stand_in, special, operator(special))
+    if "__iter__" in vars(ours):
+        stand_in.__iter__ = lambda self: map(out, self._ours)
+    # Calls of class and static methods count as calls of sciers for scipy_suite_trace.
+    for value in vars(stand_in).values():
+        if isinstance(value, classmethod):
+            value.__func__.from_sciers = True
+    setattr(scipy.spatial.transform, name, stand_in)
