@@ -27,7 +27,7 @@ fn square(max: usize) -> impl Strategy<Value = Array> {
 
 /// `a` with so much on its diagonal that it is well-conditioned.
 fn dominant(a: &Array) -> Array {
-    let a = a.copy(Order::C);
+    let mut a = a.copy(Order::C);
     let n = a.shape()[0];
     for i in 0..n {
         let v = a.get_scalar(&[i, i]).unwrap().to_f64().unwrap();

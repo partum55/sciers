@@ -163,7 +163,7 @@ pub fn block_diag(arrays: &[&Array]) -> Result<Array> {
         cols += core[1];
     }
     let dtype = dtype.unwrap_or(DType::F64);
-    let out = Array::zeros(dtype, &[&batch[..], &[rows, cols]].concat(), Order::C)?;
+    let mut out = Array::zeros(dtype, &[&batch[..], &[rows, cols]].concat(), Order::C)?;
     let (mut r, mut c) = (0, 0);
     for a in &arrays {
         let (m, n) = (a.shape()[a.ndim() - 2], a.shape()[a.ndim() - 1]);

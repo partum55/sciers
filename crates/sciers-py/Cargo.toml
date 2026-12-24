@@ -13,6 +13,7 @@ name = "_sciers"
 crate-type = ["cdylib"]
 
 [dependencies]
-numers = "1.1"
+numers = "2"
+numers-pyo3 = "2"
 pyo3 = { version = "0.30", features = ["abi3-py312", "multiple-pymethods"] }
 sciers = { path = "../sciers" }
