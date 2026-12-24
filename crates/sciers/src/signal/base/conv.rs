@@ -6,10 +6,12 @@ use numers::layout::Order;
 use numers::math_fn::{ConvolveMode, round};
 use numers::ufunc::Ufunc;
 use numers::{Array, Complex, DType, Error, Result, Scalar, promote_types};
+use rayon::prelude::*;
 
 use super::{contiguous, op};
 use crate::fft::next_fast_len;
 use crate::field::{Field, load, store, with_field, work_dtype};
+use crate::par;
 use crate::special::lambertw;
 
 /// How [`convolve`] and [`correlate`] compute.
@@ -35,7 +37,7 @@ pub enum Boundary {
 }
 
 /// The elements that direct convolution works on. Integers wrap, as NumPy's do.
-trait Elem: numers::dtype::Item + Default {
+trait Elem: numers::dtype::Item + Default + Send + Sync {
     fn add_product(&mut self, a: Self, b: Self);
 }
 
@@ -70,6 +72,41 @@ pub(super) fn next(at: &mut [usize], shape: &[usize]) -> bool {
         *i = 0;
     }
     false
+}
+
+/// The elements of the output that [`add_row`] works on at once: they and as many of the input stay
+/// in the cache while every tap passes over them.
+const BLOCK: usize = 2048;
+
+/// Adds the convolution of the rows `x` and `h`, from element `s` on, to `out`.
+fn add_row<T: Elem>(out: &mut [T], x: &[T], h: &[T], s: usize) {
+    let block = |first: usize, out: &mut [T]| {
+        for (j, &h) in h.iter().enumerate() {
+            let low = j.saturating_sub(s).max(first);
+            let high = (x.len() + j).saturating_sub(s).min(first + out.len());
+            if low < high {
+                out[low - first..high - first]
+                    .iter_mut()
+                    .zip(&x[low + s - j..high + s - j])
+                    .for_each(|(o, &x)| o.add_product(x, h));
+            }
+        }
+    };
+    // Threads are asked for only where there are blocks to share among them.
+    let work = match out.len() > BLOCK {
+        true => ((out.len() * h.len()) as f64).sqrt() as usize,
+        false => 0,
+    };
+    par::with(work, |p| match p {
+        faer::Par::Seq => out
+            .chunks_mut(BLOCK)
+            .enumerate()
+            .for_each(|(i, out)| block(i * BLOCK, out)),
+        _ => out
+            .par_chunks_mut(BLOCK)
+            .enumerate()
+            .for_each(|(i, out)| block(i * BLOCK, out)),
+    });
 }
 
 /// The part of the full convolution of `x` and `h` that begins at `start` and has `shape`.
@@ -114,18 +151,7 @@ fn part<T: Elem>(
             if !inside {
                 continue;
             }
-            let x = &x[at * xn..(at + 1) * xn];
-            for (j, &h) in h[l * hn..(l + 1) * hn].iter().enumerate() {
-                let low = j.saturating_sub(s);
-                let high = n.min((xn + j).saturating_sub(s));
-                if low < high {
-                    let x = &x[low + s - j..high + s - j];
-                    out[low..high]
-                        .iter_mut()
-                        .zip(x)
-                        .for_each(|(o, &x)| o.add_product(x, h));
-                }
-            }
+            add_row(out, &x[at * xn..(at + 1) * xn], &h[l * hn..(l + 1) * hn], s);
         }
     }
     out
