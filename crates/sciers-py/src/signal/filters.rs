@@ -3,6 +3,7 @@
 use numers::{Array, Complex};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use sciers::ndimage::{Boundary, Mode};
 use sciers::signal::{
     self as s, Band, BesselNorm, Decimator, Discretization, Family, OrderKind, Pad, Pairing,
     PhaseMethod, PlaceMethod, RemezType, RootType, StateSpace, Tf, Zpk,
@@ -646,7 +647,19 @@ pub fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
         cont2discrete,
         lsim,
         dlsim,
-        place_poles
+        place_poles,
+        sepfir2d,
+        symiirorder1,
+        symiirorder2,
+        cspline2d,
+        qspline2d,
+        cspline1d,
+        qspline1d,
+        spline_eval,
+        gauss_spline,
+        savgol_coeffs,
+        savgol_filter,
+        whittaker_henderson
     );
     Ok(())
 }
@@ -805,4 +818,114 @@ fn place_poles<'py>(
         p.iterations,
         p.converged,
     ))
+}
+
+// Splines and smoothing.
+
+#[pyfunction]
+fn sepfir2d(py: Python<'_>, input: Arg, hrow: Arg, hcol: Arg) -> Object<'_> {
+    array(py, || s::sepfir2d(&input.0, &hrow.0, &hcol.0))
+}
+
+#[pyfunction]
+fn symiirorder1(
+    py: Python<'_>,
+    signal: Arg,
+    c0: (f64, f64),
+    z1: (f64, f64),
+    precision: f64,
+) -> Object<'_> {
+    array(py, || s::symiirorder1(&signal.0, c0, z1, precision))
+}
+
+#[pyfunction]
+fn symiirorder2(py: Python<'_>, input: Arg, r: f64, omega: f64, precision: f64) -> Object<'_> {
+    array(py, || s::symiirorder2(&input.0, r, omega, precision))
+}
+
+#[pyfunction]
+fn cspline2d(py: Python<'_>, signal: Arg, lambda: f64, precision: f64) -> Object<'_> {
+    array(py, || s::cspline2d(&signal.0, lambda, precision))
+}
+
+#[pyfunction]
+fn qspline2d(py: Python<'_>, signal: Arg, lambda: f64, precision: f64) -> Object<'_> {
+    array(py, || s::qspline2d(&signal.0, lambda, precision))
+}
+
+#[pyfunction]
+fn cspline1d(py: Python<'_>, signal: Arg, lambda: f64) -> Object<'_> {
+    array(py, || s::cspline1d(&signal.0, lambda))
+}
+
+#[pyfunction]
+fn qspline1d(py: Python<'_>, signal: Arg) -> Object<'_> {
+    array(py, || s::qspline1d(&signal.0))
+}
+
+#[pyfunction]
+fn spline_eval(py: Python<'_>, cj: Arg, newx: Arg, dx: f64, x0: f64, cubic: bool) -> Object<'_> {
+    array(py, || s::spline_eval(&cj.0, &newx.0, dx, x0, cubic))
+}
+
+#[pyfunction]
+fn gauss_spline(py: Python<'_>, x: Arg, n: usize) -> Object<'_> {
+    array(py, || s::gauss_spline(&x.0, n))
+}
+
+#[pyfunction]
+fn savgol_coeffs(
+    py: Python<'_>,
+    window_length: usize,
+    polyorder: usize,
+    deriv: usize,
+    delta: f64,
+    pos: Option<f64>,
+    convolution: bool,
+) -> Object<'_> {
+    array(py, || {
+        s::savgol_coeffs(window_length, polyorder, deriv, delta, pos, convolution)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[pyfunction]
+fn savgol_filter<'py>(
+    py: Python<'py>,
+    x: Arg,
+    window_length: usize,
+    polyorder: usize,
+    deriv: usize,
+    delta: f64,
+    axis: usize,
+    mode: &str,
+    cval: f64,
+) -> Object<'py> {
+    let mode = match mode {
+        "interp" => None,
+        "mirror" => Some(Mode::Mirror),
+        "constant" => Some(Mode::Constant),
+        "nearest" => Some(Mode::Nearest),
+        "wrap" => Some(Mode::Wrap),
+        other => return Err(unknown("mode", other)),
+    };
+    let boundary = mode.map(|mode| Boundary { mode, cval });
+    array(py, || {
+        s::savgol_filter(&x.0, window_length, polyorder, deriv, delta, axis, boundary)
+    })
+}
+
+#[pyfunction]
+fn whittaker_henderson<'py>(
+    py: Python<'py>,
+    signal: Arg,
+    lambda: Option<f64>,
+    order: usize,
+    weights: Option<Arg>,
+) -> PyResult<(Bound<'py, PyAny>, f64, bool)> {
+    let weights = weights.map(|w| w.0);
+    let r = run(py, || {
+        s::whittaker_henderson(&signal.0, lambda, order, weights.as_ref())
+    })?;
+    Ok((to_python(py, r.x)?, r.lambda, r.unstable))
 }

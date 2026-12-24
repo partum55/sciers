@@ -264,3 +264,54 @@ def test_place_poles(poles, inputs):
         same(ours.gain_matrix, theirs.gain_matrix, 1e-6)
     else:  # the iteration starts from another basis of each kernel, and ends near an optimum as good
         assert volume(ours.X) > 0.8 * volume(theirs.X)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex128])
+def test_splines(dtype):
+    rng = np.random.default_rng(2)
+    x = rng.standard_normal((2, 40)).astype(dtype)
+    if np.iscomplexobj(x):
+        x = x + 1j * rng.standard_normal((2, 40))
+    close = dict(rtol=2e-5 if dtype == np.float32 else 1e-10, atol=1e-4 if dtype == np.float32 else 1e-10)
+    image = np.tile(x, (20, 1)) + rng.standard_normal((40, 40)).astype(np.float32)
+    for name, args in [("cspline1d", (x[0],)), ("cspline1d", (x[0], 0.0)), ("qspline1d", (x[0],)),
+                       ("cspline2d", (image,)), ("qspline2d", (image,)), ("symiirorder1", (x, 2.0, 0.3)),
+                       ("symiirorder2", (x, 0.3, 0.7)), ("spline_filter", (image,)),
+                       ("sepfir2d", (image, [1, 2, 3], [1, 0, -1, 0, 1]))]:
+        if dtype == np.complex128 and name in ("symiirorder2", "spline_filter"):
+            continue  # not of complex numbers in SciPy
+        same(getattr(ks, name)(*args), getattr(ss, name)(*args), **close)
+
+
+def test_spline_values():
+    x = np.random.default_rng(3).standard_normal(30)
+    newx = np.linspace(-40, 75, 201)
+    for name, c in [("cspline1d_eval", ss.cspline1d(x)), ("qspline1d_eval", ss.qspline1d(x))]:
+        same(getattr(ks, name)(c, newx, 0.5, 1.0), getattr(ss, name)(c, newx, 0.5, 1.0), 1e-10)
+    same(ks.cspline1d(x, 2.5), ss.cspline1d(x, 2.5), 1e-10)
+    same(ks.gauss_spline(newx, 3), ss.gauss_spline(newx, 3), 1e-12)
+
+
+@pytest.mark.parametrize("window, order, deriv", [(5, 2, 0), (8, 3, 1), (21, 5, 2), (7, 2, 3)])
+def test_savgol(window, order, deriv):
+    same(ks.savgol_coeffs(window, order, deriv, 0.5), ss.savgol_coeffs(window, order, deriv, 0.5), 1e-10)
+    x = np.random.default_rng(4).standard_normal((3, 30))
+    for mode in ("interp", "mirror", "constant", "nearest", "wrap"):
+        for axis in (-1, 0):
+            if mode == "interp" and x.shape[axis] < window:
+                continue
+            args = dict(deriv=deriv, delta=0.5, axis=axis, mode=mode, cval=1.0)
+            same(ks.savgol_filter(x, window, order if window <= x.shape[axis] else 1, **args),
+                 ss.savgol_filter(x, window, order if window <= x.shape[axis] else 1, **args), 1e-9)
+
+
+@pytest.mark.parametrize("order", [1, 2, 3])
+def test_whittaker(order):
+    rng = np.random.default_rng(5)
+    y = np.sin(np.linspace(0, 6, 80)) + 0.2 * rng.standard_normal(80)
+    weights = rng.uniform(0.5, 2, 80)
+    for kwargs in (dict(lamb=10.0), dict(lamb="reml"), dict(lamb=100.0, weights=weights), dict(weights=weights)):
+        ours = ks.whittaker_henderson(y, order=order, **kwargs)
+        theirs = ss.whittaker_henderson(y, order=order, **kwargs)
+        np.testing.assert_allclose(ours.lamb, theirs.lamb, rtol=1e-4)
+        np.testing.assert_allclose(np.asarray(ours.x), theirs.x, rtol=1e-5, atol=1e-6)

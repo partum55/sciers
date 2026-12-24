@@ -355,3 +355,13 @@ def place_poles(*args, _place=scipy.signal.place_poles, **kwargs):
 
 
 scipy.signal.place_poles = place_poles
+
+
+def smoothed(*args, _smooth=scipy.signal.whittaker_henderson, **kwargs):
+    """The result is a dictionary with attributes, which ``out`` does not know."""
+    result = _smooth(*args, **kwargs)
+    result.update({k: out(v) for k, v in result.items()})
+    return result
+
+
+scipy.signal.whittaker_henderson = smoothed

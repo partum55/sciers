@@ -8,6 +8,8 @@ mod place;
 mod remez;
 mod residue;
 mod response;
+mod smooth;
+mod spline;
 
 pub use apply::*;
 pub use design::*;
@@ -17,6 +19,8 @@ pub use place::*;
 pub use remez::*;
 pub use residue::*;
 pub use response::*;
+pub use smooth::*;
+pub use spline::*;
 
 use faer::c64;
 use numers::{Array, DType, Error, Result};
