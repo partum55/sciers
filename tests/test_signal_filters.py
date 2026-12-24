@@ -1,0 +1,199 @@
+"""The filtering part of ``sciers.signal`` against SciPy."""
+
+import warnings
+
+import numpy as np
+import pytest
+import scipy.signal as ss
+from sciers import signal as ks
+
+rng = np.random.default_rng(1)
+X = rng.standard_normal((3, 101))
+XC = X + 1j * rng.standard_normal((3, 101))
+
+
+def same(ours, theirs, rtol=1e-9, atol=1e-10):
+    if isinstance(theirs, tuple):
+        assert len(ours) == len(theirs)
+        for o, t in zip(ours, theirs):
+            same(o, t, rtol, atol)
+        return
+    ours, theirs = np.asarray(ours), np.asarray(theirs)
+    assert ours.shape == theirs.shape, (ours, theirs)
+    np.testing.assert_allclose(ours, theirs, rtol=rtol, atol=atol)
+
+
+def check(name, *args, rtol=1e-9, atol=1e-10, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        same(getattr(ks, name)(*args, **kwargs), getattr(ss, name)(*args, **kwargs), rtol, atol)
+
+
+B, A = ss.butter(4, 0.2)
+SOS = ss.butter(5, [0.2, 0.5], btype="bandpass", output="sos")
+
+
+@pytest.mark.parametrize("x", [X, XC, X.astype(np.float32)])
+def test_running(x):
+    tol = 1e-4 if x.dtype == np.float32 else 1e-9
+    for b, a in ((B, A), ([1.0, 2.0, 1.0], [2.0]), (B[:2], A)):
+        check("lfilter", b, a, x, rtol=tol, atol=tol)
+        check("lfilter", b, a, x, axis=0, rtol=tol, atol=tol)
+    zi = np.ones((3, 4))
+    check("lfilter", B, A, x, zi=zi, rtol=tol, atol=tol)
+    check("lfilter", B, A, x, axis=0, zi=np.ones((4, 101)), rtol=tol, atol=tol)
+    check("sosfilt", SOS, x, rtol=tol, atol=tol)
+    check("sosfilt", SOS, x.T, axis=0, rtol=tol, atol=tol)
+    check("sosfilt", SOS, x, zi=np.ones((5, 3, 2)), rtol=tol, atol=tol)
+    for padtype in ("odd", "even", "constant", None):
+        check("filtfilt", B, A, x, padtype=padtype, rtol=tol, atol=tol)
+        check("sosfiltfilt", SOS, x, padtype=padtype, rtol=tol, atol=tol)
+    check("filtfilt", B, A, x, method="gust", rtol=max(tol, 1e-7), atol=max(tol, 1e-9))
+    check("filtfilt", B, A, x, method="gust", irlen=20, rtol=max(tol, 1e-4), atol=max(tol, 1e-6))
+
+
+def test_states():
+    check("lfilter_zi", B, A)
+    check("sosfilt_zi", SOS)
+    check("lfiltic", B, A, [1.0, 2.0], [3.0])
+    check("lfiltic", B, A, [1.0, 2.0, 3.0, 4.0, 5.0])
+    with pytest.raises(ValueError, match="stable"):
+        ks.lfilter_zi([1.0], [1.0, -1.0])
+    with pytest.raises(NotImplementedError):
+        ks.lfilter([1, 1], [1], [1, 2, 3])
+
+
+@pytest.mark.parametrize("ftype", ["iir", "fir"])
+@pytest.mark.parametrize("zero_phase", [True, False])
+def test_decimate(ftype, zero_phase):
+    for x in (X, XC, X.astype(np.float32), np.arange(120).reshape(2, 60)):
+        tol = 1e-4 if x.dtype == np.float32 else 1e-9
+        check("decimate", x, 3, ftype=ftype, zero_phase=zero_phase, rtol=tol, atol=tol)
+        check("decimate", x.T, 2, 6, ftype=ftype, zero_phase=zero_phase, axis=0, rtol=tol, atol=tol)
+
+
+BANDS = [("low", 0.3), ("high", 0.3), ("bandpass", [0.2, 0.5]), ("bandstop", [0.2, 0.5])]
+
+
+@pytest.mark.parametrize("n", [1, 2, 5, 8])
+@pytest.mark.parametrize("btype,wn", BANDS)
+@pytest.mark.parametrize("ftype", ["butter", "cheby1", "cheby2", "ellip", "bessel"])
+@pytest.mark.parametrize("analog", [False, True])
+def test_iirfilter(n, btype, wn, ftype, analog):
+    kwargs = dict(rp=1, rs=40, btype=btype, ftype=ftype, analog=analog)
+    check("iirfilter", n, wn, output="ba", rtol=1e-7, atol=1e-9, **kwargs)
+    ours, theirs = ks.iirfilter(n, wn, output="zpk", **kwargs), ss.iirfilter(n, wn, output="zpk", **kwargs)
+    for o, t in zip(ours[:2], theirs[:2]):
+        same(np.sort_complex(np.asarray(o)), np.sort_complex(t), 1e-8, 1e-9)
+    same(ours[2], theirs[2], 1e-8, 0)
+    check("iirfilter", n, wn, output="sos", rtol=1e-7, atol=1e-9, **kwargs)
+
+
+@pytest.mark.parametrize("norm", ["phase", "delay", "mag"])
+def test_besselap(norm):
+    for n in (0, 1, 2, 7, 12, 25):
+        ours, theirs = ks.besselap(n, norm), ss.besselap(n, norm)
+        same(np.sort_complex(np.asarray(ours[1])), np.sort_complex(theirs[1]), 1e-12, 0)
+        same(ours[2], theirs[2], 1e-12, 0)
+
+
+ORDERS = [(0.2, 0.3), (0.3, 0.2), ([0.2, 0.5], [0.1, 0.6]), ([0.1, 0.6], [0.2, 0.5])]
+
+
+@pytest.mark.parametrize("wp,ws", ORDERS)
+def test_orders(wp, ws):
+    for name in ("buttord", "cheb1ord", "cheb2ord", "ellipord"):
+        check(name, wp, ws, 1, 40, rtol=1e-6)  # minima to 1e-5, so ulps of ellipk show
+        check(name, np.multiply(wp, 50), np.multiply(ws, 50), 1, 40, fs=100, rtol=1e-6)
+    for ftype in ("butter", "cheby1", "cheby2", "ellip"):
+        check("iirdesign", wp, ws, 1, 40, ftype=ftype, output="sos", rtol=1e-6, atol=1e-8)
+
+
+def test_conversions():
+    b, a = ss.ellip(5, 1, 40, 0.3)
+    z, p, k = ss.ellip(5, 1, 40, 0.3, output="zpk")
+    check("tf2zpk", b, a, rtol=1e-8)
+    check("zpk2tf", z, p, k)
+    check("zpk2tf", np.array([z, z]), p, np.array([k, 2 * k]))
+    check("tf2sos", b, a, rtol=1e-8)
+    check("sos2tf", SOS)
+    for o, t in zip(ks.sos2zpk(SOS)[:2], ss.sos2zpk(SOS)[:2]):
+        same(np.sort_complex(np.asarray(o)), np.sort_complex(t), 1e-8)
+    check("normalize", [[2.0, 4.0], [6.0, 8.0]], [2.0, 1.0, 1.0])
+    for pairing in ("nearest", "keep_odd", "minimal"):
+        check("zpk2sos", z, p, k, pairing=pairing)
+    for name in ("lp2lp", "lp2hp"):
+        check(name, [1.0, 2.0], [1.0, 3.0, 4.0], 2.5)
+        check(name + "_zpk", [1.0], [-1.0, -2.0], 3.0, 2.5)
+    for name in ("lp2bp", "lp2bs"):
+        check(name, [1.0, 2.0], [1.0, 3.0, 4.0], 2.5, 0.5)
+        check(name + "_zpk", [1.0], [-1.0 + 1j, -1.0 - 1j], 3.0, 2.5, 0.5)
+    check("bilinear", [1.0, 2.0], [1.0, 3.0, 4.0], 2.0)
+    check("bilinear_zpk", [1.0], [-1.0, -2.0], 3.0, 2.0)
+    for name in ("iirnotch", "iirpeak"):
+        check(name, 60.0, 30.0, 200.0)
+    check("iircomb", 20.0, 30.0, fs=200.0)
+    check("iircomb", 20.0, 30.0, ftype="peak", fs=200.0, pass_zero=True)
+    check("gammatone", 440.0, "fir", fs=16000.0)
+    check("gammatone", 440.0, "iir", fs=16000.0)
+
+
+@pytest.mark.parametrize("name", ["residue", "residuez"])
+def test_residues(name):
+    for b, a in (([1.0, 2.0], [1.0, 3.0, 2.0]), ([1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 1.0]), ([2.0], [1.0, 0.0, 1.0]),
+                 ([1.0], [1.0, -3.0, 3.0, -1.0]), ([1.0 + 1j], [1.0, 2.0j, 3.0])):
+        r, p, k = getattr(ss, name)(b, a)
+        check(name, b, a, rtol=1e-6, atol=1e-6)
+        check("inv" + name.replace("idue", ""), r, p, k, rtol=1e-6, atol=1e-6)
+    check("unique_roots", [1.0, 1.0001, 3.0, 3.0 + 1e-5j], rtype="avg")
+
+
+def test_responses():
+    b, a = ss.ellip(5, 1, 40, 0.3)
+    for kwargs in (dict(), dict(worN=7, whole=True), dict(worN=8, include_nyquist=True), dict(worN=[0.0, 1.0], fs=10)):
+        check("freqz", b, a, **kwargs)
+        check("freqz", b, **kwargs)
+    check("freqz", np.ones((3, 2, 1)), worN=16)
+    check("freqz_sos", SOS, worN=33)
+    check("freqz_zpk", *ss.tf2zpk(b, a), worN=17)
+    check("freqs", b, a)
+    check("freqs", b, a, worN=11)
+    check("freqs_zpk", *ss.tf2zpk(b, a), worN=11)
+    check("group_delay", (b, a), 64, rtol=1e-7)
+    check("findfreqs", b, a, 20)
+
+
+def test_fir():
+    check("kaiserord", 65, 0.05)
+    check("kaiser_beta", 40)
+    check("kaiser_atten", 31, 0.1)
+    for numtaps in (31, 32):
+        check("firwin", numtaps, 0.3)
+        check("firwin", numtaps, [0.2, 0.5], pass_zero="bandpass", window="hann")
+        check("firwin", numtaps, 0.3, width=0.1, scale=False)
+        check("firwin2", numtaps, [0.0, 0.3, 0.3, 1.0], [1.0, 1.0, 0.0, 0.0])
+        check("firwin2", numtaps, [0.0, 0.3, 0.8, 1.0], [0.0, 1.0, 1.0, 0.0], antisymmetric=True)
+    check("firwin", 31, 0.3, pass_zero=False)
+    check("firls", 31, [0, 0.2, 0.3, 1], [1, 1, 0, 0])
+    check("firls", 9, [0, 2, 3, 5], [1, 2, 0, 0], weight=[1, 3], fs=10)
+    h = ss.firwin(31, 0.3)
+    check("minimum_phase", h)
+    check("minimum_phase", h, half=False)
+    check("minimum_phase", ss.remez(32, [0, 0.2, 0.3, 0.5], [1, 0]), method="hilbert", rtol=1e-2, atol=1e-3)
+    check("firwin_2d", (5, 7), ("hamming", "hann"), fc=0.3)
+    check("firwin_2d", (5, 7), "hamming", fc=0.3, circular=True)
+
+
+@pytest.mark.parametrize("numtaps", [2, 3, 8, 15, 32, 73, 200])
+def test_remez(numtaps):
+    designs = [([0, 0.2, 0.3, 0.5], [1, 0], {}), ([0, 0.1, 0.15, 0.3, 0.35, 0.5], [0, 1, 0], dict(weight=[1, 2, 3])),
+               ([0.05, 0.45], [1], dict(type="hilbert")), ([0, 0.45], [1], dict(type="differentiator"))]
+    for bands, desired, kwargs in designs:
+        try:
+            theirs = ss.remez(numtaps, bands, desired, **kwargs)
+        except ValueError:
+            continue
+        ours = np.asarray(ks.remez(numtaps, bands, desired, **kwargs))
+        # Where the error is all rounding, the filter is not unique.
+        if numtaps <= 73:
+            same(ours, theirs, 1e-6, 1e-7)

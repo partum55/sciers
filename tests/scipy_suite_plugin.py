@@ -17,6 +17,7 @@ import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
 import sciers.optimize
+import sciers.signal
 import sciers.spatial
 import sciers.special
 import scipy.integrate
@@ -301,3 +302,13 @@ for name in ("_duccfft", "_duccfft.basic", "_duccfft.realtransforms", "_fftlog")
 
 # SciPy's conftest makes multiprocessing use a fork server, whose processes must swap as well.
 multiprocessing.set_forkserver_preload([__name__])
+
+
+# -- scipy.signal: filtering -------------------------------------------------------------------------------------------
+
+sciers.signal._filters_design.BadCoefficients = scipy.signal.BadCoefficients
+# The tests of filter design take some functions from the module that defines them.
+for key in sciers.signal._filters.__all__:
+    theirs = sys.modules["scipy.signal._filter_design"]
+    if inspect.isfunction(getattr(sciers.signal, key)) and hasattr(theirs, key):
+        setattr(theirs, key, getattr(scipy.signal, key))
