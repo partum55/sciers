@@ -173,7 +173,7 @@ fn short_t(df: f64, nc: f64, t: f64, p: f64) -> f64 {
 
 /// The `x` with `chndtr(x, k, nc) = p`.
 pub fn chndtrix(p: f64, k: f64, nc: f64) -> f64 {
-    if any_nan(&[p, k, nc]) || k < 0.0 || p < 0.0 || nc < 0.0 || p > 1.0 {
+    if any_nan(&[p, k, nc]) || k <= 0.0 || p < 0.0 || nc < 0.0 || p > 1.0 {
         return f64::NAN;
     }
     if p == 0.0 {
@@ -182,7 +182,7 @@ pub fn chndtrix(p: f64, k: f64, nc: f64) -> f64 {
     if p == 1.0 {
         return f64::INFINITY;
     }
-    if k == 0.0 || k.is_infinite() || nc.is_infinite() {
+    if k.is_infinite() || nc.is_infinite() {
         return f64::NAN;
     }
     unbounded(solve(

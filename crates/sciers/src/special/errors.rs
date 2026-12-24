@@ -75,7 +75,6 @@ const DOMAIN: &[&str] = &[
     "chdtrc",
     "chdtri",
     "chdtriv",
-    "chndtr",
     "chndtridf",
     "chndtrinc",
     "chndtrix",
@@ -86,7 +85,6 @@ const DOMAIN: &[&str] = &[
     "elliprc",
     "elliprd",
     "elliprf",
-    "elliprg",
     "elliprj",
     "erfcinv",
     "erfinv",
@@ -100,9 +98,7 @@ const DOMAIN: &[&str] = &[
     "gammaincinv",
     "gdtr",
     "gdtrc",
-    "gdtria",
     "gdtrib",
-    "gdtrix",
     "iv",
     "ive",
     "jv",
@@ -164,12 +160,30 @@ pub fn error(name: &str, args: &[f64], result: f64) -> Option<SfError> {
         };
     }
     if result.is_nan() {
+        // These report it only for some of the arguments that they have no value at.
+        let outside = |p: f64| !(0.0..=1.0).contains(&p);
+        let domain = match name {
+            "chndtr" => args.iter().any(|&a| a < 0.0),
+            "gdtria" => outside(args[0]) || args[1] < 0.0,
+            "gdtrix" => args[1] < 0.0 || outside(args[2]),
+            "smirnov" => args[0] != 0.0,
+            // Boost reports another error for arguments in range.
+            "chndtridf" | "chndtrinc"
+                if args.iter().all(|&a| a >= 0.0)
+                    && args[if name == "chndtridf" { 1 } else { 2 }] <= 1.0 =>
+            {
+                return Some(SfError::Other);
+            }
+            _ => DOMAIN.contains(&name),
+        };
         return match name {
             "gamma" | "digamma" | "psi" | "poch" => Some(SfError::Singular),
-            _ => DOMAIN.contains(&name).then_some(SfError::Domain),
+            _ => domain.then_some(SfError::Domain),
         };
     }
-    if !result.is_infinite() || args.iter().any(|a| a.is_infinite()) {
+    // `kv` is infinite at 0 without an error.
+    let exact = matches!(name, "kv" | "kve") && args[1] == 0.0;
+    if !result.is_infinite() || exact || args.iter().any(|a| a.is_infinite()) {
         return None;
     }
     match name {

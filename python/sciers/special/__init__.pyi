@@ -1,4 +1,8 @@
 from ._base import *
+from ._combinatorics import *
+from ._distributions import *
+from ._elementary import *
+from ._errors import *
 
 __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv", "betaincinv", "betaln", "binom",
            "boxcox", "chdtr", "chdtrc", "chdtri", "comb", "dawsn", "digamma", "ellipe", "ellipk", "ellipkm1", "entr",
@@ -15,3 +19,12 @@ __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv
            "roots_jacobi", "roots_laguerre", "roots_legendre", "roots_sh_chebyt", "roots_sh_chebyu",
            "roots_sh_jacobi", "roots_sh_legendre", "sici", "softmax", "stdtr", "stdtrit", "xlog1py", "xlogy", "y0",
            "y1", "yv", "zeta", "zetac"]
+__all__ += ["bernoulli", "euler", "factorial2", "factorialk", "multigammaln", "stirling2"]
+__all__ += ["bdtrik", "bdtrin", "btdtria", "btdtrib", "chdtriv", "chndtr", "chndtridf", "chndtrinc", "chndtrix",
+            "fdtridfd", "gdtria", "gdtrib", "gdtrix", "kolmogi", "kolmogorov", "nbdtrik", "nbdtrin", "ncfdtr",
+            "ncfdtri", "ncfdtridfd", "ncfdtridfn", "ncfdtrinc", "nctdtr", "nctdtridf", "nctdtrinc", "nctdtrit",
+            "nrdtrimn", "nrdtrisd", "owens_t", "pdtrik", "smirnov", "smirnovi", "stdtridf", "tklmbda"]
+__all__ += ["agm", "boxcox1p", "cbrt", "cosdg", "cosm1", "cotdg", "diric", "ellipeinc", "ellipj", "ellipkinc",
+            "elliprc", "elliprd", "elliprf", "elliprg", "elliprj", "exp2", "exp10", "expm1", "inv_boxcox1p",
+            "log1p", "powm1", "pseudo_huber", "radian", "round", "sinc", "sindg", "softplus", "tandg"]
+__all__ += ["SpecialFunctionError", "SpecialFunctionWarning", "errstate", "geterr", "seterr"]

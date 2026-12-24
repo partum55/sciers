@@ -5,7 +5,7 @@ import numers as _nm
 from ._base import _elementwise
 
 __all__ = ["agm", "boxcox1p", "cbrt", "cosdg", "cosm1", "cotdg", "diric", "ellipeinc", "ellipj", "ellipkinc", "elliprc",
-           "elliprd", "elliprf", "elliprg", "elliprj", "exp10", "exp2", "expm1", "inv_boxcox1p", "log1p", "powm1",
+           "elliprd", "elliprf", "elliprg", "elliprj", "exp2", "exp10", "expm1", "inv_boxcox1p", "log1p", "powm1",
            "pseudo_huber", "radian", "round", "sinc", "sindg", "softplus", "tandg"]
 
 exp2 = _elementwise("exp2", "x", "``2**x``.", True)
