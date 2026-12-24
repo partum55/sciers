@@ -8,8 +8,8 @@ __all__ = ["agm", "boxcox1p", "cbrt", "cosdg", "cosm1", "cotdg", "diric", "ellip
            "elliprd", "elliprf", "elliprg", "elliprj", "exp2", "exp10", "expm1", "inv_boxcox1p", "log1p", "powm1",
            "pseudo_huber", "radian", "round", "sinc", "sindg", "softplus", "tandg"]
 
-exp2 = _elementwise("exp2", "x", "``2**x``.", True)
-exp10 = _elementwise("exp10", "x", "``10**x``.", True)
+exp2 = _elementwise("exp2", "x", "``2**x``.")
+exp10 = _elementwise("exp10", "x", "``10**x``.")
 expm1 = _elementwise("expm1", "x", "``exp(x) - 1``, exact for small ``x``.", True, takes_complex=True)
 log1p = _elementwise("log1p", "x", "``log(1 + x)``, exact for small ``x``.", True, takes_complex=True)
 cbrt = _elementwise("cbrt", "x", "The cube root, negative for negative ``x``.")

@@ -189,7 +189,9 @@ pub fn error(name: &str, args: &[f64], result: f64) -> Option<SfError> {
     match name {
         "gammaln" | "loggamma" | "digamma" | "psi" | "ellipk" | "ellipkm1" | "ellipkinc"
         | "elliprd" | "elliprf" | "elliprj" | "expn" | "k0" | "k0e" | "k1" | "k1e" | "y0"
-        | "y1" | "cotdg" | "tandg" | "gdtrib" | "lambertw" => Some(SfError::Singular),
+        | "y1" | "cotdg" | "tandg" | "gdtrib" | "lambertw" | "polygamma" => Some(SfError::Singular),
+        // The zeta function of Hurwitz at a `q` that is not positive.
+        "zeta" if args.len() == 2 && args[1] <= 0.0 => Some(SfError::Singular),
         "beta" | "betaln" | "binom" | "kv" | "kve" | "yv" | "chndtridf" | "chndtrix"
         | "ncfdtri" | "nctdtrit" | "btdtria" | "btdtrib" | "bdtrin" | "nbdtrik" | "chdtriv"
         | "stdtrit" => Some(SfError::Overflow),
