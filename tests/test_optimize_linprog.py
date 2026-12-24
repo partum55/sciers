@@ -32,7 +32,7 @@ def certifies(r, c, A_ub, b_ub, A_eq, b_eq, bounds):
     x, y, z = (np.asarray(v) for v in (r.x, r.ineqlin.marginals, r.eqlin.marginals))
     low, high = np.asarray(r.lower.marginals), np.asarray(r.upper.marginals)
     lb, ub = bounds.T
-    tol = 1e-7 * (1 + max((np.abs(v).max(initial=0) for v in (y, z, low, high))))
+    tol = 1e-7 * (1 + max(np.abs(v).max(initial=0) for v in (y, z, low, high)))
     assert (A_ub @ x <= b_ub + tol).all()
     np.testing.assert_allclose(A_eq @ x, b_eq, atol=tol)
     assert (x >= lb - tol).all() and (x <= ub + tol).all()
@@ -151,7 +151,7 @@ def test_milp_limits():
     rng = np.random.default_rng(9)
     A = nm.asarray(rng.integers(1, 100, (20, 100)) * 1.0)
     c = nm.asarray(rng.integers(1, 100, 100) * -1.0)
-    args = dict(integrality=1, bounds=(0, 1), constraints=(A, -inf, A.sum(1) // 2))
+    args = {"integrality": 1, "bounds": (0, 1), "constraints": (A, -inf, A.sum(1) // 2)}
     for options in ({"node_limit": 3}, {"time_limit": 0.05}):
         r = opt.milp(c, options={**options, "mip_rel_gap": 0}, **args)
         assert (r.status, r.success) == (1, False)

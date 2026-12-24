@@ -30,8 +30,8 @@ _STATUS = {
     "nodes": (1, "Iteration limit reached. (HiGHS Status 14: model_status is Node limit reached)"),
     "infeasible": (2, "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible)"),
     "unbounded": (3, "The problem is unbounded. (HiGHS Status 10: model_status is Unbounded)"),
-    "unbounded or infeasible": (4, "The problem is unbounded or infeasible. (HiGHS Status 9: model_status is Primal "
-                                   "infeasible or unbounded)"),
+    "unbounded or infeasible": (4, ("The problem is unbounded or infeasible. (HiGHS Status 9: model_status is Primal "
+                                    "infeasible or unbounded)")),
     "numerical": (4, "(HiGHS Status 4: Solve error)"),
 }
 _LEGACY_STATUS = {
