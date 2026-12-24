@@ -23,6 +23,8 @@
 pub(crate) mod decomp;
 mod expm;
 pub(crate) mod factor;
+mod schur;
+mod structured;
 
 use faer::{Mat, MatMut, MatRef};
 use numers::{Array, DType, Error, Result, broadcast_shapes};
@@ -36,6 +38,10 @@ pub use decomp::{
 pub use expm::expm;
 pub use factor::Trans;
 use factor::{BandLu, Factor, Failure, Lu as LuParts, identity};
+#[allow(unused_imports)] // until the lane adds items
+pub use schur::*;
+#[allow(unused_imports)] // until the lane adds items
+pub use structured::*;
 
 /// What is known about a matrix (SciPy's `assume_a`). It is believed, not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

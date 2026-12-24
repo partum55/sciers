@@ -37,10 +37,10 @@ from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 
 # The same classes, so that tests for warnings and errors see their own.
 sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
-sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
+sciers.linalg._base.LinAlgWarning = sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
 sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
 sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
-numers.linalg.LinAlgError = sciers.linalg.LinAlgError = np.linalg.LinAlgError
+numers.linalg.LinAlgError = sciers.linalg._base.LinAlgError = sciers.linalg.LinAlgError = np.linalg.LinAlgError
 numers.exceptions.AxisError = np.exceptions.AxisError
 
 
@@ -149,7 +149,8 @@ def solver(ours):
 
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
-           "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq")
+           "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
+           "sparse.csgraph")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:

@@ -24,6 +24,7 @@ pub mod ndimage;
 pub mod optimize;
 mod par;
 pub mod signal;
+pub mod sparse;
 pub mod spatial;
 pub mod special;
 

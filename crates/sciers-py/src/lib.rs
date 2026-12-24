@@ -5,6 +5,7 @@
 mod bridge;
 mod caller;
 mod cluster;
+mod csgraph;
 mod error;
 mod fft;
 mod integrate;
@@ -12,9 +13,15 @@ mod interpolate;
 mod linalg;
 mod ndimage;
 mod optimize;
+mod schur;
 mod signal;
+mod sparse;
+mod sparse_direct;
+mod sparse_eigen;
+mod sparse_iterative;
 mod spatial;
 mod special;
+mod structured;
 mod transform;
 
 use pyo3::prelude::*;
@@ -38,5 +45,12 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_spatial", spatial::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
     m.add("_transform", transform::module(m.py())?)?;
+    m.add("_csgraph", csgraph::module(m.py())?)?;
+    m.add("_schur", schur::module(m.py())?)?;
+    m.add("_sparse", sparse::module(m.py())?)?;
+    m.add("_sparse_direct", sparse_direct::module(m.py())?)?;
+    m.add("_sparse_eigen", sparse_eigen::module(m.py())?)?;
+    m.add("_sparse_iterative", sparse_iterative::module(m.py())?)?;
+    m.add("_structured", structured::module(m.py())?)?;
     Ok(())
 }

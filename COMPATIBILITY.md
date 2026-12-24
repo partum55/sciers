@@ -62,6 +62,10 @@ matrices, banded and tridiagonal eigenvalue problems, `solveh_banded`, `cholesky
 `solve_sylvester` and the other matrix equations, `subspace_angles`, the updates of factorizations (`qr_update` and
 the like), and the `blas` and `lapack` modules.
 
+### Structured matrices and the updates of factorizations
+
+### Schur decompositions, matrix equations and matrix functions
+
 ## `optimize`
 
 | SciPy | Rust (`sciers::optimize`) | Python (`sciers.optimize`) |
@@ -448,6 +452,18 @@ Differences from SciPy:
 - `cut_tree` fills every column asked for. SciPy leaves the column of one cluster per observation zero unless it is the
   first.
 - `py_vq`, which SciPy deprecates, is not there.
+
+## `sparse`
+
+## `sparse.csgraph`
+
+## `sparse.linalg`
+
+### Direct solvers
+
+### Iterative solvers and linear operators
+
+### Eigenvalues and singular values
 
 ## Not planned
 

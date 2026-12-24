@@ -32,8 +32,11 @@ MODULES = [
     "interpolate/test_bsplines", "interpolate/test_fitpack", "interpolate/test_fitpack2",
     "interpolate/test_interpolate", "interpolate/test_ndgriddata", "interpolate/test_polyint",
     "interpolate/test_rbfinterp", "interpolate/test_rgi",
-    "linalg/test_basic", "linalg/test_batch", "linalg/test_decomp", "linalg/test_decomp_cholesky",
-    "linalg/test_decomp_lu", "linalg/test_matfuncs", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
+    "linalg/test_basic", "linalg/test_batch", "linalg/test_cythonized_array_utils", "linalg/test_decomp",
+    "linalg/test_decomp_cholesky", "linalg/test_decomp_cossin", "linalg/test_decomp_ldl", "linalg/test_decomp_lu",
+    "linalg/test_decomp_polar", "linalg/test_decomp_update", "linalg/test_matfuncs", "linalg/test_matmul_toeplitz",
+    "linalg/test_procrustes", "linalg/test_sketches", "linalg/test_solve_toeplitz", "linalg/test_solvers",
+    "linalg/test_special_matrices", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
     "optimize/test_lsq_linear", "optimize/test_minpack", "optimize/test_nnls", "optimize/test_optimize",
     "optimize/test_regression", "optimize/test__root", "optimize/test_slsqp", "optimize/test_zeros",
     "special/test_basic", "special/test_bdtr", "special/test_boost_ufuncs",
@@ -51,7 +54,7 @@ def new_modules():
     """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
     root, found = pathlib.Path(scipy.__file__).parent, []
     for package, parts in {"fft": [], "ndimage": [], "signal": ["windows"], "spatial": ["distance", "transform"],
-                           "cluster": ["hierarchy", "vq"]}.items():
+                           "cluster": ["hierarchy", "vq"], "sparse": ["linalg", "csgraph"]}.items():
         names = [package, *(f"{package}.{p}" for p in parts)]
         ours = [importlib.import_module(f"sciers.{n}") for n in names]
         if any(callable(getattr(m, key)) for m in ours for key in m.__all__):
@@ -66,7 +69,8 @@ def split(first, second):
 
 
 # Files that hold the whole suite up, run as parts that go at the same time.
-PARTS = {"interpolate/test_fitpack2": split("s_tols1", "s_tols2"), "signal/test_signaltools": split("Convolve", "Correlate")}
+PARTS = {"interpolate/test_fitpack2": split("s_tols1", "s_tols2"), "signal/test_signaltools": split("Convolve", "Correlate"),
+         "sparse/test_64bit": split("CSR", "CSC"), "sparse/test_base": split("CSR", "CSC")}
 
 
 def run(module, swap, folder):

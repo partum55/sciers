@@ -1,15 +1,11 @@
-"""``scipy.linalg`` on the Rust core.
-
-Arguments are anything ``numers.asarray`` takes, and results are ``numers.Array``. ``overwrite_*`` arguments are
-accepted and change nothing: inputs are never written to.
-"""
+"""Solvers, factorizations, eigenvalues and norms."""
 
 import warnings as _warnings
 
 import numers as _nm
 from numers.linalg import LinAlgError
 
-from ._sciers import _linalg
+from .._sciers import _linalg
 
 __all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "eig", "eigh", "eigvals",
            "eigvalsh", "expm", "inv", "lstsq", "lu", "lu_factor", "lu_solve", "norm", "null_space",
