@@ -360,7 +360,7 @@ fn bidiagonalization<T: Field>(
         if count == k {
             // Ascending.
             let mut chosen = order[..k].to_vec();
-            chosen.sort_by(|&i, &j| j.cmp(&i));
+            chosen.sort_by_key(|&i| std::cmp::Reverse(i));
             let right = Mat::from_fn(d, k, |i, j| qh[(chosen[j], i)].conj());
             let left = Mat::from_fn(d, k, |i, j| p[(i, chosen[j])]);
             let s: Vec<f64> = chosen.iter().map(|&i| s[i]).collect();

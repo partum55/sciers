@@ -13,6 +13,9 @@ use super::{LinearOperator, array, dtype_of, inner, matrix, mul};
 use crate::field::{Field, load, with_field};
 use crate::linalg::{decomp, factor};
 
+/// What takes the lines of progress of [`lobpcg`].
+pub type Log<'a> = &'a mut dyn FnMut(&str) -> Result<()>;
+
 /// How [`lobpcg`] works.
 pub struct LobpcgOptions<'a> {
     /// The mass matrix `B` of `A x = w B x`, Hermitian positive definite.
@@ -30,7 +33,7 @@ pub struct LobpcgOptions<'a> {
     /// Restart when the residuals jump `2^restart_control` times above the smallest.
     pub restart_control: i32,
     /// Called with a line of progress after each step; also checks that the Gram matrices are Hermitian.
-    pub log: Option<&'a mut dyn FnMut(&str) -> Result<()>>,
+    pub log: Option<Log<'a>>,
 }
 
 impl Default for LobpcgOptions<'_> {
