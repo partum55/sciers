@@ -38,7 +38,7 @@ impl<'py> Operand<'py> {
 ///
 /// ponytail: the GIL is held for a whole solve, so that one code path serves sparse, dense and
 /// Python operators. Detach around the solves without Python in them if threads need it.
-struct Operator<'c, 'py> {
+pub(crate) struct Operator<'c, 'py> {
     operand: Operand<'py>,
     shape: (usize, usize),
     dtype: DType,
@@ -47,7 +47,7 @@ struct Operator<'c, 'py> {
 }
 
 impl<'c, 'py> Operator<'c, 'py> {
-    fn new(a: &Bound<'py, PyAny>, caller: &'c Caller<'py>) -> PyResult<Self> {
+    pub(crate) fn new(a: &Bound<'py, PyAny>, caller: &'c Caller<'py>) -> PyResult<Self> {
         let operand = Operand::new(a)?;
         let (shape, dtype) = match &operand {
             Operand::Sparse(m, false) => (m.shape(), m.data().dtype()),

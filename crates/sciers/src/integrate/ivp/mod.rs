@@ -10,6 +10,7 @@ mod solve;
 mod solver;
 
 pub use dense::{DenseOutput, OdeSolution};
+pub(crate) use jacobian::Pattern;
 pub use solve::{Event, IvpOptions, IvpResult, IvpStatus, solve_ivp};
 pub use solver::{
     Counts, Jacobian, Method, OdeFn, OdeSolver, SolverStatus, SparseOdeFn, StepOptions, System,

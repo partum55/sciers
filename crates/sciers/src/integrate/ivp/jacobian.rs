@@ -17,23 +17,19 @@ const DIFF_SMALL: f64 = 1.8189894035458565e-12; // EPS^0.75
 const DIFF_BIG: f64 = 1.220703125e-4; // EPS^0.25
 const MIN_FACTOR: f64 = 1e3 * f64::EPSILON;
 
-/// Which entries of a square sparse matrix there are: its compressed columns, with the rows of
-/// each in order.
+/// Which entries of a sparse matrix there are: its compressed columns, with the rows of each in
+/// order. The differences of `optimize::trf` use it too.
 #[derive(Clone)]
-pub(super) struct Pattern {
-    ptr: Vec<usize>,
-    row: Vec<usize>,
+pub(crate) struct Pattern {
+    rows: usize,
+    pub(crate) ptr: Vec<usize>,
+    pub(crate) row: Vec<usize>,
 }
 
 impl Pattern {
     /// The pattern of `a`, and the compressed columns of `a` with its values.
-    fn new(a: &Compressed, n: usize) -> Result<(Pattern, Compressed)> {
-        if a.shape() != (n, n) {
-            return Err(value(format!(
-                "`jac` and `jac_sparsity` are expected to have shape ({n}, {n}), but one has {:?}.",
-                a.shape()
-            )));
-        }
+    pub(crate) fn new(a: &Compressed) -> Result<(Pattern, Compressed)> {
+        let (m, n) = a.shape();
         let columns = a.unblocked()?.transposed()?.sum_duplicates()?;
         let wide = |x: &Array| -> Result<Vec<usize>> {
             let x = x.astype(DType::I64)?;
@@ -43,18 +39,29 @@ impl Pattern {
         let ptr = wide(columns.indptr())?;
         let mut row = wide(columns.indices())?;
         row.truncate(ptr[n]);
-        Ok((Pattern { ptr, row }, columns))
+        Ok((Pattern { rows: m, ptr, row }, columns))
     }
 
-    fn column(&self, j: usize) -> &[usize] {
+    /// The pattern of a Jacobian of the equations, which has to be `n` by `n`.
+    fn square(a: &Compressed, n: usize) -> Result<(Pattern, Compressed)> {
+        if a.shape() != (n, n) {
+            return Err(value(format!(
+                "`jac` and `jac_sparsity` are expected to have shape ({n}, {n}), but one has {:?}.",
+                a.shape()
+            )));
+        }
+        Pattern::new(a)
+    }
+
+    pub(crate) fn column(&self, j: usize) -> &[usize] {
         &self.row[self.ptr[j]..self.ptr[j + 1]]
     }
 
     /// Puts each column into the first group in which no other has an entry in one of its rows,
     /// after Curtis, Powell and Reid. The differences for a whole group take one call.
-    fn groups(&self) -> Vec<usize> {
+    pub(crate) fn groups(&self) -> Vec<usize> {
         let n = self.ptr.len() - 1;
-        let mut used: Vec<Vec<usize>> = vec![Vec::new(); n];
+        let mut used: Vec<Vec<usize>> = vec![Vec::new(); self.rows];
         let mut taken = vec![usize::MAX; n];
         (0..n)
             .map(|j| {
@@ -267,7 +274,7 @@ fn square<T: Field>(j: &Array, n: usize) -> Result<Mat<T>> {
 
 /// A sparse matrix that was given.
 fn sparse<T: Field>(a: &Compressed, n: usize) -> Result<Matrix<T>> {
-    let (pattern, columns) = Pattern::new(a, n)?;
+    let (pattern, columns) = Pattern::square(a, n)?;
     let values = load::<T>(columns.data(), columns.data().shape())?;
     Ok(Matrix::Sparse(pattern, values))
 }
@@ -300,7 +307,7 @@ pub(super) fn jacobian<T: Field>(
             if state.sparsity.is_none()
                 && let Jacobian::SparseDifferences(structure) = system.jac
             {
-                let pattern = Pattern::new(structure, n)?.0;
+                let pattern = Pattern::square(structure, n)?.0;
                 let groups = pattern.groups();
                 state.sparsity = Some((pattern, groups));
             }

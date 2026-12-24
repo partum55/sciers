@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `optimize`: `least_squares` with `tr_solver="lsmr"`, sparse Jacobians, `LinearOperator`s and `jac_sparsity`;
+  `lsq_linear` with sparse matrices, operators and `lsq_solver="lsmr"`. **Rust API change:** `LeastSquares.jac` is a
+  `FinalJacobian`, `TrustOptions` has new fields `solver` and `lsmr`, and `LinearLeastSquares` is generic.
 - `sparse.linalg`: `LinearOperator`, the iterative solvers (`cg`, `gmres`, `minres`, `lsqr`, `lsmr` and the others),
   `expm`, `expm_multiply`, `funm_multiply_krylov`, `onenormest`, `norm`, `matrix_power` and `LaplacianNd`.
 - Sparse input and output in the older modules: sparse Jacobians and `jac_sparsity` in `BDF` and `Radau`,

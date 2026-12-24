@@ -262,5 +262,3 @@ def test_lsq_linear_interface(capsys):
         for f in (sp, so):
             with pytest.raises(ValueError):
                 f.lsq_linear(a, b, **kw)
-    with pytest.raises(NotImplementedError):
-        so.lsq_linear(a, b, lsq_solver="lsmr")

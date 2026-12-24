@@ -3,17 +3,20 @@
 use numers::Array;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyTuple};
 use sciers::optimize::{
-    self, Bounds, Bracket, Constraint, Derivative, Differences, Hessian, HybridOptions,
-    LevenbergOptions, LimitedMemory, LinearMethod, LinearOptions, Loss, Minimum, NelderMead,
-    NewtonCg, PowellOptions, QuasiNewton, Root, RootOptions, RootStatus, ScalarMinimum, Scale,
-    Scheme, SequentialOptions, Status, TrustOptions,
+    self, Bounds, Bracket, Constraint, Derivative, Differences, FinalJacobian, Hessian,
+    HybridOptions, JacobianMatrix, LevenbergOptions, LimitedMemory, LinearLeastSquares, LinearLsmr,
+    LinearMethod, LinearOptions, Loss, LsmrOptions, Minimum, NelderMead, NewtonCg, PowellOptions,
+    QuasiNewton, Root, RootOptions, RootStatus, ScalarMinimum, Scale, Scheme, SequentialOptions,
+    Status, TrustJacobian, TrustOptions, TrustSolver,
 };
 
 use crate::bridge::{Arg, to_python};
 use crate::caller::Caller;
 use crate::error::to_py;
+use crate::sparse::{Matrix, arrays};
+use crate::sparse_iterative::Operator;
 
 /// Finite differences: `(scheme, absolute steps, relative steps)`.
 type Steps = (String, Option<Vec<f64>>, Option<Vec<f64>>);
@@ -264,17 +267,34 @@ fn nnls<'py>(
     Ok((to_python(py, x)?, norm))
 }
 
+fn linear_result<U>(py: Python<'_>, l: LinearLeastSquares<U>) -> Dict<'_> {
+    let d = PyDict::new(py);
+    d.set_item("x", to_python(py, l.x)?)?;
+    d.set_item("fun", to_python(py, l.fun)?)?;
+    d.set_item("cost", l.cost)?;
+    d.set_item("optimality", l.optimality)?;
+    let n = l.active_mask.len();
+    let mask = Array::from_vec(l.active_mask, &[n]).map_err(|e| to_py(py, e))?;
+    d.set_item("active_mask", to_python(py, mask)?)?;
+    d.set_item("nit", l.nit)?;
+    d.set_item("status", l.status)?;
+    d.set_item("initial_cost", l.initial_cost)?;
+    Ok(d)
+}
+
+/// `lsmr` is `(tol, auto, maxiter)` where `a` is an operator that LSMR solves with.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn lsq_linear<'py>(
     py: Python<'py>,
-    a: Arg,
+    a: Bound<'py, PyAny>,
     b: Arg,
     lower: Vec<f64>,
     upper: Vec<f64>,
     active_set: bool,
     tol: f64,
     max_iter: Option<usize>,
+    lsmr: Option<(Option<f64>, bool, Option<usize>)>,
 ) -> Dict<'py> {
     let options = LinearOptions {
         method: match active_set {
@@ -284,26 +304,34 @@ fn lsq_linear<'py>(
         tol,
         max_iter,
     };
-    let r = optimize::lsq_linear(&a.0, &b.0, Bounds { lower, upper }, options);
+    let bounds = Bounds { lower, upper };
+    if let Some((tol, auto, maxiter)) = lsmr {
+        let how = LinearLsmr { tol, auto, maxiter };
+        let caller = Caller::new(py);
+        let l = {
+            let a = Operator::new(&a, &caller)?;
+            optimize::lsq_linear_lsmr(&a, &b.0, bounds, options, how)
+        };
+        let l = caller.finish(l)?;
+        let u = l.unbounded.clone();
+        let d = linear_result(py, l)?;
+        let x = to_python(py, u.x)?;
+        let norms = (u.r1norm, u.arnorm, u.anorm, u.acond, u.xnorm);
+        let (r, ar, an, cond, xn) = norms;
+        d.set_item("unbounded_sol", (x, u.istop, u.itn, r, ar, an, cond, xn))?;
+        return Ok(d);
+    }
+    let a = a.extract::<Arg>()?;
+    let r = optimize::lsq_linear(&a.0, &b.0, bounds, options);
     let l = r.map_err(|e| to_py(py, e))?;
-    let d = PyDict::new(py);
-    d.set_item("x", to_python(py, l.x)?)?;
-    d.set_item("fun", to_python(py, l.fun)?)?;
-    d.set_item("cost", l.cost)?;
-    d.set_item("optimality", l.optimality)?;
-    let n = l.active_mask.len();
-    let mask = Array::from_vec(l.active_mask, &[n]).map_err(|e| to_py(py, e))?;
-    d.set_item("active_mask", to_python(py, mask)?)?;
-    let u = l.unbounded;
+    let u = l.unbounded.clone();
+    let d = linear_result(py, l)?;
     let residual: Vec<f64> = u.residual.into_iter().collect();
     let n = residual.len();
     let residual = Array::from_vec(residual, &[n]).map_err(|e| to_py(py, e))?;
     let residual = to_python(py, residual)?;
     let unbounded = (to_python(py, u.x)?, residual, u.rank, to_python(py, u.s)?);
     d.set_item("unbounded_sol", unbounded)?;
-    d.set_item("nit", l.nit)?;
-    d.set_item("status", l.status)?;
-    d.set_item("initial_cost", l.initial_cost)?;
     Ok(d)
 }
 
@@ -656,6 +684,42 @@ enum LossArg<'py> {
     Function(Bound<'py, PyAny>),
 }
 
+/// The options of LSMR inside `trf`, as Python passes them.
+#[derive(FromPyObject)]
+struct Lsmr(f64, f64, f64, f64, Option<usize>, Option<Arg>, bool);
+
+impl Lsmr {
+    fn options(self) -> LsmrOptions {
+        let Lsmr(damp, atol, btol, conlim, maxiter, x0, regularize) = self;
+        LsmrOptions {
+            damp,
+            atol,
+            btol,
+            conlim,
+            maxiter,
+            x0: x0.map(|x| x.0),
+            regularize,
+        }
+    }
+}
+
+/// `jac(x)`: the arrays of a CSR matrix, an operator or a dense array.
+fn jacobian_at<'c, 'py: 'c>(
+    py: Python<'py>,
+    caller: &'c Caller<'py>,
+    jac: &Bound<'py, PyAny>,
+    x: &Array,
+) -> PyResult<JacobianMatrix<'c>> {
+    let j = jac.call1((to_python(py, x.clone())?,))?;
+    Ok(if j.cast::<PyTuple>().is_ok() {
+        JacobianMatrix::Sparse(j.extract::<Matrix>()?.0)
+    } else if j.hasattr("matvec")? {
+        JacobianMatrix::Operator(Box::new(Operator::new(&j, caller)?))
+    } else {
+        JacobianMatrix::Dense(j.extract::<Arg>()?.0)
+    })
+}
+
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn trf<'py>(
@@ -664,6 +728,7 @@ fn trf<'py>(
     x0: Arg,
     jac: Option<Bound<'py, PyAny>>,
     steps: Steps,
+    sparsity: Option<Matrix>,
     limits: Limits,
     loss: LossArg<'py>,
     f_scale: f64,
@@ -674,6 +739,8 @@ fn trf<'py>(
     gtol: f64,
     max_nfev: Option<usize>,
     callback: Option<Bound<'py, PyAny>>,
+    solver: Option<&str>,
+    lsmr: Lsmr,
 ) -> Dict<'py> {
     let caller = Caller::new(py);
     let options = TrustOptions {
@@ -687,6 +754,11 @@ fn trf<'py>(
         },
         f_scale,
         bounds: bounds(limits),
+        solver: solver.map(|s| match s {
+            "exact" => TrustSolver::Exact,
+            _ => TrustSolver::Lsmr,
+        }),
+        lsmr: lsmr.options(),
     };
     let mut f = |x: &Array| caller.vector(&f, x);
     let mut custom = |z: &Array| match &loss {
@@ -704,17 +776,37 @@ fn trf<'py>(
             _ => return Err(PyValueError::new_err(format!("Unknown loss '{name}'."))),
         },
     };
-    let r = with_callback!(caller, callback, c => {
-        with_derivative!(caller, jac, steps, d => {
-            optimize::trf(&mut f, &x0.0, d, loss, options, c)
+    let r = {
+        let mut function = |x: &Array| {
+            let jac = jac.as_ref().expect("there is a function");
+            caller.keep(jacobian_at(py, &caller, jac, x))
+        };
+        let source = match (&jac, &sparsity) {
+            (Some(_), _) => TrustJacobian::Function(&mut function),
+            (None, Some(s)) => TrustJacobian::Sparsity(differences(steps)?, &s.0),
+            (None, None) => Derivative::Approx(differences(steps)?).into(),
+        };
+        with_callback!(caller, callback, c => {
+            optimize::trf(&mut f, &x0.0, source, loss, options, c)
         })
-    });
+    };
     let l = caller.finish(r)?;
     let d = PyDict::new(py);
     d.set_item("x", to_python(py, l.x)?)?;
     d.set_item("cost", l.cost)?;
     d.set_item("fun", to_python(py, l.fun)?)?;
-    d.set_item("jac", to_python(py, l.jac)?)?;
+    match l.jac {
+        FinalJacobian::Dense(j) => d.set_item("jac", to_python(py, j)?)?,
+        FinalJacobian::Sparse(j) => {
+            let shape = j.shape();
+            let (p, j, x) = arrays(py, j)?;
+            d.set_item("jac", (shape, p, j, x))?;
+        }
+        FinalJacobian::Operator(w) => {
+            d.set_item("jac", py.None())?;
+            d.set_item("weights", w.map(|w| to_python(py, w)).transpose()?)?;
+        }
+    }
     d.set_item("grad", to_python(py, l.grad)?)?;
     d.set_item("optimality", l.optimality)?;
     let n = l.active_mask.len();
