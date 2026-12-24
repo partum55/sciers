@@ -25,6 +25,10 @@ The kernels of `sparse` follow those of `scipy/sparse/sparsetools` (`csr.h`, `cs
 `bool_ops.h`, `util.h`), which have no notices of their own and are under SciPy's licence above. The modules of
 `python/sciers/sparse` are those of `scipy/sparse`, adapted to numers with shortened docstrings; `_sparsetools.py` has
 the signatures of SciPy's routines over the Rust kernels, and `_csparsetools.py` follows `_csparsetools.pyx.in`.
+`sparse::csgraph` follows `scipy/sparse/csgraph`: the shortest paths, traversals and conversions by Jake Vanderplas,
+Yen's algorithm by Tomer Sery, the strongly connected components by Sebastiano Vigna, the reverse Cuthill-McKee ordering
+by Paul Nation (from QuTiP), all under BSD licences, and the Python modules of `python/sciers/sparse/csgraph`. Its
+minimum weight matching is a port of `LAPJVS.P` by Anton Volgenant, with the notice below under "csgraph".
 In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
 "cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
@@ -128,6 +132,14 @@ These parts of `scipy/cluster` have authors of their own.
   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## csgraph
+
+The minimum weight matching of `sparse::csgraph` follows `_lapjvsp` of `scipy/sparse/csgraph/_matching.pyx`, a port of
+`LAPJVS.P`. BSD-3-Clause (the three conditions and the disclaimer are those above, with the names below in the third):
+
+Copyright 1987-, A. Volgenant/Amsterdam School of Economics, University of Amsterdam. Distributed under 3-clause BSD
+license with permission from University of Amsterdam.
 
 ## MINPACK
 

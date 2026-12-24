@@ -484,6 +484,25 @@ The deprecated namespaces `scipy.sparse.base`, `bsr`, `compressed`, `construct`,
 
 ## `sparse.csgraph`
 
+All of `scipy.sparse.csgraph`. The graph algorithms are in Rust (`sciers::sparse::csgraph`): shortest paths (Dijkstra,
+Bellman-Ford, Johnson, Floyd-Warshall, Yen), breadth-first and depth-first search, connected components, minimum
+spanning trees, maximum flow, matchings and the reverse Cuthill-McKee ordering. `laplacian` and the conversions between
+representations are in Python.
+
+### Differences
+
+- **`dijkstra` from many sources runs on several threads.** The results are the same.
+- **`reverse_cuthill_mckee`** takes nodes of equal degree in the order of their numbers. SciPy takes them as NumPy's
+  unstable sort leaves them, which differs between processors.
+- **No `np.matrix`:** `csgraph_from_dense` of one gives a `csr_array`.
+- **Where SciPy fails, sciers answers:** `yen` on a graph without edges, `reverse_cuthill_mckee` of an empty matrix, and
+  a masked array without a masked element.
+- **`longdouble` graphs** are not taken.
+
+### Not yet implemented
+
+`laplacian(form="lo")`, which needs `sparse.linalg.LinearOperator`.
+
 ## `sparse.linalg`
 
 ### Direct solvers

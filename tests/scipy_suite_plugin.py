@@ -690,3 +690,26 @@ def into(x):
 
 def out(x):
     return sout(x) if type(x) in stands else out_before(x)
+
+
+# -- scipy.sparse.csgraph ----------------------------------------------------------------------------------------------
+
+sys.modules["sciers.sparse.csgraph._shortest_path"].NegativeCycleError = scipy.sparse.csgraph.NegativeCycleError
+
+into_plain, out_plain = into, out
+
+
+def into(x):
+    if isinstance(x, np.ma.MaskedArray):  # its mask would be lost on the way
+        return numers.ma.masked_array(into_plain(x.data), into_plain(np.ma.getmaskarray(x)))
+    if isinstance(x, scipy.sparse._base._spbase):  # also those that functions still of SciPy made
+        return sin(x)
+    return into_plain(x)
+
+
+def out(x):
+    if isinstance(x, numers.ma.MaskedArray):
+        return np.ma.masked_array(out_plain(x.data), out_plain(numers.ma.getmaskarray(x)))
+    if type(x) is sciers.sparse.csgraph._flow.MaximumFlowResult:
+        return type(x)(out_plain(x.flow_value), out_plain(x.flow))
+    return out_plain(x)

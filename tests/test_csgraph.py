@@ -1,5 +1,8 @@
 """``sciers.sparse.csgraph`` against ``scipy.sparse.csgraph``."""
 
+# `agree` calls its lambdas at once, so they see the variables of their loop.
+# ruff: noqa: B023, BLE001
+
 import warnings
 
 import numers as nm
@@ -112,7 +115,7 @@ def test_dijkstra_limit_and_nearest_source(directed):
     for rng, arrays, shape in graphs(4):
         a, b = pair(arrays, shape)
         n = shape[0]
-        kwargs = dict(directed=directed, indices=[0, int(rng.integers(n))], return_predecessors=True)
+        kwargs = {"directed": directed, "indices": [0, int(rng.integers(n))], "return_predecessors": True}
         agree(lambda: ours.dijkstra(a, limit=7, **kwargs), lambda: theirs.dijkstra(b, limit=7, **kwargs))
         agree(lambda: ours.dijkstra(a, min_only=True, **kwargs), lambda: theirs.dijkstra(b, min_only=True, **kwargs))
 
@@ -290,7 +293,7 @@ def test_laplacian(normed, symmetrized):
             if fmt is None:
                 a, b = a.toarray(), b.toarray()
             for axis in [False, True]:
-                kwargs = dict(normed=normed, return_diag=True, symmetrized=symmetrized, use_out_degree=axis)
+                kwargs = {"normed": normed, "return_diag": True, "symmetrized": symmetrized, "use_out_degree": axis}
                 agree(lambda: ours.laplacian(a, **kwargs), lambda: theirs.laplacian(b, **kwargs))
 
 
