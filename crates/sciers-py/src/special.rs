@@ -2,6 +2,7 @@
 
 use numers::{Array, Error};
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use sciers::special::{self, Family, Function};
 
 use crate::bridge::{Arg, to_python};
@@ -15,21 +16,27 @@ fn pair<'py>(py: Python<'py>, r: numers::Result<(Array, Array)>) -> Pair<'py> {
     Ok((to_python(py, a)?, to_python(py, b)?))
 }
 
-/// The function of that name, of every element of arrays that are broadcast together.
+/// The function of that name, of every element of arrays that are broadcast together: an array,
+/// or a tuple of them if it has several results.
 #[pyfunction]
 fn call<'py>(py: Python<'py>, name: &str, args: Vec<Arg>) -> Out<'py> {
     let args: Vec<&Array> = args.iter().map(|a| &a.0).collect();
-    let r = py.detach(|| match Function::named(name) {
-        Some(f) => f.call(&args),
-        None => Err(Error::Value(format!("there is no function {name}"))),
+    let r = py.detach(|| {
+        let f = match args.iter().any(|a| a.dtype().is_complex()) {
+            true => Function::named_complex(name),
+            false => Function::named(name),
+        };
+        match f {
+            Some(f) => f.call_all(&args),
+            None => Err(Error::Value(format!("there is no function {name}"))),
+        }
     });
-    to_python(py, r.map_err(|e| to_py(py, e))?)
-}
-
-#[pyfunction]
-fn sici(py: Python<'_>, x: Arg) -> Pair<'_> {
-    let r = py.detach(|| special::sici_array(&x.0));
-    pair(py, r)
+    let mut out = r.map_err(|e| to_py(py, e))?;
+    if out.len() == 1 {
+        return to_python(py, out.remove(0));
+    }
+    let out = out.into_iter().map(|a| to_python(py, a));
+    Ok(PyTuple::new(py, out.collect::<PyResult<Vec<_>>>()?)?.into_any())
 }
 
 #[pyfunction]
@@ -81,7 +88,6 @@ fn gauss_points<'py>(
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_special")?;
     m.add_function(wrap_pyfunction!(call, &m)?)?;
-    m.add_function(wrap_pyfunction!(sici, &m)?)?;
     m.add_function(wrap_pyfunction!(lambertw, &m)?)?;
     m.add_function(wrap_pyfunction!(logsumexp, &m)?)?;
     m.add_function(wrap_pyfunction!(softmax, &m)?)?;

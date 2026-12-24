@@ -29,11 +29,16 @@ __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv
            "y1", "yv", "zeta", "zetac"]
 
 
-def _arrays(name, args, has_complex=False):
-    """The arguments as arrays of the dtype of the result."""
+def _arrays(name, args, has_complex=False, takes_complex=False):
+    """The arguments as arrays of the dtype of the result. ``has_complex`` says that SciPy's function takes complex
+    numbers, ``takes_complex`` that ours does too.
+    """
     args = [a if isinstance(a, (bool, int, float, complex)) else _nm.asarray(a) for a in args]
     dtype = _nm.result_type(*args)
     if dtype.kind == "c":
+        if takes_complex:
+            dtype = _nm.complex64 if dtype == _nm.complex64 else _nm.complex128
+            return [_nm.asarray(a, dtype=dtype) for a in args]
         if has_complex:
             raise NotImplementedError(f"{name} is not implemented for complex numbers")
         raise TypeError(f"{name} is not defined for complex numbers")
@@ -52,8 +57,13 @@ def _into(result, out):
     return out
 
 
-def _call(name, *args, has_complex=False, out=None):
-    return _into(_special.call(name, _arrays(name, args, has_complex)), out)
+def _call(name, *args, has_complex=False, takes_complex=False, out=None):
+    """The function of the core of that name. With several results, ``out`` is a tuple of arrays."""
+    result = _special.call(name, _arrays(name, args, has_complex, takes_complex))
+    if isinstance(result, tuple):
+        out = (None,) * len(result) if out is None else out
+        return tuple(_into(r, o) for r, o in zip(result, out, strict=True))
+    return _into(result, out)
 
 
 def _elementwise(name, args, doc, has_complex=False, degree=False):
@@ -207,9 +217,7 @@ def polygamma(n, x):
 
 def sici(x, out=None):
     """The sine integral and the cosine integral of every element."""
-    a, b = _special.sici(*_arrays("sici", [x], True))
-    first, second = (None, None) if out is None else out
-    return _into(a, first), _into(b, second)
+    return _call("sici", x, has_complex=True, out=out)
 
 
 def lambertw(z, k=0, tol=1e-8):
