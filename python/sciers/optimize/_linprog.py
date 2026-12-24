@@ -157,6 +157,11 @@ def _highs_options(options):
     return out
 
 
+def _limits(*limits):
+    """The limits as HiGHS takes them, for which 1e20 and more is infinite."""
+    return tuple([_math.copysign(_math.inf, v) if abs(v) >= 1e20 else v for v in side] for side in limits)
+
+
 def _count(value):
     return None if value is None or value == _math.inf else _index(int(value))
 
@@ -225,7 +230,8 @@ def linprog(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None, bounds=(0, None), met
 
     rows = _vstack([A_ub, A_eq], format="csr")
     m_ub = A_ub.shape[0]
-    limits = [-_math.inf] * m_ub + b_eq.tolist(), b_ub.tolist() + b_eq.tolist(), lower, upper
+    limits = _limits([-_math.inf] * m_ub + b_eq.tolist(), b_ub.tolist() + b_eq.tolist(), lower, upper)
+    lower, upper = limits[2:]
     lb, ub = _nm.asarray(lower, dtype=float), _nm.asarray(upper, dtype=float)
 
     if whole:
@@ -391,7 +397,9 @@ def milp(c, *, integrality=None, bounds=None, constraints=None, options=None):
               stacklevel=2)
     presolve = bool(options.get("presolve", True))
     time_limit, gap = options.get("time_limit"), options.get("mip_rel_gap")
-    limits = row_lower, row_upper, lower, upper
+    limits = _limits(row_lower, row_upper, lower, upper)
+    # HiGHS refuses values below 0 and keeps its own.
+    time_limit, gap = (None if v is not None and v < 0 else v for v in (time_limit, gap))
 
     if any(kinds):
         r = _optimize.milp(c.tolist(), _arrays(A), limits, kinds, _count(options.get("node_limit")), time_limit,
