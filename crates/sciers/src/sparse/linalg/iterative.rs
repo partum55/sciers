@@ -341,11 +341,11 @@ const LANES: usize = 8;
 /// The inner product, conjugating `x`.
 pub(crate) fn dot<T: Field>(x: &[T], y: &[T]) -> T {
     let mut sums = [T::zero(); LANES];
-    let (xs, ys) = (x.chunks_exact(LANES), y.chunks_exact(LANES));
-    for (&x, &y) in xs.remainder().iter().zip(ys.remainder()) {
+    let ((xs, x_rest), (ys, y_rest)) = (x.as_chunks::<LANES>(), y.as_chunks::<LANES>());
+    for (&x, &y) in x_rest.iter().zip(y_rest) {
         sums[0] += x.conj() * y;
     }
-    for (x, y) in xs.zip(ys) {
+    for (x, y) in xs.iter().zip(ys) {
         for i in 0..LANES {
             sums[i] += x[i].conj() * y[i];
         }
@@ -365,9 +365,9 @@ pub(crate) fn nrm2<T: Field>(x: &[T]) -> f64 {
         re * re + im * im
     };
     let squares = |scale: f64| {
-        let chunks = x.chunks_exact(LANES);
+        let (chunks, rest) = x.as_chunks::<LANES>();
         let mut sums = [0.0; LANES];
-        for v in chunks.remainder() {
+        for v in rest {
             sums[0] += square(v, scale);
         }
         for chunk in chunks {
