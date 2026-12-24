@@ -541,6 +541,32 @@ representations are in Python.
 
 ### Iterative solvers and linear operators
 
+| SciPy | Rust (`sciers::sparse::linalg`) | Python (`sciers.sparse.linalg`) |
+| --- | --- | --- |
+| `LinearOperator`, `aslinearoperator` | the trait `LinearOperator` | yes |
+| `cg`, `cgs`, `bicg`, `bicgstab`, `gmres`, `lgmres`, `gcrotmk`, `minres`, `qmr`, `tfqmr` | yes | yes |
+| `lsqr`, `lsmr` | yes | yes |
+| `onenormest`, `expm_multiply`, `funm_multiply_krylov` | yes | yes |
+| `expm`, `norm`, `matrix_power`, `LaplacianNd`, `is_sptriangular`, `spbandwidth` | no | yes |
+
+The iterations are in Rust. Sparse and dense matrices are used as they are; operators written in Python are called back,
+with `numers` arrays.
+
+Differences:
+
+- **Rounding:** iterates agree with SciPy's to rounding. Where a method amplifies it, as `lsqr` and `lsmr` do on
+  ill-conditioned problems, the iteration counts can differ by a few.
+- **`funm_multiply_krylov` of an eigenvector**, or of any `b` whose Krylov space is invariant early, uses all the vectors
+  found. SciPy drops the last and can give zeros. A complex `f(tH)` of real input is kept.
+- **`expm_multiply` over an interval** picks its parameters for the first time point itself, and by the magnitude of
+  negative steps.
+- **Where SciPy fails, sciers answers:** `lsmr` with a real `x0` and a complex `b`, and `cg` and the like on an operator
+  whose `dtype` is `None`.
+- **No array API:** `LinearOperator` and `aslinearoperator` take no `xp`. `longdouble` is not taken.
+
+Not yet implemented: the 2-norm of a sparse matrix in `norm`, which needs `svds`, and the deprecated namespaces
+`scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
+
 ### Eigenvalues and singular values
 
 ## Not planned

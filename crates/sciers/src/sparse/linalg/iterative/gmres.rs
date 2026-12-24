@@ -90,6 +90,28 @@ impl<T: Field> Hessenberg<T> {
         y
     }
 
+    /// The `y` of least norm among those of the least residual, from the singular values of
+    /// the triangular factor: a breakdown leaves it rank deficient.
+    fn least_squares(&self) -> Result<Vec<T>> {
+        let n = self.r.len();
+        let r = Mat::<T>::from_fn(n, n, |i, j| self.r[j].get(i).copied().unwrap_or(T::zero()));
+        let svd = r.svd().map_err(|_| Error::NoConvergence)?;
+        let (u, s, v) = (svd.U(), svd.S().column_vector(), svd.V());
+        let mut y = zeros::<T>(n);
+        for k in 0..n {
+            // They come largest first.
+            if s[k].modulus() <= 2.0 * T::EPS * s[0].modulus() {
+                break;
+            }
+            let part = (0..n).fold(T::zero(), |part, i| part + u[(i, k)].conj() * self.g[i]);
+            let part = part.over(s[k]);
+            for (i, y) in y.iter_mut().enumerate() {
+                *y += v[(i, k)] * part;
+            }
+        }
+        Ok(y)
+    }
+
     /// `H y`.
     fn product(&self, y: &[T]) -> Vec<T> {
         let mut out = zeros(self.h.len() + 1);
@@ -331,10 +353,7 @@ fn fgmres<T: Field>(
     if !diagonal.modulus().is_finite() {
         return Ok(None);
     }
-    let largest = (0..problem.r.len())
-        .map(|k| problem.r[k][k].modulus())
-        .fold(0.0, f64::max);
-    let y = problem.solve(eps * largest);
+    let y = problem.least_squares()?;
     Ok(Some(Arnoldi {
         problem,
         v,

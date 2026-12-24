@@ -148,9 +148,14 @@ def gmres(A, b, x0=None, *, rtol=1e-5, atol=0., restart=None, maxiter=None, M=No
         callback_type = None
 
     A, M, x, b = _make_system(A, M, x0, b)
+    norms = None
+    if callback_type in ("legacy", "pr_norm"):
+        def norms(r):
+            callback(np.float64(r))  # as SciPy, which gives a NumPy scalar
+
     return _core.gmres(_native(A), b, x, float(rtol), _atol("gmres", atol), _count(restart), _count(maxiter),
                        _preconditioner(M), callback if callback_type == "x" else None,
-                       callback if callback_type in ("legacy", "pr_norm") else None, callback_type == "legacy")
+                       norms, callback_type == "legacy")
 
 
 def lgmres(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=1000, M=None, callback=None, inner_m=30, outer_k=3,

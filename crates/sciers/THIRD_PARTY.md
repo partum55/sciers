@@ -30,7 +30,12 @@ Yen's algorithm by Tomer Sery, the strongly connected components by Sebastiano V
 by Paul Nation (from QuTiP), all under BSD licences, and the Python modules of `python/sciers/sparse/csgraph`. Its
 minimum weight matching is a port of `LAPJVS.P` by Anton Volgenant, with the notice below under "csgraph".
 In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
-"cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
+"cluster". The iterative solvers, estimators and functions of `sparse::linalg` follow `scipy/sparse/linalg`: the Krylov
+solvers of `_isolve`, `minres` (a translation of the MATLAB code of the Systems Optimization Laboratory), `lgmres` and
+`gcrotmk` by Pauli Virtanen and `lsmr` by David Fong and Michael Saunders, all under SciPy's licence, `_onenormest.py`
+and `_expm_multiply.py`; `lsqr` and `_funm_multiply_krylov.py` have the notices below under "sparse.linalg". The modules
+of `python/sciers/sparse/linalg` that are not the direct or eigenvalue solvers are those of `_interface.py`,
+`_matfuncs.py`, `_norm.py` and `_special_sparse_arrays.py`, adapted to numers. The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.
 
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -266,3 +271,15 @@ Alan Miller, released into the public domain.
 
 The factorizations, the eigenproblems of banded and tridiagonal matrices, the updates of QR factorizations and `matrix_balance` are
 written from the books and papers that their modules name, not from LAPACK's or SciPy's code.
+
+## sparse.linalg
+
+`lsqr` follows `scipy/sparse/linalg/_isolve/lsqr.py`, from the code of C. C. Paige and M. A. Saunders. BSD-3-Clause (the
+three conditions and the disclaimer are those above, with Stanford University and its contributors in the third):
+
+Copyright (c) 2006, Systems Optimization Laboratory. All rights reserved.
+
+`funm_multiply_krylov` follows `scipy/sparse/linalg/_funm_multiply_krylov.py`, from the code of Stefan Guttel and
+Nicolas Guidotti. BSD-3-Clause (the three conditions and the disclaimer are those above):
+
+Copyright (C) 2025 Nicolas Guidotti and Stefan Guttel. All rights reserved.

@@ -718,3 +718,177 @@ def out(x):
     if type(x) is sciers.sparse.csgraph._flow.MaximumFlowResult:
         return type(x)(out_plain(x.flow_value), out_plain(x.flow))
     return out_plain(x)
+
+
+# -- scipy.sparse.linalg: linear operators -----------------------------------------------------------------------------
+
+# The tests subclass ``LinearOperator``, tell its classes apart and use its operators: each class of sciers gets a
+# stand-in that wraps an object of it, and a subclass that a test defines is called back through one of sciers.
+LinearOperator = sciers.sparse.linalg.LinearOperator
+USER_METHODS = ("_matvec", "_rmatvec", "_matmat", "_rmatmat", "_adjoint", "_transpose")
+operator_stands = {}
+
+
+def converted(function, *args):
+    """A function of a test, on the arrays of NumPy that it expects; at module level, so that it pickles."""
+    return operator_in(function(*map(out, args)))
+
+
+def operator_in(x):
+    if isinstance(x, np.ndarray):
+        return sin(x)
+    return functools.partial(converted, x) if inspect.isfunction(x) else into(x)
+
+
+def operator_call(function, args, kwargs):
+    kwargs.pop("xp", None)  # the array library of SciPy's tests
+    return function(*map(operator_in, args), **{k: operator_in(v) for k, v in kwargs.items()})
+
+
+def bridge(cls):
+    """A subclass of sciers that calls the methods which a test's subclass of the stand-in ``cls`` defines."""
+    content = {}
+    for name in USER_METHODS:
+        if next(c for c in cls.__mro__ if name in vars(c)) not in operator_stands.values():
+            def f(self, *args, _name=name):
+                return operator_in(getattr(self._stand, _name)(*map(out, args)))
+
+            content[name] = f
+    return type(cls.__name__, (LinearOperator,), content)
+
+
+def operator_method(name):
+    def f(self, *args, **kwargs):
+        return out(operator_call(getattr(self._ours, name), args, kwargs))
+
+    f.__name__, f.from_sciers = name, True
+    return f
+
+
+def default_method(name):
+    """What a test's ``super()._matvec(x)`` reaches."""
+    def f(self, *args):
+        return out(operator_call(functools.partial(getattr(self._kind, name), self._ours), args, {}))
+
+    return f
+
+
+def new_operator(cls, *args, **kwargs):
+    if cls is operator_stands[LinearOperator]:
+        return out(operator_call(LinearOperator, args, kwargs))
+    return object.__new__(cls)
+
+
+def init_operator(self, *args, **kwargs):
+    if "_ours" in self.__dict__:
+        return
+    cls = type(self)
+    kind = self._kind if cls in operator_stands.values() else bridge(cls)
+    ours = operator_call(kind, args, kwargs)
+    ours._stand = self
+    self.__dict__["_ours"] = ours
+
+
+def operator_getattr(self, name):
+    if name.startswith("__") or name == "_ours":
+        raise AttributeError(name)
+    value = getattr(self._ours, name)
+    if not inspect.isroutine(value):
+        return out(value)
+
+    def f(*args, **kwargs):
+        return out(operator_call(value, args, kwargs))
+
+    f.from_sciers = True
+    return f
+
+
+def reduce_operator(self, protocol):
+    if type(self) in operator_stands.values():
+        return out, (self._ours,)
+    return object.__reduce_ex__(self, protocol)  # a test's subclass
+
+
+def operator_attribute(name, inward, outward):
+    return property(lambda self: outward(getattr(self._ours, name)),
+                    lambda self, value: setattr(self._ours, name, inward(value)))
+
+
+def operator_stand(ours):
+    if ours not in operator_stands:
+        bases = tuple(operator_stand(b) for b in ours.__bases__ if issubclass(b, LinearOperator))
+        content = {"_kind": ours}
+        if not bases:
+            content |= {
+                "__new__": new_operator, "__init__": init_operator, "__getattr__": operator_getattr,
+                "__array_ufunc__": None, "__class_getitem__": classmethod(types.GenericAlias),
+                "__reduce_ex__": reduce_operator,
+                "shape": operator_attribute("shape", tuple, lambda v: v),
+                "dtype": operator_attribute("dtype", lambda v: None if v is None else numers.dtype(np.dtype(v).name),
+                                            lambda v: None if v is None else np.dtype(v.name)),
+                "H": property(operator_method("adjoint")), "T": property(operator_method("transpose")),
+            }
+            content |= {name: operator_method(name) for name in
+                        ("matvec", "rmatvec", "matmat", "rmatmat", "dot", "rdot", "adjoint", "transpose", "_init_dtype",
+                         "__call__", "__mul__", "__rmul__", "__matmul__", "__rmatmul__", "__add__", "__sub__",
+                         "__neg__", "__pow__", "__truediv__", "__repr__")}
+            content |= {name: default_method(name) for name in USER_METHODS}
+        operator_stands[ours] = StandIn(ours.__name__, bases, content)
+    return operator_stands[ours]
+
+
+private_interface = sys.modules["scipy.sparse.linalg._interface"]
+THEIR_OPERATOR = private_interface.LinearOperator
+# The tests of the operators get a module of their own in place of the private one, since SciPy's own operators, such
+# as those of its ``expm``, have to find their classes where they were.
+fake_interface = types.ModuleType(private_interface.__name__)
+fake_interface.__dict__.update(vars(private_interface))
+sys.modules[private_interface.__name__] = scipy.sparse.linalg._interface = fake_interface
+for name in ("LinearOperator", "IdentityOperator", "MatrixLinearOperator", "_CustomLinearOperator",
+             "_AdjointLinearOperator", "_TransposedLinearOperator", "_SumLinearOperator", "_ProductLinearOperator",
+             "_ScaledLinearOperator", "_PowerLinearOperator", "_AdjointMatrixOperator", "LaplacianNd"):
+    home = scipy.sparse.linalg if name == "LaplacianNd" else private_interface
+    ours = sys.modules["sciers.sparse.linalg._special" if name == "LaplacianNd" else "sciers.sparse.linalg._interface"]
+    new = operator_stand(getattr(ours, name))
+    ORIGINALS[new] = getattr(home, name)
+    if ORIGINALS[new] in xp_capabilities_table:  # where SciPy's tests look up with which array libraries it works
+        xp_capabilities_table[new] = xp_capabilities_table[ORIGINALS[new]]
+    for module in (scipy.sparse.linalg, fake_interface):
+        if hasattr(module, name):
+            setattr(module, name, new)
+
+# The tests of the iterative solvers take them from their package.
+for name in sciers.sparse.linalg.__all__:
+    if hasattr(sys.modules["scipy.sparse.linalg._isolve"], name):
+        setattr(sys.modules["scipy.sparse.linalg._isolve"], name, getattr(scipy.sparse.linalg, name))
+
+into_dense, out_dense, sin_dense = into, out, sin
+
+
+def sin(x):  # the sparse stand-ins take operators too
+    return x._ours if "_ours" in getattr(x, "__dict__", ()) and type(type(x)) is StandIn else sin_dense(x)
+
+
+def into(x):
+    if "_ours" in getattr(x, "__dict__", ()) and type(type(x)) is StandIn:
+        return x._ours
+    if type(x).__module__.startswith("scipy.") and isinstance(x, THEIR_OPERATOR):  # made by SciPy itself, such as the operators of its ``expm``
+        def call(name):
+            return lambda v: operator_in(getattr(x, name)(out(v)))
+
+        dtype = None if x.dtype is None else numers.dtype(np.dtype(x.dtype).name)
+        return LinearOperator(x.shape, call("matvec"), call("rmatvec"), call("matmat"), dtype, call("rmatmat"))
+    return into_dense(x)
+
+
+def out(x):
+    if not isinstance(x, LinearOperator):
+        return out_dense(x)
+    if "_stand" not in vars(x):  # that of a test's subclass has its own
+        stand = STANDS.get(id(x))
+        if stand is None:
+            stand = object.__new__(operator_stand(type(x)))
+            stand.__dict__["_ours"] = x
+            STANDS[id(x)] = stand
+        return stand
+    return x._stand

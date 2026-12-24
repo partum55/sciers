@@ -12,6 +12,11 @@ from .._sputils import isintlike, isshape
 __all__ = ["LinearOperator", "aslinearoperator"]
 
 
+def _conj(x):
+    """The complex conjugate of an array or a sparse array, which ``numers.conj`` does not take."""
+    return x.conj() if issparse(x) else np.conj(x)
+
+
 class LinearOperator:
     """Common interface for performing matrix vector products."""
 
@@ -432,16 +437,16 @@ class _TransposedLinearOperator(LinearOperator):
         self.args = (A,)
 
     def _matvec(self, x):
-        return np.conj(self.A._rmatvec(np.conj(x)))
+        return _conj(self.A._rmatvec(_conj(x)))
 
     def _rmatvec(self, x):
-        return np.conj(self.A._matvec(np.conj(x)))
+        return _conj(self.A._matvec(_conj(x)))
 
     def _matmat(self, x):
-        return np.conj(self.A._rmatmat(np.conj(x)))
+        return _conj(self.A._rmatmat(_conj(x)))
 
     def _rmatmat(self, x):
-        return np.conj(self.A._matmat(np.conj(x)))
+        return _conj(self.A._matmat(_conj(x)))
 
 
 def _get_dtype(operators, dtypes=()):
@@ -667,8 +672,9 @@ def aslinearoperator(A):
     if issparse(A):
         return MatrixLinearOperator(A)
 
-    if isinstance(A, np.ndarray):
-        return MatrixLinearOperator(np.atleast_2d(A))
+    # A NumPy array counts as one of numers.
+    if isinstance(A, np.ndarray) or (hasattr(A, "__array__") and not hasattr(A, "matvec")):
+        return MatrixLinearOperator(np.atleast_2d(np.asarray(A)))
 
     if hasattr(A, "shape") and hasattr(A, "matvec"):
         rmatvec = None
