@@ -11,20 +11,23 @@ use crate::error::to_py;
 type Object<'py> = PyResult<Bound<'py, PyAny>>;
 
 /// Runs `f` without the GIL.
-fn run<T: Send>(py: Python<'_>, f: impl FnOnce() -> numers::Result<T> + Send) -> PyResult<T> {
+pub(crate) fn run<T: Send>(
+    py: Python<'_>,
+    f: impl FnOnce() -> numers::Result<T> + Send,
+) -> PyResult<T> {
     py.detach(f).map_err(|e| to_py(py, e))
 }
 
 /// The three arrays of a compressed matrix: `indptr`, `indices` and `data`.
-type Arrays<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>);
+pub(crate) type Arrays<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>);
 
-fn arrays(py: Python<'_>, m: Compressed) -> PyResult<Arrays<'_>> {
+pub(crate) fn arrays(py: Python<'_>, m: Compressed) -> PyResult<Arrays<'_>> {
     let (p, j, x) = m.into_parts();
     Ok((to_python(py, p)?, to_python(py, j)?, to_python(py, x)?))
 }
 
 /// A matrix as Python passes it: its shape, the size of its blocks and its arrays.
-struct Matrix(Compressed);
+pub(crate) struct Matrix(pub(crate) Compressed);
 
 impl<'py> FromPyObject<'_, 'py> for Matrix {
     type Error = PyErr;
