@@ -422,3 +422,8 @@ def smoothed(*args, _smooth=scipy.signal.whittaker_henderson, **kwargs):
 
 
 scipy.signal.whittaker_henderson = smoothed
+
+
+# -- scipy.linalg: structured matrices and solvers ---------------------------------------------------------------------
+
+sciers.linalg._structured.ComplexWarning = np.exceptions.ComplexWarning
