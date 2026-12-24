@@ -197,3 +197,70 @@ def test_remez(numtaps):
         # Where the error is all rounding, the filter is not unique.
         if numtaps <= 73:
             same(ours, theirs, 1e-6, 1e-7)
+
+
+SYSTEMS = [([1, 2], [1, 3, 2]), ([[1, 2], [3, 4]], [1, 0.5, 0.25]), ([2], [-1, -2], 3.0),
+           ([[-1, 0.5], [0, -2]], [[1, 0], [0, 1]], [[1, 1]], [[0, 0]])]
+
+
+@pytest.mark.parametrize("system", SYSTEMS[:3])
+def test_system_conversions(system):
+    forth = "tf2ss" if len(system) == 2 else "zpk2ss"
+    ours, theirs = getattr(ks, forth)(*system), getattr(ss, forth)(*system)
+    for o, t in zip(ours, theirs, strict=True):
+        same(o, t, 1e-12)
+    for o, t in zip(ks.ss2tf(*ours), ss.ss2tf(*theirs), strict=True):
+        same(o, t, 1e-12)
+
+
+@pytest.mark.parametrize("method", ["zoh", "foh", "impulse", "bilinear", "euler", "backward_diff"])
+def test_cont2discrete(method):
+    system = tuple(map(np.array, SYSTEMS[3]))
+    for o, t in zip(ks.cont2discrete(system, 0.1, method), ss.cont2discrete(system, 0.1, method), strict=True):
+        same(o, t, 1e-12)
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_responses_of_systems(system):
+    t = np.linspace(0, 5, 51)
+    if len(system) != 4 and np.ndim(system[0]) < 2:
+        for name in ("impulse", "step", "bode", "freqresp"):
+            for o, th in zip(getattr(ks, name)(system), getattr(ss, name)(system), strict=True):
+                same(o, th, 1e-10)
+        u = np.sin(t)
+    else:
+        u = np.ones((51, ks.lti(*system).to_ss().inputs))
+    for interp in (True, False):
+        for o, th in zip(ks.lsim(system, u, t, interp=interp), ss.lsim(system, u, t, interp=interp), strict=True):
+            same(o, th, 1e-10)
+
+
+def test_discrete_systems():
+    system = ([1, 0.5], [1, -0.5, 0.25], 0.1)
+    for name in ("dimpulse", "dstep"):
+        (to, yo), (tt, yt) = getattr(ks, name)(system, n=20), getattr(ss, name)(system, n=20)
+        same(to, tt, 1e-12)
+        same(yo[0], yt[0], 1e-12)
+    for o, t in zip(ks.dbode(system), ss.dbode(system), strict=True):
+        same(o, t, 1e-10)
+    s = ks.dlti([1], [1, -0.5], dt=0.1)
+    assert isinstance(s, ks.TransferFunction) and isinstance(s.to_ss(), ks.StateSpace) and s.poles.tolist() == [0.5]
+
+
+@pytest.mark.parametrize("poles, inputs", [([-1, -2, -3, -4], 2), ([-1 + 1j, -1 - 1j, -3, -4], 2),
+                                           ([-1, -2, -3, -4], 1), ([-2 + 1j, -2 - 1j, -3 + 2j, -3 - 2j], 3),
+                                           ([-1, -2, -3, -4], 4)])
+def test_place_poles(poles, inputs):
+    rng = np.random.default_rng(1)
+    a, b = rng.standard_normal((4, 4)), rng.standard_normal((4, inputs))
+    ours, theirs = ks.place_poles(a, b, poles), ss.place_poles(a, b, poles)
+    np.testing.assert_allclose(np.sort_complex(np.asarray(ours.computed_poles)), np.sort_complex(poles), rtol=1e-8)
+
+    def volume(x):
+        x = np.asarray(x)
+        return abs(np.linalg.det(x / np.linalg.norm(x, axis=0)))
+
+    if inputs == 1 or inputs == 4:  # one answer only
+        same(ours.gain_matrix, theirs.gain_matrix, 1e-6)
+    else:  # the iteration starts from another basis of each kernel, and ends near an optimum as good
+        assert volume(ours.X) > 0.8 * volume(theirs.X)

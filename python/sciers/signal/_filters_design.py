@@ -125,7 +125,7 @@ def _align_nums(b):
     """Numerators of different lengths, in the rows of an array."""
     try:
         return _nm.asarray(b)
-    except ValueError:
+    except (TypeError, ValueError):
         nums = [_atleast_1d(num) for num in b]
         width = max(num.size for num in nums)
         out = _nm.zeros((len(nums), width))

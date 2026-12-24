@@ -3,6 +3,8 @@
 mod apply;
 mod design;
 mod fir;
+mod lti;
+mod place;
 mod remez;
 mod residue;
 mod response;
@@ -10,6 +12,8 @@ mod response;
 pub use apply::*;
 pub use design::*;
 pub use fir::*;
+pub use lti::*;
+pub use place::*;
 pub use remez::*;
 pub use residue::*;
 pub use response::*;

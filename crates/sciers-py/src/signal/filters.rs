@@ -4,8 +4,8 @@ use numers::{Array, Complex};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use sciers::signal::{
-    self as s, Band, BesselNorm, Decimator, Family, OrderKind, Pad, Pairing, PhaseMethod,
-    RemezType, RootType, Tf, Zpk,
+    self as s, Band, BesselNorm, Decimator, Discretization, Family, OrderKind, Pad, Pairing,
+    PhaseMethod, PlaceMethod, RemezType, RootType, StateSpace, Tf, Zpk,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -639,7 +639,170 @@ pub fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
         firls,
         remez,
         minimum_phase,
-        firwin_2d_circular
+        firwin_2d_circular,
+        abcd_normalize,
+        tf2ss,
+        ss2tf,
+        cont2discrete,
+        lsim,
+        dlsim,
+        place_poles
     );
     Ok(())
+}
+
+// Linear systems.
+
+type Four<'py> = PyResult<(
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+)>;
+
+fn system(py: Python<'_>, f: impl FnOnce() -> numers::Result<StateSpace> + Send) -> Four<'_> {
+    let s = run(py, f)?;
+    Ok((
+        to_python(py, s.a)?,
+        to_python(py, s.b)?,
+        to_python(py, s.c)?,
+        to_python(py, s.d)?,
+    ))
+}
+
+fn state_space(a: Arg, b: Arg, c: Arg, d: Arg) -> StateSpace {
+    StateSpace {
+        a: a.0,
+        b: b.0,
+        c: c.0,
+        d: d.0,
+    }
+}
+
+#[pyfunction]
+fn abcd_normalize(
+    py: Python<'_>,
+    a: Option<Arg>,
+    b: Option<Arg>,
+    c: Option<Arg>,
+    d: Option<Arg>,
+) -> Four<'_> {
+    let [a, b, c, d] = [a, b, c, d].map(|m| m.map(|m| m.0));
+    system(py, || {
+        s::abcd_normalize(a.as_ref(), b.as_ref(), c.as_ref(), d.as_ref())
+    })
+}
+
+#[pyfunction]
+fn tf2ss(py: Python<'_>, num: Arg, den: Arg) -> Four<'_> {
+    system(py, || s::tf2ss(&num.0, &den.0))
+}
+
+#[pyfunction]
+fn ss2tf(py: Python<'_>, a: Arg, b: Arg, c: Arg, d: Arg, input: usize) -> Pair<'_> {
+    let sys = state_space(a, b, c, d);
+    tf(py, || s::ss2tf(&sys, input))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[pyfunction]
+fn cont2discrete<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    c: Arg,
+    d: Arg,
+    dt: f64,
+    method: &str,
+    alpha: f64,
+) -> Four<'py> {
+    let sys = state_space(a, b, c, d);
+    let method = match method {
+        "zoh" => Discretization::Zoh,
+        "foh" => Discretization::Foh,
+        "impulse" => Discretization::Impulse,
+        "gbt" => Discretization::Gbt(alpha),
+        other => return Err(unknown("transformation method", other)),
+    };
+    system(py, || s::cont2discrete(&sys, dt, method))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[pyfunction]
+fn lsim<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    c: Arg,
+    d: Arg,
+    u: Option<Arg>,
+    t: Arg,
+    x0: Option<Arg>,
+    interp: bool,
+) -> Pair<'py> {
+    let sys = state_space(a, b, c, d);
+    let (u, x0) = (u.map(|u| u.0), x0.map(|x| x.0));
+    pair(py, || {
+        s::lsim(&sys, u.as_ref(), &t.0, x0.as_ref(), interp).map(|r| (r.y, r.x))
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[pyfunction]
+fn dlsim<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    c: Arg,
+    d: Arg,
+    u: Arg,
+    x0: Option<Arg>,
+    steps: usize,
+) -> Pair<'py> {
+    let sys = state_space(a, b, c, d);
+    let x0 = x0.map(|x| x.0);
+    pair(py, || {
+        s::dlsim(&sys, &u.0, x0.as_ref(), steps).map(|r| (r.y, r.x))
+    })
+}
+
+/// The gain, the computed and requested poles, the eigenvectors, the last relative change, the
+/// number of iterations and whether they stopped by the tolerance.
+type PlacementOut<'py> = PyResult<(
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyAny>,
+    f64,
+    Option<usize>,
+    bool,
+)>;
+
+#[pyfunction]
+fn place_poles<'py>(
+    py: Python<'py>,
+    a: Arg,
+    b: Arg,
+    poles: Arg,
+    knv0: bool,
+    rtol: f64,
+    maxiter: usize,
+) -> PlacementOut<'py> {
+    let method = if knv0 {
+        PlaceMethod::Knv0
+    } else {
+        PlaceMethod::Yt
+    };
+    let p = run(py, || {
+        s::place_poles(&a.0, &b.0, &poles.0, method, rtol, maxiter)
+    })?;
+    Ok((
+        to_python(py, p.gain)?,
+        to_python(py, p.computed_poles)?,
+        to_python(py, p.requested_poles)?,
+        to_python(py, p.x)?,
+        p.rtol,
+        p.iterations,
+        p.converged,
+    ))
 }
