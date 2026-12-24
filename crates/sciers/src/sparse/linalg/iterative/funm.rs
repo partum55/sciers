@@ -3,7 +3,7 @@
 
 use faer::c64;
 use numers::dtype::Item;
-use numers::{Array, Complex, Error, Result};
+use numers::{Array, Complex, DType, Error, Result};
 
 use super::{LinearOperator, apply, axpy, dot, dtype_of, nrm2, real, scale, vector, zeros};
 use crate::field::{Field, load, store, with_field};
@@ -152,7 +152,11 @@ fn funm_impl<T: Field>(
         first = v.swap_remove(m);
     }
     match complex || T::Item::DTYPE.is_complex() {
-        true => store(y, &[n]),
+        // In the precision of the input.
+        true => match T::Item::DTYPE {
+            DType::F32 | DType::C64 => store(y, &[n])?.astype(DType::C64),
+            _ => store(y, &[n]),
+        },
         false => store(
             y.iter().map(|y| T::parts(y.re, 0.0)).collect::<Vec<T>>(),
             &[n],
