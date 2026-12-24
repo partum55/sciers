@@ -535,10 +535,6 @@ representations are in Python.
   a masked array without a masked element.
 - **`longdouble` graphs** are not taken.
 
-### Not yet implemented
-
-`laplacian(form="lo")`, which needs `sparse.linalg.LinearOperator`.
-
 ## `sparse.linalg`
 
 ### Direct solvers

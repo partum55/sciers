@@ -405,7 +405,7 @@ fn lgmres_impl<T: Field>(
         let ptol = factor.min(atol / rnorm);
         let inner = Flexible {
             left: m,
-            right: m,
+            right: None,
             cs: Vec::new(),
             outer: &outer,
             prepend: own.prepend_outer_v,
