@@ -297,3 +297,10 @@ def test_seterr_and_errstate():
         for name in ("gamma", "ndtri", "chndtr", "elliprf", "cbrt"):
             f = getattr(so, name)
             assert math.isnan(f(*[np.nan] * getattr(sp, name).nin))
+
+
+def test_noncentral_tiny_and_far():
+    # A tiny number of degrees of freedom, and terms so far out that the sum could not move.
+    np.testing.assert_allclose(so.chndtr(100.0, 1e-300, 100.0), sp.chndtr(100.0, 1e-300, 100.0), rtol=1e-12)
+    assert so.chndtr(1e300, 1.0, 1e-250) == 1.0
+    so.ncfdtrinc(1.0, np.inf, 0.5, 1e300)

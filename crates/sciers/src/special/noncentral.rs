@@ -81,6 +81,10 @@ fn sum_rising(
     term: impl Fn(f64) -> f64,
     ratio: impl Fn(f64) -> f64,
 ) -> f64 {
+    // So far above any `mu` that is summed, every part underflows, and `j + 1.0` can be `j`.
+    if high > 1e12 {
+        return 0.0;
+    }
     let mut j = (low - width(low)).floor().max(0.0);
     let ceiling = high + width(high);
     let mut w = weight(j, s, mu);
@@ -145,7 +149,8 @@ pub(super) fn chi_square(x: f64, k: f64, nc: f64) -> (f64, f64) {
     if mu > LARGEST {
         return (f64::NAN, f64::NAN);
     }
-    let term = |j: f64| gamma_prefix(a + j, y) / (a + j);
+    // `gamma_prefix(a + j, y) / (a + j)`, whose numerator would be denormal for a tiny `a`.
+    let term = |j: f64| weight(j, a, y);
     // As in `beta_sum`: the root of `j^2 + a j - mu y`, and where `F` steps.
     let turn = 2.0 * mu * y / (a + a.hypot(2.0 * (mu * y).sqrt()));
     let (step, spread) = (y - a, 10.0 * y.sqrt());
