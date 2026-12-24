@@ -907,6 +907,26 @@ impl SparseLu {
         };
         with_factors!(&self.factors, f => f.solve(b, from, to, trans))
     }
+
+    /// [`solve`](Self::solve) in place for one right-hand side of `float64` factors, without the way
+    /// through arrays: for the simplex method, which solves very often. `work` is scratch.
+    pub(crate) fn solve_in_place(&self, b: &mut [f64], work: &mut Vec<f64>, trans: Trans) {
+        let (from, to) = match trans {
+            Trans::No => (&self.perm_r, &self.perm_c),
+            _ => (&self.perm_c, &self.perm_r),
+        };
+        work.resize(b.len(), 0.0);
+        for (&b, &p) in b.iter().zip(from) {
+            work[p] = b;
+        }
+        let Typed::F64(factors) = &self.factors else {
+            unreachable!("only of float64 matrices");
+        };
+        factors.substitute(work, 1, trans);
+        for (b, &i) in b.iter_mut().zip(to) {
+            *b = work[i];
+        }
+    }
 }
 
 /// Solves a triangular system for a vector `b` or for every column of a matrix: SciPy's `spsolve_triangular`.

@@ -35,12 +35,15 @@ mod lbfgsb;
 mod levenberg;
 mod linear;
 mod linesearch;
+mod milp;
 mod minimize;
 mod newton_cg;
 mod nnls;
 mod powell;
+mod program;
 mod roots;
 mod scalar;
+mod simplex;
 mod slsqp;
 mod trust;
 mod vector;
@@ -55,10 +58,14 @@ pub use linear::{
     LinearLeastSquares, LinearLsmr, LinearMethod, LinearOptions, Unbounded, lsq_linear,
     lsq_linear_lsmr,
 };
+pub use milp::{MixedOptions, MixedSolution, milp};
 pub use minimize::{Minimum, NelderMead, QuasiNewton, Status, bfgs, cg, nelder_mead};
 pub use newton_cg::{Hessian, NewtonCg, ProductFn, newton_cg};
 pub use nnls::nnls;
 pub use powell::{PowellOptions, powell};
+pub use program::{
+    Integrality, LinearProgram, ProgramOptions, ProgramSolution, ProgramStatus, linprog,
+};
 pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};

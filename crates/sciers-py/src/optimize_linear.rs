@@ -1,10 +1,14 @@
 //! The part of `sciers._sciers._optimize` for assignments, isotonic regression and linear programs.
 
 use pyo3::prelude::*;
-use sciers::optimize;
+use pyo3::types::PyDict;
+use sciers::optimize::{
+    self, Bounds, Integrality, LinearProgram, MixedOptions, ProgramOptions, ProgramStatus,
+};
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
+use crate::sparse::Matrix;
 
 type Arrays<'py> = PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
 
@@ -33,8 +37,112 @@ fn isotonic_regression<'py>(
     ))
 }
 
+/// `(row_lower, row_upper, lower, upper)`.
+type Limits = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>);
+
+fn program(cost: Vec<f64>, matrix: Matrix, limits: Limits) -> LinearProgram {
+    let (row_lower, row_upper, lower, upper) = limits;
+    LinearProgram {
+        cost,
+        matrix: matrix.0,
+        row_lower,
+        row_upper,
+        bounds: Bounds { lower, upper },
+    }
+}
+
+fn status(status: ProgramStatus) -> &'static str {
+    match status {
+        ProgramStatus::Optimal => "optimal",
+        ProgramStatus::IterationLimit => "iterations",
+        ProgramStatus::TimeLimit => "time",
+        ProgramStatus::NodeLimit => "nodes",
+        ProgramStatus::Infeasible => "infeasible",
+        ProgramStatus::Unbounded => "unbounded",
+        ProgramStatus::UnboundedOrInfeasible => "unbounded or infeasible",
+        ProgramStatus::Numerical => "numerical",
+    }
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn linprog<'py>(
+    py: Python<'py>,
+    cost: Vec<f64>,
+    matrix: Matrix,
+    limits: Limits,
+    max_iterations: Option<usize>,
+    time_limit: Option<f64>,
+    presolve: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let program = program(cost, matrix, limits);
+    let options = ProgramOptions {
+        max_iterations,
+        time_limit,
+        presolve,
+    };
+    let s = py
+        .detach(|| optimize::linprog(&program, &options))
+        .map_err(|e| to_py(py, e))?;
+    let d = PyDict::new(py);
+    d.set_item("status", status(s.status))?;
+    d.set_item("x", to_python(py, s.x)?)?;
+    d.set_item("fun", s.objective)?;
+    d.set_item("row_value", to_python(py, s.row_value)?)?;
+    d.set_item("row_dual", to_python(py, s.row_dual)?)?;
+    d.set_item("lower_dual", to_python(py, s.lower_dual)?)?;
+    d.set_item("upper_dual", to_python(py, s.upper_dual)?)?;
+    d.set_item("nit", s.iterations)?;
+    Ok(d)
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn milp<'py>(
+    py: Python<'py>,
+    cost: Vec<f64>,
+    matrix: Matrix,
+    limits: Limits,
+    integrality: Vec<u8>,
+    node_limit: Option<usize>,
+    time_limit: Option<f64>,
+    relative_gap: f64,
+    presolve: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let program = program(cost, matrix, limits);
+    let kinds: Vec<Integrality> = integrality
+        .iter()
+        .map(|&k| match k {
+            0 => Integrality::Continuous,
+            1 => Integrality::Integer,
+            2 => Integrality::SemiContinuous,
+            _ => Integrality::SemiInteger,
+        })
+        .collect();
+    let options = MixedOptions {
+        node_limit,
+        time_limit,
+        relative_gap,
+        presolve,
+    };
+    let s = py
+        .detach(|| optimize::milp(&program, &kinds, &options))
+        .map_err(|e| to_py(py, e))?;
+    let d = PyDict::new(py);
+    d.set_item("status", status(s.status))?;
+    d.set_item("x", s.x.map(|x| to_python(py, x)).transpose()?)?;
+    d.set_item("fun", s.objective)?;
+    d.set_item("mip_node_count", s.nodes)?;
+    d.set_item("mip_dual_bound", s.dual_bound)?;
+    d.set_item("mip_gap", s.gap)?;
+    d.set_item("nit", s.iterations)?;
+    Ok(d)
+}
+
 pub fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(linear_sum_assignment, m)?)?;
     m.add_function(wrap_pyfunction!(isotonic_regression, m)?)?;
+    m.add_function(wrap_pyfunction!(linprog, m)?)?;
+    m.add_function(wrap_pyfunction!(milp, m)?)?;
     Ok(())
 }
