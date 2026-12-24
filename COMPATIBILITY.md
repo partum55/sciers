@@ -268,36 +268,60 @@ or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `
 
 ## `special`
 
-126 functions, in Rust as plain functions of `f64` and, over arrays, as `Function`:
+199 functions, the numerical ones in Rust as plain functions of `f64` and, over arrays, as `Function`:
 
-- **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `digamma`, `psi`, `polygamma`, `poch`, `beta`,
-  `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `binom`, `comb`, `perm`, `factorial`, `zeta`,
+- **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `multigammaln`, `digamma`, `psi`,
+  `polygamma`, `poch`, `beta`, `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `zeta`,
   `zetac`
+- **Combinatorics**: `binom`, `comb`, `perm`, `factorial`, `factorial2`, `factorialk`, `stirling2`, `bernoulli`, `euler`
 - **Error functions**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`
 - **Bessel functions**: `jv`, `yv`, `iv`, `kv`, `ive`, `kve`, and those of the orders 0 and 1
-- **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, and the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
-  `stdtr` families
-- **Integrals**: `ellipk`, `ellipkm1`, `ellipe`, `expi`, `exp1`, `expn`, `sici`; and `lambertw`
+- **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
+  `stdtr` families, the noncentral `chndtr`, `ncfdtr` and `nctdtr` families, all their inverses, `kolmogorov`,
+  `smirnov` and theirs, `owens_t` and `tklmbda`
+- **Elliptic**: `ellipk`, `ellipkm1`, `ellipe`, `ellipkinc`, `ellipeinc`, `ellipj`, `elliprc`, `elliprd`, `elliprf`,
+  `elliprg`, `elliprj`
+- **Integrals**: `expi`, `exp1`, `expn`, `sici`; and `lambertw`
 - **Orthogonal polynomials**: the `eval_` and `roots_` functions
-- **Elementary**: `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`, `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`,
-  `xlog1py`, `exprel`, `huber`, `boxcox`, `inv_boxcox`
+- **Elementary**: `cbrt`, `exp2`, `exp10`, `expm1`, `log1p`, `cosm1`, `powm1`, `sindg`, `cosdg`, `tandg`, `cotdg`,
+  `radian`, `round`, `sinc`, `diric`, `agm`, `softplus`, `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`,
+  `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`, `xlog1py`, `exprel`, `huber`, `pseudo_huber`, `boxcox`,
+  `boxcox1p`, `inv_boxcox`, `inv_boxcox1p`
+- **Errors**: `errstate`, `seterr`, `geterr`, `SpecialFunctionError`, `SpecialFunctionWarning`
 
 Most agree with SciPy to about 1e-14, relative to the value or, near a root, to the size of the function around it.
 
 ### Differences
 
 - **Integers of every size compute as `float64`.**
-- **The functions are not ufuncs**: they take `out`, but not `where` or `dtype`, and have no methods.
-- **There is no `errstate`**: outside of a function's domain the result is NaN or infinite, without a warning.
+- **The functions are not ufuncs**: they take `out`, but not `where` or `dtype`, and have no methods. So `softplus`
+  takes no `where`, and SciPy's tests of its ufuncs, their signatures and array backends do not apply.
+- **Arrays of exact integers are `int64`**: beyond it, `factorial2`, `factorialk` and `stirling2` raise
+  `NotImplementedError` where SciPy gives objects, as `factorial` does beyond 20!. Scalars are exact at every size.
+- **NumPy's `longdouble` is not read.**
+- **Noncentral distributions** have their values deep in the tails, where some of SciPy's are 0, NaN or wrong. The
+  chi-square and F ones are NaN for a noncentrality above 2e9.
+- **Their inverses, and others**, give the root where SciPy gives the bound of its search although there is one. Where
+  no root or more than one exists, such as at a probability of 0 or 1, the two can give different answers. Where a
+  result is determined by the arguments to fewer digits than a test of SciPy asks, as `btdtrib` next to 1, it differs
+  within that.
+- **The elliptic integrals** are within a few ulp, where SciPy's compensated sums pass tighter tests. Of complex
+  arguments they are NaN on the cuts and where the method does not hold, not always where SciPy is; for tiny or huge
+  real arguments some have values where SciPy gives NaN. `powm1(x, -inf)` for `0 < x < 1` is infinite, where SciPy
+  gives 0.
+- **`errstate` works out its reports** from the arguments and results, for real functions only. The reports of SciPy
+  that come from the flags of the processor ("floating point ...") are missing, as are some of loss of precision and of
+  underflow inside the older functions, and at NaN, infinite or all zero arguments the two do not always agree.
 - **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN.
 - **`tol` of `lambertw`** changes nothing.
 - **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
 
 ### Not yet implemented
 
-Complex arguments, but for `lambertw`; polynomials of fractional degree; exact factorials of arrays above 20!; and the
-other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, Struve, Mathieu and spheroidal ones,
-`factorial2`, `factorialk`, `stirling2` and the noncentral distributions.
+Complex arguments, but for `lambertw`, `expm1`, `log1p` and `elliprc` to `elliprj`; `extend='complex'` of the
+factorials; polynomials of fractional degree; and the other functions: Airy, hypergeometric, spherical Bessel, Struve,
+Kelvin, Fresnel, Mathieu, parabolic cylinder and spheroidal ones, the functions of Legendre, the orthogonal polynomials
+as objects, the zeros of Bessel functions and the rest.
 
 ## `fft`
 

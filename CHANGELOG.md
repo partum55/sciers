@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `optimize`: `linprog` and `milp` with a sparse bounded-variable simplex and branch and bound in Rust (not HiGHS),
+  `linear_sum_assignment`, `quadratic_assignment` and `isotonic_regression`.
+- `special`: inverses of the distributions, the noncentral chi-square, F and t distributions, `kolmogorov`,
+  `smirnov`, `owens_t`, elliptic integrals and functions, further elementary and combinatorial functions, `errstate`,
+  `seterr` and `geterr`. **Rust API change:** `sici_array` is gone, as `Function::named("sici")` has two results,
+  and `Function` has the new variants `Real` and `Complex`.
+
 ## [0.2.0] - 2026-12-24
 
 - **sciers is built on numers 2.0.** Rust programs that pass arrays to sciers or take them from it need numers 2,

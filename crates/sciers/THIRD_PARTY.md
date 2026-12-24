@@ -321,3 +321,36 @@ above. `python/sciers/optimize/_linprog.py` follows the argument checks, options
 
 The simplex method, presolve and branch and bound behind `linprog` and `milp`, and `isotonic_regression`, are written
 from the published methods; none of HiGHS's code was read or is here.
+
+## special
+
+`special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and
+`pseudo_huber` follow `_agm.pxd`, `_boxcox.pxd` and `_convex_analysis.pxd` there. What the inverses of the distributions,
+`powm1` and `gdtrib` answer at the edges of their domains, and the errors that `errstate` reports, follow
+`scipy/special/boost_special_functions.h`, `sf_error` and xsf's `cdflib.h`. The Python functions `factorial2`,
+`factorialk`, `multigammaln`, `errstate`, `geterr` and `seterr` follow those of `scipy/special`. All of these are under
+SciPy's licence above; xsf is under the same terms, copyright (c) 2024 SciPy.
+
+`special::ellipj` follows `ellpj.h` of xsf's Cephes, and `kolmogorov` switches between its two series where Cephes'
+`kolmogorov.h` does:
+
+Cephes Math Library Release 2.8: June, 2000. Copyright 1984, 1995, 2000 by Stephen L. Moshier. This software is derived
+from the Cephes Math Library and is incorporated herein by permission of the author. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+  disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+  disclaimer in the documentation and/or other materials provided with the distribution.
+* Neither the name of the <organization> nor the names of its contributors may be used to endorse or promote products
+  derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL <COPYRIGHT HOLDER> BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

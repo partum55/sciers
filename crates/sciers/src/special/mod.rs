@@ -20,27 +20,40 @@
 //! the result.
 
 mod bessel;
+mod combinatorics;
 mod elementary;
+mod elliptic;
 mod erf;
+mod errors;
 mod gamma;
 mod incomplete;
 mod integrals;
+mod inverse;
+mod kolmogorov;
+mod noncentral;
 mod orthogonal;
 mod reduce;
 
-use faer::c64;
+use faer::{c32, c64};
 use numers::{Array, DType, Error, Result, broadcast_many};
 use rayon::prelude::*;
 
-use crate::field::{load, store, work_dtype};
+use crate::field::{Field, load, store, work_dtype};
 use crate::par;
 
 pub use bessel::{i0, i0e, i1, i1e, iv, ive, j0, j1, jv, k0, k0e, k1, k1e, kv, kve, y0, y1, yv};
+pub use combinatorics::{bernoulli, euler, stirling2};
 pub use elementary::{
-    boxcox, entr, expit, exprel, huber, inv_boxcox, kl_div, log_expit, logit, rel_entr, xlog1py,
-    xlogy,
+    agm, boxcox, boxcox1p, cbrt, cexpm1, clog1p, cosdg, cosm1, cotdg, diric, entr, exp2, exp10,
+    expit, expm1, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div, log_expit, log1p, logit, powm1,
+    pseudo_huber, radian, rel_entr, round, sindg, softplus, tandg, xlog1py, xlogy,
+};
+pub use elliptic::{
+    celliprc, celliprd, celliprf, celliprg, celliprj, ellipeinc, ellipj, ellipkinc, elliprc,
+    elliprd, elliprf, elliprg, elliprj,
 };
 pub use erf::{dawsn, erf, erfc, erfcinv, erfcx, erfi, erfinv, log_ndtr, ndtr, ndtri, ndtri_exp};
+pub use errors::{SfError, error, errors};
 pub use gamma::{
     beta, betaln, binom, digamma, gamma, gammaln, gammasgn, loggamma, poch, polygamma, rgamma,
     riemann_zeta, zeta, zetac,
@@ -51,12 +64,24 @@ pub use incomplete::{
     nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
 };
 pub use integrals::{ellipe, ellipk, ellipkm1, exp1, expi, expn, sici};
+pub use inverse::{
+    bdtrik, bdtrin, btdtria, btdtrib, chdtriv, chndtridf, chndtrinc, chndtrix, fdtridfd, gdtria,
+    gdtrib, gdtrix, nbdtrik, nbdtrin, ncfdtri, ncfdtridfd, ncfdtridfn, ncfdtrinc, nctdtridf,
+    nctdtrinc, nctdtrit, nrdtrimn, nrdtrisd, pdtrik, stdtridf,
+};
+pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
+pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
     Family, eval_chebyc, eval_chebys, eval_chebyt, eval_chebyu, eval_gegenbauer, eval_genlaguerre,
     eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_chebyt,
     eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
 };
 pub use reduce::{log_softmax, logsumexp, softmax};
+
+/// The most arguments of a [`Function::Real`] or a [`Function::Complex`].
+pub const MAX_ARGS: usize = 8;
+/// The most results of a [`Function::Real`] or a [`Function::Complex`].
+pub const MAX_RESULTS: usize = 4;
 
 /// A function of numbers, to call on arrays.
 #[derive(Clone, Copy, Debug)]
@@ -69,27 +94,41 @@ pub enum Function {
     Three(fn(f64, f64, f64) -> f64),
     /// Of four numbers.
     Four(fn(f64, f64, f64, f64) -> f64),
+    /// Of up to [`MAX_ARGS`] numbers, with up to [`MAX_RESULTS`] results. `f` reads its
+    /// arguments from the first slice and writes its results to the second.
+    Real {
+        /// How many numbers it takes.
+        args: usize,
+        /// How many it gives.
+        results: usize,
+        /// The function.
+        f: fn(&[f64], &mut [f64]),
+    },
+    /// As [`Function::Real`], of complex numbers. An argument that is real, such as an order,
+    /// is one with no imaginary part.
+    Complex {
+        /// How many numbers it takes.
+        args: usize,
+        /// How many it gives.
+        results: usize,
+        /// The function.
+        f: fn(&[c64], &mut [c64]),
+    },
 }
 
 /// From this many elements on, threads share the work.
 const PARALLEL: usize = 4096;
 
-/// The elements of real arrays, broadcast together, and their shape.
-fn columns(args: &[&Array]) -> Result<(Vec<Vec<f64>>, Vec<usize>)> {
-    if let Some(a) = args.iter().find(|a| a.dtype().is_complex()) {
-        return Err(Error::Type(format!(
-            "the function is not implemented for dtype {}",
-            a.dtype()
-        )));
-    }
+/// The elements of arrays, broadcast together, and their shape.
+fn columns<T: Field>(args: &[&Array]) -> Result<(Vec<Vec<T>>, Vec<usize>)> {
     let shapes: Vec<&[usize]> = args.iter().map(|a| a.shape()).collect();
     let shape = broadcast_many(&shapes)?.to_vec();
-    let columns = args.iter().map(|a| load::<f64>(a, &shape));
+    let columns = args.iter().map(|a| load::<T>(a, &shape));
     Ok((columns.collect::<Result<_>>()?, shape))
 }
 
 /// `f(i)` for `0..n`, on threads if there are many.
-fn fill(n: usize, f: impl Fn(usize) -> f64 + Sync + Send) -> Vec<f64> {
+fn fill<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
     par::with(
         if n >= PARALLEL { usize::MAX } else { 0 },
         |par| match par {
@@ -103,43 +142,142 @@ fn fill(n: usize, f: impl Fn(usize) -> f64 + Sync + Send) -> Vec<f64> {
     )
 }
 
+/// The results of `f` for every row of the columns.
+fn rows<T: Field>(
+    columns: &[Vec<T>],
+    results: usize,
+    f: fn(&[T], &mut [T]),
+) -> Vec<[T; MAX_RESULTS]> {
+    fill(columns[0].len(), |i| {
+        let mut x = [T::zero(); MAX_ARGS];
+        for (x, column) in x.iter_mut().zip(columns) {
+            *x = column[i];
+        }
+        let mut y = [T::zero(); MAX_RESULTS];
+        f(&x[..columns.len()], &mut y[..results]);
+        y
+    })
+}
+
+/// One array for each of the results, of the precision of `N`.
+fn arrays<W: Field, N: Field>(
+    rows: &[[W; MAX_RESULTS]],
+    results: usize,
+    shape: &[usize],
+) -> Result<Vec<Array>> {
+    (0..results)
+        .map(|k| {
+            let values = rows.iter().map(|y| N::parts(y[k].re(), y[k].im()));
+            store(values.collect::<Vec<N>>(), shape)
+        })
+        .collect()
+}
+
 impl Function {
     /// How many arguments the function takes.
     pub fn arity(&self) -> usize {
-        match self {
+        match *self {
             Function::One(_) => 1,
             Function::Two(_) => 2,
             Function::Three(_) => 3,
             Function::Four(_) => 4,
+            Function::Real { args, .. } | Function::Complex { args, .. } => args,
         }
     }
 
-    /// The function of every element of the arrays, broadcast together. The result is `f32` if
-    /// the arguments are together, but is computed in `f64`.
+    /// How many results the function gives.
+    pub fn results(&self) -> usize {
+        match *self {
+            Function::Real { results, .. } | Function::Complex { results, .. } => results,
+            _ => 1,
+        }
+    }
+
+    /// The function of every element of the arrays, broadcast together, if it has one result.
+    /// The result is `f32` (or `complex64`) if the arguments are together, but is computed in
+    /// double precision.
     pub fn call(&self, args: &[&Array]) -> Result<Array> {
-        if args.len() != self.arity() {
+        let mut out = self.call_all(args)?;
+        match out.pop() {
+            Some(a) if out.is_empty() => Ok(a),
+            _ => Err(Error::Type(format!(
+                "the function gives {} arrays, not one",
+                self.results()
+            ))),
+        }
+    }
+
+    /// As [`Function::call`], with an array for every result.
+    pub fn call_all(&self, args: &[&Array]) -> Result<Vec<Array>> {
+        if args.len() != self.arity() || args.is_empty() || args.len() > MAX_ARGS {
             return Err(Error::Type(format!(
                 "the function takes {} arrays, {} are given",
                 self.arity(),
                 args.len()
             )));
         }
-        let single = work_dtype(args)? == DType::F32;
-        let (v, shape) = columns(args)?;
+        let single = matches!(work_dtype(args)?, DType::F32 | DType::C64);
+        if let Function::Complex { results, f, .. } = *self {
+            let (v, shape) = columns::<c64>(args)?;
+            let y = rows(&v, results, f);
+            return match single {
+                true => arrays::<c64, c32>(&y, results, &shape),
+                false => arrays::<c64, c64>(&y, results, &shape),
+            };
+        }
+        if let Some(a) = args.iter().find(|a| a.dtype().is_complex()) {
+            return Err(Error::Type(format!(
+                "the function is not implemented for dtype {}",
+                a.dtype()
+            )));
+        }
+        let (v, shape) = columns::<f64>(args)?;
         let n = v[0].len();
         let out = match *self {
             Function::One(f) => fill(n, |i| f(v[0][i])),
             Function::Two(f) => fill(n, |i| f(v[0][i], v[1][i])),
             Function::Three(f) => fill(n, |i| f(v[0][i], v[1][i], v[2][i])),
             Function::Four(f) => fill(n, |i| f(v[0][i], v[1][i], v[2][i], v[3][i])),
+            Function::Real { results, f, .. } => {
+                let y = rows(&v, results, f);
+                return match single {
+                    true => arrays::<f64, f32>(&y, results, &shape),
+                    false => arrays::<f64, f64>(&y, results, &shape),
+                };
+            }
+            Function::Complex { .. } => unreachable!("returned above"),
         };
-        match single {
-            true => store(out.into_iter().map(|x| x as f32).collect(), &shape),
-            false => store(out, &shape),
-        }
+        Ok(vec![match single {
+            true => store(out.into_iter().map(|x| x as f32).collect(), &shape)?,
+            false => store(out, &shape)?,
+        }])
     }
 
-    /// The function of this name in `scipy.special`.
+    /// The function of this name in `scipy.special` for complex arguments, if there is one.
+    pub fn named_complex(name: &str) -> Option<Self> {
+        let one = |f| Function::Complex {
+            args: 1,
+            results: 1,
+            f,
+        };
+        let complex = |args, f| Function::Complex {
+            args,
+            results: 1,
+            f,
+        };
+        Some(match name {
+            "expm1" => one(|x, y| y[0] = cexpm1(x[0])),
+            "log1p" => one(|x, y| y[0] = clog1p(x[0])),
+            "elliprc" => complex(2, |x, y| y[0] = celliprc(x[0], x[1])),
+            "elliprd" => complex(3, |x, y| y[0] = celliprd(x[0], x[1], x[2])),
+            "elliprf" => complex(3, |x, y| y[0] = celliprf(x[0], x[1], x[2])),
+            "elliprg" => complex(3, |x, y| y[0] = celliprg(x[0], x[1], x[2])),
+            "elliprj" => complex(4, |x, y| y[0] = celliprj(x[0], x[1], x[2], x[3])),
+            _ => return None,
+        })
+    }
+
+    /// The function of this name in `scipy.special`, of real numbers.
     pub fn named(name: &str) -> Option<Self> {
         use Function::{Four, One, Three, Two};
         Some(match name {
@@ -247,15 +385,80 @@ impl Function {
             "eval_gegenbauer" => Three(eval_gegenbauer),
             "eval_jacobi" => Four(eval_jacobi),
             "eval_sh_jacobi" => Four(eval_sh_jacobi),
+            "cbrt" => One(cbrt),
+            "exp2" => One(exp2),
+            "exp10" => One(exp10),
+            "expm1" => One(expm1),
+            "log1p" => One(log1p),
+            "cosm1" => One(cosm1),
+            "sindg" => One(sindg),
+            "cosdg" => One(cosdg),
+            "tandg" => One(tandg),
+            "cotdg" => One(cotdg),
+            "round" => One(round),
+            "softplus" => One(softplus),
+            "kolmogorov" => One(kolmogorov),
+            "kolmogi" => One(kolmogi),
+            "boxcox1p" => Two(boxcox1p),
+            "inv_boxcox1p" => Two(inv_boxcox1p),
+            "pseudo_huber" => Two(pseudo_huber),
+            "powm1" => Two(powm1),
+            "agm" => Two(agm),
+            "diric" => Two(diric),
+            "stirling2" => Two(stirling2),
+            "chdtriv" => Two(chdtriv),
+            "pdtrik" => Two(pdtrik),
+            "stdtridf" => Two(stdtridf),
+            "smirnov" => Two(smirnov),
+            "smirnovi" => Two(smirnovi),
+            "owens_t" => Two(owens_t),
+            "tklmbda" => Two(tklmbda),
+            "ellipkinc" => Two(ellipkinc),
+            "ellipeinc" => Two(ellipeinc),
+            "elliprc" => Two(elliprc),
+            "radian" => Three(radian),
+            "chndtr" => Three(chndtr),
+            "chndtridf" => Three(chndtridf),
+            "chndtrinc" => Three(chndtrinc),
+            "chndtrix" => Three(chndtrix),
+            "nctdtr" => Three(nctdtr),
+            "nctdtridf" => Three(nctdtridf),
+            "nctdtrinc" => Three(nctdtrinc),
+            "nctdtrit" => Three(nctdtrit),
+            "btdtria" => Three(btdtria),
+            "btdtrib" => Three(btdtrib),
+            "bdtrik" => Three(bdtrik),
+            "bdtrin" => Three(bdtrin),
+            "nbdtrik" => Three(nbdtrik),
+            "nbdtrin" => Three(nbdtrin),
+            "gdtria" => Three(gdtria),
+            "gdtrib" => Three(gdtrib),
+            "gdtrix" => Three(gdtrix),
+            "fdtridfd" => Three(fdtridfd),
+            "nrdtrimn" => Three(nrdtrimn),
+            "nrdtrisd" => Three(nrdtrisd),
+            "elliprd" => Three(elliprd),
+            "elliprf" => Three(elliprf),
+            "elliprg" => Three(elliprg),
+            "ncfdtr" => Four(ncfdtr),
+            "ncfdtridfd" => Four(ncfdtridfd),
+            "ncfdtridfn" => Four(ncfdtridfn),
+            "ncfdtri" => Four(ncfdtri),
+            "ncfdtrinc" => Four(ncfdtrinc),
+            "elliprj" => Four(elliprj),
+            "ellipj" => Function::Real {
+                args: 2,
+                results: 4,
+                f: |x, y| (y[0], y[1], y[2], y[3]) = ellipj(x[0], x[1]),
+            },
+            "sici" => Function::Real {
+                args: 1,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = sici(x[0]),
+            },
             _ => return None,
         })
     }
-}
-
-/// [`sici`] of every element.
-pub fn sici_array(x: &Array) -> Result<(Array, Array)> {
-    let both = [Function::One(|x| sici(x).0), Function::One(|x| sici(x).1)];
-    Ok((both[0].call(&[x])?, both[1].call(&[x])?))
 }
 
 /// `scipy.special.lambertw`: the branch `k` of the function of Lambert, the `w` with
