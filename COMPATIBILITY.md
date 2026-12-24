@@ -194,6 +194,8 @@ Linear and integer programs:
   `integrality` other than 0 to 3, which SciPy takes.
 - **There are no cutting planes**, so that hard integer programs take many more nodes than HiGHS, and may run into
   `time_limit` where it does not. `milp` without a limit runs until it is done.
+  Where the relaxation is unbounded and no whole point exists, that can be never; the common divisors of rows of whole
+  variables round their limits first.
 - **Large sparse linear programs are slower than with HiGHS**, which has a dual simplex method: from about 1000 rows,
   often 3 to 10 times, and more on some network flow problems.
 - **Very badly scaled problems** (entries that span ten and more powers of 10) can end with status 4 where SciPy solves

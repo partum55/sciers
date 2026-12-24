@@ -75,13 +75,16 @@ struct Node {
     basis: Option<Rc<Basis>>,
     bound: f64,
     branch: Option<Branch>,
-    /// Lower comes first.
+    /// The branches between the root and here.
+    depth: usize,
+    /// Lower comes first, and of equals the shallower node.
     priority: f64,
 }
 
 impl Ord for Node {
     fn cmp(&self, other: &Self) -> Ordering {
-        other.priority.total_cmp(&self.priority)
+        let order = other.priority.total_cmp(&self.priority);
+        order.then_with(|| other.depth.cmp(&self.depth))
     }
 }
 
@@ -306,12 +309,16 @@ pub fn milp(
         each: vec![[(0.0, 0); 2]; columns],
         all: [(0.0, 0); 2],
     };
+    // Down to this depth, one child is followed straight down. Below it, the shallowest node comes
+    // first, as a dive along an unbounded direction of the relaxation would not end.
+    let plunge = 100 + 2 * columns;
     let mut open = BinaryHeap::new();
     let mut next = Some(Node {
         bounds: Vec::new(),
         basis: None,
         bound: f64::NEG_INFINITY,
         branch: None,
+        depth: 0,
         priority: 0.0,
     });
     let mut best: Option<Vec<f64>> = None;
@@ -439,15 +446,19 @@ pub fn milp(
         let size = simplex.at().len() + 4 * simplex.basis().head.len();
         let basis = (open.len() * size < 1 << 28).then(|| Rc::new(simplex.basis().clone()));
         let k = split.variable;
+        let depth = node.depth + 1;
         let mut children = split.children.iter().map(|&(l, u, up, distance)| {
             let mut bounds = node.bounds.clone();
             bounds.retain(|b| b.0 != k as u32);
             bounds.push((k as u32, l, u));
             Node {
+                depth,
                 priority: if best.is_some() {
                     z
+                } else if depth < plunge {
+                    -(depth as f64)
                 } else {
-                    -(bounds.len() as f64)
+                    depth as f64
                 },
                 bounds,
                 basis: basis.clone(),
@@ -459,7 +470,7 @@ pub fn milp(
                 }),
             }
         });
-        next = children.next();
+        next = (depth < plunge).then(|| children.next()).flatten();
         open.extend(children);
     }
 

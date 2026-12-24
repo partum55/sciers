@@ -172,3 +172,29 @@ def test_milp_special_cases():
     for bad in ([], [float("nan")], [[1.0, 2.0], [3.0, 4.0]]):
         with pytest.raises(ValueError, match="`c` must be"):
             opt.milp(bad)
+
+
+def test_milp_with_an_unbounded_direction_ends():
+    # The relaxation grows without end in x0 and x5, and a dive that way never finds a whole point.
+    inf = np.inf
+    result = opt.linprog([0, 2, 5, 0, 0, 0], A_ub=[[0, 0, 0, 5, 2, 2], [0, 0, -1, 1, 0, 0]], b_ub=[-1, 0],
+                        A_eq=[[-2, -2, -2, 2, 0, -2]], b_eq=[-2],
+                        bounds=[(1, inf), (0, 1), (-5, 3), (0, 0), (0, inf), (-inf, 0)],
+                        integrality=[1, 0, 0, 1, 1, 0], options={"time_limit": 20})
+    assert result.status == 0
+    assert result.fun == pytest.approx(0.0, abs=1e-9)
+
+
+def test_milp_row_without_a_whole_point():
+    # -2 x1 - 2 x3 = 5 has no whole solution, and the relaxation is unbounded.
+    result = opt.linprog([5, 2, 0, -2], A_eq=[[0, -2, 0, -2]], b_eq=[5], bounds=[(0, 3), (-5, None), (0, None), (None, 1)],
+                         integrality=[0, 1, 0, 1], options={"time_limit": 20})
+    assert result.status == 2
+
+
+def test_milp_rounds_rows_of_whole_variables():
+    # -2 x1 + 2 x3 <= 1 is -x1 + x3 <= 0 for whole numbers; as it stands, the bound stays at -1.5 along a ray.
+    result = opt.linprog([1, -1], A_ub=[[-2, 2], [-2, 0]], b_ub=[1, -2], integrality=[1, 1],
+                         options={"time_limit": 20})
+    assert result.status == 0
+    assert result.fun == pytest.approx(0.0, abs=1e-9)

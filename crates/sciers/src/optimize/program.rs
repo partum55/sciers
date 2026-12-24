@@ -260,6 +260,28 @@ impl Reduced {
         {
             return None;
         }
+        // Whole coefficients of whole variables give a multiple of their greatest common divisor, so the
+        // limits of such a row move in to one. Without that, branching can search without end.
+        for i in 0..m {
+            let (at, values) = full.rows.line(i);
+            let mut divisor = 0_u64;
+            let mut all_whole = true;
+            for (&j, &a) in at.iter().zip(values).filter(|&(_, &a)| a != 0.0) {
+                all_whole &= kind(j as usize).integer() && a.fract() == 0.0 && a.abs() <= 1e12;
+                let mut b = a.abs() as u64;
+                while b != 0 {
+                    (divisor, b) = (b, divisor % b);
+                }
+            }
+            if all_whole && divisor > 0 {
+                let d = divisor as f64;
+                row_lower[i] = (row_lower[i] / d - 1e-6).ceil() * d;
+                row_upper[i] = (row_upper[i] / d + 1e-6).floor() * d;
+                if row_lower[i] > row_upper[i] {
+                    return None;
+                }
+            }
+        }
         let mut fixed = vec![0.0; n];
         let mut column_left = vec![true; n];
         let mut row_left = vec![true; m];
