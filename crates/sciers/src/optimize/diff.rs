@@ -5,6 +5,10 @@ use numers::{Array, Result};
 
 use super::vector::{array, elements, from_matrix, matrix, value};
 use super::{Bounds, ScalarFn, VectorFn};
+use crate::integrate::Pattern;
+
+/// What gets the derivatives of a column: its number, and the one in each row.
+type Column<'a> = dyn FnMut(usize, &dyn Fn(usize) -> f64) + 'a;
 
 /// The points at which finite differences evaluate a function.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,9 +119,29 @@ impl Differences {
         f0: &[f64],
         bounds: &Bounds,
     ) -> Result<Mat<f64>> {
+        let mut out = Mat::zeros(f0.len(), x.len());
+        let each: Vec<Vec<usize>> = (0..x.len()).map(|i| vec![i]).collect();
+        self.columns(f, x, f0, bounds, &each, &mut |j, d| {
+            for (i, o) in out.col_as_slice_mut(j).iter_mut().enumerate() {
+                *o = d(i);
+            }
+        })?;
+        Ok(out)
+    }
+
+    /// The differences along the columns: those of one group are moved at once, and `column`
+    /// gets each of them with its derivative in every row.
+    pub(super) fn columns(
+        &self,
+        f: &mut dyn FnMut(&[f64]) -> Result<Vec<f64>>,
+        x: &[f64],
+        f0: &[f64],
+        bounds: &Bounds,
+        groups: &[Vec<usize>],
+        column: &mut Column<'_>,
+    ) -> Result<()> {
         check_steps(&self.abs_step, x.len())?;
         check_steps(&self.rel_step, x.len())?;
-        let mut out = Mat::zeros(f0.len(), x.len());
         let mut call = |x: &[f64]| {
             let y = f(x)?;
             match y.len() == f0.len() {
@@ -125,45 +149,53 @@ impl Differences {
                 false => Err(value("The function gives results of different sizes.")),
             }
         };
-        let mut at = x.to_vec();
-        for i in 0..x.len() {
-            let (lower, upper) = (bounds.lower[i], bounds.upper[i]);
-            if lower == upper {
-                continue; // a fixed variable, which has no step
+        let two_point = self.scheme == Scheme::TwoPoint;
+        for group in groups {
+            // A fixed variable has no step.
+            let steps: Vec<(usize, f64, bool)> = group
+                .iter()
+                .filter(|&&i| bounds.lower[i] != bounds.upper[i])
+                .map(|&i| {
+                    let h = self.step(x[i], i);
+                    let (h, one_sided) = self.fit(x[i], h, bounds.lower[i], bounds.upper[i]);
+                    (i, h, one_sided)
+                })
+                .collect();
+            if steps.is_empty() {
+                continue;
             }
-            let (h, one_sided) = self.fit(x[i], self.step(x[i], i), lower, upper);
-            let mut go = |to: f64| {
-                at[i] = to;
-                let y = call(&at);
-                at[i] = x[i];
-                y
+            // The one point of two, or both of three.
+            let (mut first, mut second) = (x.to_vec(), x.to_vec());
+            for &(i, h, one_sided) in &steps {
+                (first[i], second[i]) = match (two_point, one_sided) {
+                    (true, _) => (x[i] + h, x[i]),
+                    (false, true) => (x[i] + h, x[i] + 2.0 * h),
+                    (false, false) => (x[i] - h, x[i] + h),
+                };
+            }
+            let y1 = call(&first)?;
+            let y2 = match two_point {
+                true => Vec::new(),
+                false => call(&second)?,
             };
-            let col = out.col_as_slice_mut(i);
-            match (self.scheme, one_sided) {
-                (Scheme::TwoPoint, _) => {
-                    let y = go(x[i] + h)?;
-                    let dx = (x[i] + h) - x[i];
-                    for ((o, y), f0) in col.iter_mut().zip(y).zip(f0) {
-                        *o = (y - f0) / dx;
+            for &(j, _, one_sided) in &steps {
+                match (two_point, one_sided) {
+                    (true, _) => {
+                        let dx = first[j] - x[j];
+                        column(j, &|i| (y1[i] - f0[i]) / dx);
                     }
-                }
-                (_, true) => {
-                    let (y1, y2) = (go(x[i] + h)?, go(x[i] + 2.0 * h)?);
-                    let dx = (x[i] + 2.0 * h) - x[i];
-                    for (((o, y1), y2), f0) in col.iter_mut().zip(y1).zip(y2).zip(f0) {
-                        *o = (-3.0 * f0 + 4.0 * y1 - y2) / dx;
+                    (false, true) => {
+                        let dx = second[j] - x[j];
+                        column(j, &|i| (-3.0 * f0[i] + 4.0 * y1[i] - y2[i]) / dx);
                     }
-                }
-                (_, false) => {
-                    let (y1, y2) = (go(x[i] - h)?, go(x[i] + h)?);
-                    let dx = (x[i] + h) - (x[i] - h);
-                    for ((o, y1), y2) in col.iter_mut().zip(y1).zip(y2) {
-                        *o = (y2 - y1) / dx;
+                    (false, false) => {
+                        let dx = second[j] - first[j];
+                        column(j, &|i| (y2[i] - y1[i]) / dx);
                     }
                 }
             }
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -282,6 +314,28 @@ impl<'f, 'j> System<'f, 'j> {
 
     pub fn value(&mut self, x: &[f64]) -> Result<Vec<f64>> {
         elements(&(self.fun)(&array(x))?)
+    }
+
+    /// The entries of `pattern` in the Jacobian from differences, where the columns of each of
+    /// `groups` have no row in common.
+    pub fn sparse_differences(
+        &mut self,
+        x: &[f64],
+        f: &[f64],
+        how: &Differences,
+        pattern: &Pattern,
+        groups: &[Vec<usize>],
+    ) -> Result<Vec<f64>> {
+        let mut out = vec![0.0; pattern.row.len()];
+        let fun = &mut self.fun;
+        let mut call = |x: &[f64]| elements(&fun(&array(x))?);
+        how.columns(&mut call, x, f, &self.bounds, groups, &mut |j, d| {
+            let at = pattern.ptr[j];
+            for (out, &i) in out[at..].iter_mut().zip(pattern.column(j)) {
+                *out = d(i);
+            }
+        })?;
+        Ok(out)
     }
 
     /// The Jacobian at `x`, where the function is `f`.

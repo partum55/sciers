@@ -139,11 +139,11 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
-| `nnls`, `lsq_linear` (dense) | `nnls`, `lsq_linear` | yes |
+| `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
-| `least_squares`: `trf`, `lm`; `leastsq` | `trf`, `levenberg` | yes |
+| `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
 | `curve_fit` | use `levenberg` or `trf` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
 
@@ -162,15 +162,20 @@ written anew from their papers: they find the same minima, in about as many step
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
+- **With `tr_solver='lsmr'`, the steps are SciPy's but for rounding**, and where they end depends on it: a few calls
+  more or less, as for SciPy itself from a start moved by `1e-14`.
+- **The columns that `jac_sparsity` lets differences move at once** are grouped in their order, SciPy's in a random one,
+  so a `fun` can be called another number of times (`nfev` does not count these calls).
+- **The sparse matrices and `LinearOperator`s are those of `sciers.sparse`**; a sparse `jac` of the result is a
+  `csr_array`.
 - **`workers=` is accepted and changes nothing.**
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
 ### Not yet implemented
 
-The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); sparse
-matrices, linear operators and `lsmr`, `dogbox` and `jac_sparsity=` in the least squares functions; `hess=` as an update
-strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
+The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
+the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
 complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
@@ -627,8 +632,7 @@ Differences:
   whose `dtype` is `None`.
 - **No array API:** `LinearOperator` and `aslinearoperator` take no `xp`. `longdouble` is not taken.
 
-Not yet implemented: the 2-norm of a sparse matrix in `norm`, which needs `svds`, and the deprecated namespaces
-`scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
+Not yet implemented: the deprecated namespaces `scipy.sparse.linalg.interface`, `isolve` and `matfuncs`.
 
 ### Eigenvalues and singular values
 

@@ -78,7 +78,10 @@ impl<T: Field> Hessenberg<T> {
     fn least_squares(&self) -> Result<Vec<T>> {
         let n = self.r.len();
         let r = Mat::<T>::from_fn(n, n, |i, j| self.r[j].get(i).copied().unwrap_or(T::zero()));
-        let svd = r.svd().map_err(|_| Error::NoConvergence)?;
+        // Where there is NaN there are no singular values, and SciPy gives NaN.
+        let Ok(svd) = r.svd() else {
+            return Ok(vec![T::parts(f64::NAN, 0.0); n]);
+        };
         let (u, s, v) = (svd.U(), svd.S().column_vector(), svd.V());
         let mut y = zeros::<T>(n);
         for k in 0..n {

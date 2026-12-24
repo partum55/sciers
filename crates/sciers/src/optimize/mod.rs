@@ -47,7 +47,10 @@ pub use diff::{Derivative, Differences, Scheme, approx_derivative};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
 pub use lbfgsb::{LimitedMemory, lbfgsb};
 pub use levenberg::{LeastSquaresMinpack, LevenbergOptions, levenberg};
-pub use linear::{LinearLeastSquares, LinearMethod, LinearOptions, Unbounded, lsq_linear};
+pub use linear::{
+    LinearLeastSquares, LinearLsmr, LinearMethod, LinearOptions, Unbounded, lsq_linear,
+    lsq_linear_lsmr,
+};
 pub use minimize::{Minimum, NelderMead, QuasiNewton, Status, bfgs, cg, nelder_mead};
 pub use newton_cg::{Hessian, NewtonCg, ProductFn, newton_cg};
 pub use nnls::nnls;
@@ -55,7 +58,10 @@ pub use powell::{PowellOptions, powell};
 pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
-pub use trust::{LeastSquares, Loss, Scale, TrustOptions, trf};
+pub use trust::{
+    FinalJacobian, JacobianFn, JacobianMatrix, LeastSquares, Loss, LsmrOptions, Scale,
+    TrustJacobian, TrustOptions, TrustSolver, trf,
+};
 
 use numers::{Array, Result};
 

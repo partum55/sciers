@@ -7,10 +7,12 @@ use super::Bounds;
 use super::levenberg::Reflectors;
 use super::trust::{Model, active, least, strictly_inside, to_bound};
 use super::vector::{
-    apply, apply_transpose, array, dot, elements, matrix, norm, norm_inf, step, times, value,
+    Product, Scaled, apply, apply_transpose, array, dot, elements, matrix, norm, norm_inf, operate,
+    step, times, value,
 };
 use crate::linalg::decomp::{Vectors, svd_one};
 use crate::par;
+use crate::sparse::linalg::{self, LinearOperator, LsqOptions, lsmr};
 
 /// The algorithms of [`lsq_linear`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,9 +60,21 @@ pub struct Unbounded {
     pub s: Array,
 }
 
-/// The result of [`lsq_linear`].
+/// How [`lsq_linear_lsmr`] calls LSMR.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LinearLsmr {
+    /// Its two stopping tolerances; a hundredth of [`LinearOptions::tol`] by default.
+    pub tol: Option<f64>,
+    /// Whether to tighten them as the gradient gets small instead (SciPy's `lsmr_tol='auto'`).
+    pub auto: bool,
+    /// The most iterations of each call; the number of variables by default.
+    pub maxiter: Option<usize>,
+}
+
+/// The result of [`lsq_linear`], and of [`lsq_linear_lsmr`], where the solution without bounds is
+/// that of LSMR.
 #[derive(Clone, Debug)]
-pub struct LinearLeastSquares {
+pub struct LinearLeastSquares<U = Unbounded> {
     /// The solution.
     pub x: Array,
     /// The residuals `a @ x - b`.
@@ -72,7 +86,7 @@ pub struct LinearLeastSquares {
     /// -1 for variables at the lower bound, 1 for those at the upper one, else 0.
     pub active_mask: Vec<i64>,
     /// The solution without the bounds.
-    pub unbounded: Unbounded,
+    pub unbounded: U,
     /// Iterations done.
     pub nit: usize,
     /// SciPy's `status`: -1 if the last step led uphill, 0 for too many iterations, 1 for a small
@@ -95,8 +109,37 @@ fn shortest(a: &Mat<f64>, b: &[f64], rcond: f64) -> Result<(Vec<f64>, usize, Vec
     Ok((apply(&v, &y), rank, s))
 }
 
-struct Problem {
-    a: Mat<f64>,
+/// The matrix, and how to find the step without a region.
+enum Matrix<'a> {
+    Dense(Mat<f64>),
+    Iterative(&'a dyn LinearOperator, LinearLsmr),
+}
+
+impl Product for Matrix<'_> {
+    fn size(&self) -> (usize, usize) {
+        match self {
+            Matrix::Dense(a) => (a.nrows(), a.ncols()),
+            Matrix::Iterative(a, _) => a.shape(),
+        }
+    }
+
+    fn times(&self, x: &[f64]) -> Result<Vec<f64>> {
+        match self {
+            Matrix::Dense(a) => Ok(apply(a, x)),
+            Matrix::Iterative(a, _) => operate(*a, x, false),
+        }
+    }
+
+    fn transposed_times(&self, y: &[f64]) -> Result<Vec<f64>> {
+        match self {
+            Matrix::Dense(a) => Ok(apply_transpose(a, y)),
+            Matrix::Iterative(a, _) => operate(*a, y, true),
+        }
+    }
+}
+
+struct Problem<'a> {
+    a: Matrix<'a>,
     b: Vec<f64>,
     bounds: Bounds,
     tol: f64,
@@ -117,19 +160,45 @@ fn half_square(r: &[f64]) -> f64 {
     0.5 * dot(r, r)
 }
 
-impl Problem {
-    fn residuals(&self, x: &[f64]) -> Vec<f64> {
-        step(&apply(&self.a, x), -1.0, &self.b)
+impl Problem<'_> {
+    fn residuals(&self, x: &[f64]) -> Result<Vec<f64>> {
+        Ok(step(&self.a.times(x)?, -1.0, &self.b))
+    }
+
+    /// The solution without bounds is in them, so it is the answer.
+    fn solved(&self, x: Vec<f64>, r: Vec<f64>) -> Result<Found> {
+        Ok(Found {
+            optimality: norm_inf(&self.a.transposed_times(&r)?),
+            initial_cost: half_square(&r),
+            mask: vec![0; x.len()],
+            x,
+            r,
+            nit: 0,
+            status: 3,
+        })
+    }
+
+    fn inside(&self, x: &[f64]) -> bool {
+        let b = &self.bounds;
+        (0..x.len()).all(|i| x[i] >= b.lower[i] && x[i] <= b.upper[i])
+    }
+
+    fn dense(&self) -> &Mat<f64> {
+        match &self.a {
+            Matrix::Dense(a) => a,
+            Matrix::Iterative(..) => unreachable!("the active set is for dense matrices"),
+        }
     }
 
     /// The solution for these variables, where the others stay as in `x`.
     fn solve_free(&self, x: &[f64], free: &[usize]) -> Result<Vec<f64>> {
-        let a = Mat::from_fn(self.a.nrows(), free.len(), |i, j| self.a[(i, free[j])]);
+        let all = self.dense();
+        let a = Mat::from_fn(all.nrows(), free.len(), |i, j| all[(i, free[j])]);
         let mut held = x.to_vec();
         for &j in free {
             held[j] = 0.0;
         }
-        let b = step(&self.b, -1.0, &apply(&self.a, &held));
+        let b = step(&self.b, -1.0, &apply(all, &held));
         let rcond = f64::EPSILON * a.nrows().max(a.ncols()) as f64;
         Ok(shortest(&a, &b, rcond)?.0)
     }
@@ -149,7 +218,7 @@ impl Problem {
             }
         }
         let free = |mask: &[i64]| (0..n).filter(|&i| mask[i] == 0).collect::<Vec<usize>>();
-        let mut r = self.residuals(&x);
+        let mut r = self.residuals(&x)?;
         let mut cost = half_square(&r);
         let initial_cost = cost;
         let mut nit = 0;
@@ -172,7 +241,7 @@ impl Problem {
                 };
                 held |= mask[i] != 0;
             }
-            r = self.residuals(&x);
+            r = self.residuals(&x)?;
             cost = half_square(&r);
             if !held {
                 break;
@@ -183,7 +252,7 @@ impl Problem {
             each.map(|(g, &m)| if m == 0 { g.abs() } else { g * m as f64 })
                 .fold(f64::NEG_INFINITY, f64::max)
         };
-        let mut g = apply_transpose(&self.a, &r);
+        let mut g = self.a.transposed_times(&r)?;
         let mut best = optimality(&g, &mask);
         let most = nit + max_iter.unwrap_or(n);
         let mut status = 0;
@@ -226,13 +295,13 @@ impl Problem {
                 x[i] = if side < 0 { lower[i] } else { upper[i] };
                 mask[i] = side;
             }
-            r = self.residuals(&x);
+            r = self.residuals(&x)?;
             let new_cost = half_square(&r);
             if cost - new_cost < self.tol * cost {
                 status = 2;
             }
             cost = new_cost;
-            g = apply_transpose(&self.a, &r);
+            g = self.a.transposed_times(&r)?;
             best = optimality(&g, &mask);
             nit += 1;
         }
@@ -248,15 +317,21 @@ impl Problem {
     }
 
     /// The reflective trust region algorithm of Branch, Coleman and Li (1999), without a region.
-    fn interior(&self, start: &[f64], max_iter: Option<usize>) -> Found {
+    fn interior(&self, start: &[f64], max_iter: Option<usize>) -> Result<Found> {
         let (a, b) = (&self.a, &self.bounds);
-        let (m, n) = (a.nrows(), a.ncols());
+        let (m, n) = a.size();
         let mut x = strictly_inside(&reflected(start, b), b, 0.1);
-        let qr = Reflectors::new(a.clone(), true);
         let rows = m.min(n);
-        let triangle = qr.triangle(rows);
-        let mut r = self.residuals(&x);
-        let mut g = apply_transpose(a, &r);
+        let factored = match a {
+            Matrix::Dense(a) => {
+                let qr = Reflectors::new(a.clone(), true);
+                let triangle = qr.triangle(rows);
+                Some((qr, triangle))
+            }
+            Matrix::Iterative(..) => None,
+        };
+        let mut r = self.residuals(&x)?;
+        let mut g = a.transposed_times(&r)?;
         let mut cost = half_square(&r);
         let initial_cost = cost;
         let mut status = None;
@@ -285,21 +360,47 @@ impl Problem {
             let diag = times(&g, &dv);
             let d: Vec<f64> = v.iter().map(|v| v.sqrt()).collect();
             let g_h = times(&d, &g);
-            let a_h = Mat::from_fn(m, n, |i, j| a[(i, j)] * d[j]);
-            let mut qr_r = r.clone();
-            qr.turn(&mut qr_r);
-            qr_r.truncate(rows);
-            qr_r.resize(n, 0.0);
-            let scaled = Mat::from_fn(n, n, |i, j| match i < rows {
-                true => triangle[(i, j)] * d[qr.order[j]],
-                false => 0.0,
-            });
-            let root: Vec<f64> = qr.order.iter().map(|&j| diag[j].sqrt()).collect();
-            let y = regularized(scaled, qr_r, &root, m);
-            let mut p_h = vec![0.0; n];
-            for (&j, y) in qr.order.iter().zip(y) {
-                p_h[j] = -y;
-            }
+            let a_h = Scaled {
+                j: a,
+                d: &d,
+                diag: None,
+            };
+            let p_h = match (a, &factored) {
+                (_, Some((qr, triangle))) => {
+                    let mut qr_r = r.clone();
+                    qr.turn(&mut qr_r);
+                    qr_r.truncate(rows);
+                    qr_r.resize(n, 0.0);
+                    let scaled = Mat::from_fn(n, n, |i, j| match i < rows {
+                        true => triangle[(i, j)] * d[qr.order[j]],
+                        false => 0.0,
+                    });
+                    let root: Vec<f64> = qr.order.iter().map(|&j| diag[j].sqrt()).collect();
+                    let y = regularized(scaled, qr_r, &root, m);
+                    let mut p_h = vec![0.0; n];
+                    for (&j, y) in qr.order.iter().zip(y) {
+                        p_h[j] = -y;
+                    }
+                    p_h
+                }
+                (Matrix::Iterative(_, how), None) => {
+                    let root: Vec<f64> = diag.iter().map(|d| d.sqrt()).collect();
+                    let augmented = Scaled {
+                        j: a,
+                        d: &d,
+                        diag: Some(&root),
+                    };
+                    let mut rhs = r.clone();
+                    rhs.resize(m + n, 0.0);
+                    let tol = match how.auto {
+                        true => (1e-2 * size.min(0.5) * size).clamp(f64::EPSILON, 0.1),
+                        false => how.tol.unwrap_or(1e-2 * self.tol),
+                    };
+                    let y = lsmr(&augmented, &array(&rhs), lsmr_options(tol, how.maxiter))?;
+                    elements(&y.x)?.into_iter().map(|y| -y).collect()
+                }
+                (Matrix::Dense(_), None) => unreachable!("dense matrices are factored"),
+            };
             let mut p = times(&d, &p_h);
             let slope = dot(&p, &g);
             if slope > 0.0 {
@@ -311,27 +412,27 @@ impl Problem {
                 g: &g_h,
                 diag: Some(&diag),
             };
-            let mut s = select(&x, &model, &mut p, p_h, &d, b, theta);
+            let mut s = select(&x, &model, &mut p, p_h, &d, b, theta)?;
             let plain = Model {
                 j: a,
                 g: &g,
                 diag: None,
             };
-            let mut change = -plain.value(&s);
+            let mut change = -plain.value(&s)?;
             if change < 0.0 {
-                (x, s) = back(&x, &plain, &p, slope, theta, b);
-                change = -plain.value(&s);
+                (x, s) = back(&x, &plain, &p, slope, theta, b)?;
+                change = -plain.value(&s)?;
             } else {
                 x = strictly_inside(&step(&x, 1.0, &s), b, 0.0);
             }
-            r = self.residuals(&x);
-            g = apply_transpose(a, &r);
+            r = self.residuals(&x)?;
+            g = a.transposed_times(&r)?;
             if change < self.tol * cost {
                 status = Some(2);
             }
             cost = half_square(&r);
         }
-        Found {
+        Ok(Found {
             mask: active(&x, b, self.tol),
             x,
             r,
@@ -339,7 +440,7 @@ impl Problem {
             nit,
             status: status.unwrap_or(0),
             initial_cost,
-        }
+        })
     }
 }
 
@@ -411,13 +512,13 @@ fn select(
     d: &[f64],
     b: &Bounds,
     theta: f64,
-) -> Vec<f64> {
+) -> Result<Vec<f64>> {
     let inside = |i: usize| {
         let y = x[i] + p[i];
         y >= b.lower[i] && y <= b.upper[i]
     };
     if (0..x.len()).all(inside) {
-        return p.clone();
+        return Ok(p.clone());
     }
     let by = |t: f64, v: &[f64]| v.iter().map(|v| t * v).collect::<Vec<f64>>();
     let (stride, hits) = to_bound(x, p, b);
@@ -429,25 +530,25 @@ fn select(
     let (far, _) = to_bound(&step(x, 1.0, p), &r, b);
     let mut r_value = f64::INFINITY;
     if theta * far > 0.0 {
-        let along = model.along(&r_h, Some(&p_h));
+        let along = model.along(&r_h, Some(&p_h))?;
         let (t, v) = least(along, (1.0 - theta) * far, theta * far);
         r_value = v;
         r_h = step(&p_h, t, &r_h);
         r = times(d, &r_h);
     }
     *p = by(theta, p);
-    let p_value = model.value(&by(theta, &p_h));
+    let p_value = model.value(&by(theta, &p_h))?;
     let ag_h: Vec<f64> = model.g.iter().map(|g| -g).collect();
     let ag = times(d, &ag_h);
     let (far, _) = to_bound(x, &ag, b);
-    let (t, ag_value) = least(model.along(&ag_h, None), 0.0, theta * far);
-    if p_value < r_value && p_value < ag_value {
+    let (t, ag_value) = least(model.along(&ag_h, None)?, 0.0, theta * far);
+    Ok(if p_value < r_value && p_value < ag_value {
         p.clone()
     } else if r_value < p_value && r_value < ag_value {
         r
     } else {
         by(t, &ag)
-    }
+    })
 }
 
 /// Halves `p`, reflected from the bounds, until the cost decreases enough: the new point and the
@@ -459,12 +560,12 @@ fn back(
     slope: f64,
     theta: f64,
     b: &Bounds,
-) -> (Vec<f64>, Vec<f64>) {
+) -> Result<(Vec<f64>, Vec<f64>)> {
     let to = |t: f64| reflected(&step(x, t, p), b);
     let mut alpha = 1.0;
     let mut new = to(alpha);
     for _ in 0..100 {
-        if -plain.value(&step(&new, -1.0, x)) > -0.1 * alpha * slope {
+        if -plain.value(&step(&new, -1.0, x))? > -0.1 * alpha * slope {
             break;
         }
         alpha *= 0.5;
@@ -474,20 +575,19 @@ fn back(
         new = strictly_inside(&to(theta * alpha), b, 0.0);
     }
     let s = step(&new, -1.0, x);
-    (new, s)
+    Ok((new, s))
 }
 
-/// `scipy.optimize.lsq_linear`: the minimum of the norm of `a @ x - b` inside bounds.
-pub fn lsq_linear(
-    a: &Array,
-    b: &Array,
-    bounds: Bounds,
-    options: LinearOptions,
-) -> Result<LinearLeastSquares> {
-    let &[m, n] = a.shape() else {
-        return Err(value("`A` must have at most 2 dimensions."));
-    };
-    let b = elements(b)?;
+fn lsmr_options(tol: f64, maxiter: Option<usize>) -> LsqOptions<'static> {
+    LsqOptions {
+        atol: tol,
+        btol: tol,
+        maxiter,
+        ..LsqOptions::default()
+    }
+}
+
+fn check(m: usize, n: usize, b: &[f64], bounds: &Bounds) -> Result<()> {
     if b.len() != m {
         return Err(value("Inconsistent shapes between `A` and `b`."));
     }
@@ -502,46 +602,91 @@ pub fn lsq_linear(
             "Each lower bound must be strictly less than each upper bound.",
         ));
     }
+    Ok(())
+}
+
+impl Found {
+    fn result<U>(self, unbounded: U) -> LinearLeastSquares<U> {
+        LinearLeastSquares {
+            x: array(&self.x),
+            cost: half_square(&self.r),
+            fun: array(&self.r),
+            optimality: self.optimality,
+            active_mask: self.mask,
+            unbounded,
+            nit: self.nit,
+            status: self.status,
+            initial_cost: self.initial_cost,
+        }
+    }
+}
+
+/// `scipy.optimize.lsq_linear`: the minimum of the norm of `a @ x - b` inside bounds.
+pub fn lsq_linear(
+    a: &Array,
+    b: &Array,
+    bounds: Bounds,
+    options: LinearOptions,
+) -> Result<LinearLeastSquares> {
+    let &[m, n] = a.shape() else {
+        return Err(value("`A` must have at most 2 dimensions."));
+    };
+    let b = elements(b)?;
+    check(m, n, &b, &bounds)?;
     let p = Problem {
-        a: matrix(a, m, n)?,
+        a: Matrix::Dense(matrix(a, m, n)?),
         b,
         bounds,
         tol: options.tol,
     };
-    let (start, rank, s) = shortest(&p.a, &p.b, f64::EPSILON)?;
-    let r = p.residuals(&start);
+    let (start, rank, s) = shortest(p.dense(), &p.b, f64::EPSILON)?;
+    let r = p.residuals(&start)?;
     let unbounded = Unbounded {
         x: array(&start),
         residual: (rank == n && m > n).then(|| norm(&r).powi(2)),
         rank,
         s: array(&s),
     };
-    let inside = (0..n).all(|i| start[i] >= p.bounds.lower[i] && start[i] <= p.bounds.upper[i]);
-    let found = if inside {
-        Found {
-            optimality: norm_inf(&apply_transpose(&p.a, &r)),
-            initial_cost: half_square(&r),
-            x: start,
-            r,
-            mask: vec![0; n],
-            nit: 0,
-            status: 3,
-        }
+    let found = if p.inside(&start) {
+        p.solved(start, r)?
     } else {
         match options.method {
-            LinearMethod::Interior => p.interior(&start, options.max_iter),
+            LinearMethod::Interior => p.interior(&start, options.max_iter)?,
             LinearMethod::ActiveSet => p.active_set(&start, options.max_iter)?,
         }
     };
-    Ok(LinearLeastSquares {
-        x: array(&found.x),
-        cost: half_square(&found.r),
-        fun: array(&found.r),
-        optimality: found.optimality,
-        active_mask: found.mask,
-        unbounded,
-        nit: found.nit,
-        status: found.status,
-        initial_cost: found.initial_cost,
-    })
+    Ok(found.result(unbounded))
+}
+
+/// [`lsq_linear`] with LSMR in place of factorizations (SciPy's `lsq_solver='lsmr'`), for sparse
+/// matrices and operators. Only [`LinearMethod::Interior`] works this way.
+pub fn lsq_linear_lsmr(
+    a: &dyn LinearOperator,
+    b: &Array,
+    bounds: Bounds,
+    options: LinearOptions,
+    how: LinearLsmr,
+) -> Result<LinearLeastSquares<linalg::LeastSquares>> {
+    if options.method == LinearMethod::ActiveSet {
+        return Err(value("method='bvls' can't be used with lsq_solver='lsmr'"));
+    }
+    let (m, n) = a.shape();
+    let right = elements(b)?;
+    check(m, n, &right, &bounds)?;
+    let p = Problem {
+        a: Matrix::Iterative(a, how),
+        b: right,
+        bounds,
+        tol: options.tol,
+    };
+    let tol = how.tol.filter(|_| !how.auto).unwrap_or(1e-2 * p.tol);
+    let unbounded = lsmr(a, b, lsmr_options(tol, how.maxiter))?;
+    let start = elements(&unbounded.x)?;
+    let found = if p.inside(&start) {
+        let r = p.residuals(&start)?;
+        p.solved(start, r)?
+    } else {
+        p.interior(&start, options.max_iter)?
+    };
+    Ok(found.result(unbounded))
 }

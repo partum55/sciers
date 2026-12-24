@@ -29,6 +29,7 @@
 
 mod gauss;
 mod ivp;
+pub(crate) use ivp::Pattern;
 mod quadpack;
 mod samples;
 
