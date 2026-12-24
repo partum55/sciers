@@ -5,7 +5,7 @@ import warnings as _warnings
 import numers as _nm
 from numers.linalg import LinAlgError
 
-from .._sciers import _linalg
+from .._sciers import _linalg, _schur
 
 __all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "eig", "eigh", "eigvals",
            "eigvalsh", "expm", "inv", "lstsq", "lu", "lu_factor", "lu_solve", "norm", "null_space",
@@ -230,17 +230,48 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False, overwrite_b=False,
 
     They are in columns, with norm 1: ``a @ vr = vr * w`` and ``vl.conj().T @ a = w[:, None] * vl.conj().T``. The
     eigenvalues are complex; the vectors of a real matrix with real eigenvalues are real.
+
+    With ``b``, it is the generalized problem ``a @ vr = b @ vr * w``. An eigenvalue is infinite, or NaN, where ``b``
+    makes it so; ``homogeneous_eigvals`` gives the ``alpha`` and ``beta`` of ``w = alpha / beta`` in two rows.
     """
-    if b is not None:
-        raise NotImplementedError("eig of a generalized problem is not implemented")
     a = _nm.asarray(a)
-    w, vl, vr = _linalg.eig(a, bool(left), bool(right), bool(check_finite))
-    if a.dtype.kind != "c" and not w.imag.any():
-        vl, vr = (None if v is None else v.real.copy() for v in (vl, vr))
+    if b is None:
+        w, vl, vr = _linalg.eig(a, bool(left), bool(right), bool(check_finite))
+        beta, real = None, a.dtype.kind != "c"
+    else:
+        b = _nm.asarray(b)
+        w, beta, vl, vr = _generalized(a, b, bool(left), bool(right), check_finite)
+        real = a.dtype.kind != "c" and b.dtype.kind != "c"
     if homogeneous_eigvals:
-        w = _nm.stack([w, _nm.ones_like(w)], axis=-2)
+        w = _nm.stack([w, _nm.ones_like(w) if beta is None else beta.astype(w.dtype)], axis=-2)
+    elif beta is not None:
+        alpha, none = w, beta == 0
+        w = alpha / _nm.where(none, 1, beta).astype(alpha.dtype)
+        w[none & (alpha != 0)] = _nm.inf
+        w[none & (alpha == 0)] = complex(_nm.nan, _nm.nan) if alpha.imag.any() else _nm.nan
+    if real and not w.imag.any():
+        vl, vr = (None if v is None else v.real.copy() for v in (vl, vr))
     out = (w,) + ((vl,) if left else ()) + ((vr,) if right else ())
     return out if len(out) > 1 else w
+
+
+def _generalized(a, b, left, right, check_finite):
+    """``(alpha, beta, vl, vr)`` of a square pencil or of a stack of them."""
+    if check_finite:
+        _linalg.check_finite(a)
+        _linalg.check_finite(b)
+    if a.ndim < 2 or a.shape[-1] != a.shape[-2]:
+        raise ValueError(f"Expected a square matrix or a batch of square matrices. Got {a.shape = }")
+    if b.ndim < 2 or b.shape[-1] != b.shape[-2]:
+        raise ValueError("expected square matrix")
+    if a.shape[-1] != b.shape[-1]:
+        raise ValueError("a and b must have the same shape")
+    batch = _nm.broadcast_shapes(a.shape[:-2], b.shape[:-2])
+    if not batch:
+        return _schur.eig_generalized(a, b, left, right)
+    a, b = _nm.broadcast_to(a, batch + a.shape[-2:]), _nm.broadcast_to(b, batch + b.shape[-2:])
+    found = [_schur.eig_generalized(a[index], b[index], left, right) for index in _nm.ndindex(*batch)]
+    return tuple(None if x[0] is None else _nm.stack(x).reshape(batch + x[0].shape) for x in zip(*found))
 
 
 def eigvals(a, b=None, overwrite_a=False, overwrite_b=False, check_finite=True, homogeneous_eigvals=False):

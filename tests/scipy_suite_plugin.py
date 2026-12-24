@@ -427,3 +427,9 @@ scipy.signal.whittaker_henderson = smoothed
 # -- scipy.linalg: structured matrices and solvers ---------------------------------------------------------------------
 
 sciers.linalg._structured.ComplexWarning = np.exceptions.ComplexWarning
+
+
+# -- scipy.linalg: Schur decompositions, matrix equations and functions of matrices ------------------------------------
+
+for name in ("LogmExactlySingularWarning", "LogmNearlySingularWarning"):
+    setattr(sciers.linalg._schur, name, getattr(importlib.import_module("scipy.linalg._matfuncs_inv_ssq"), name))

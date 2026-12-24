@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of `sciers::cluster`, `sciers::fft`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`,
+Parts of `sciers::cluster`, `sciers::fft`, `sciers::linalg`, `sciers::optimize`, `sciers::integrate`, `sciers::interpolate`,
 `sciers::signal`, `sciers::spatial` and `sciers::special`, and of the Python package in `python/sciers`, are translations
 of, or closely follow, the software below.
 
@@ -21,6 +21,8 @@ frequencies follow the program published with that paper closely.
 In `spatial`, `distance`, `kdtree`, `pairs` and `geometry` follow `scipy/spatial`, with the notices below under "spatial",
 and `transform` follows `scipy/spatial/transform`, whose Euler and Davenport angles are the algorithm of E. Bernardes
 and S. Viollet (PLoS ONE 17(11), 2022).
+In `linalg`, the matrix equations, functions of matrices and derivative of the exponential in `schur` follow
+`scipy/linalg` (`_solvers.py`, `_matfuncs.py`, `_matfuncs_inv_ssq.py`, `_matfuncs_sqrtm.py`, `_expm_frechet.py`).
 In `cluster`, `linkage`, `hierarchy`, `leaf_order` and `vq` follow `scipy/cluster`, with the notices below under
 "cluster". The modules of `python/sciers` follow the Python code, signatures and messages of SciPy's
 modules of the same names.

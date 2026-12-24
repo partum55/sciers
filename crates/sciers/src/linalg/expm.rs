@@ -111,7 +111,7 @@ fn extra_halvings<T: Field>(a: &Mat<T>, s: i32, degree: usize) -> i32 {
     k.max(0.0) as i32
 }
 
-fn one<T: Field>(mut a: Mat<T>, par: Par) -> Mat<T> {
+pub(super) fn one<T: Field>(mut a: Mat<T>, par: Par) -> Mat<T> {
     let n = a.nrows();
     let nan = || Mat::from_fn(n, n, |_, _| T::parts(f64::NAN, 0.0));
     if !norm1(&a).is_finite() {
