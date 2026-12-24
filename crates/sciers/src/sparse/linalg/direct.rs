@@ -289,10 +289,18 @@ impl Search {
     }
 }
 
-/// `below += B t`, where `B` is what the columns `first..first + w` of a supernode have under its triangle.
+/// For the block of the `t.len()` columns of a supernode from `first` on: solves its triangle for `t`, and adds to
+/// `below` what the columns under it times `t` give.
 #[inline(always)]
-fn product<T: Scalar>(l: &Factor<T>, first: usize, w: usize, t: &[T], below: &mut [T]) {
-    let m = below.len();
+fn block<T: Scalar>(l: &Factor<T>, first: usize, t: &mut [T], below: &mut [T]) {
+    let (w, m) = (t.len(), below.len());
+    for a in 0..w {
+        let column = l.column(first + a).1;
+        let top = t[a];
+        for (t, &v) in t[a + 1..].iter_mut().zip(&column[1..w - a]) {
+            *t = t.sub(v.mul(top));
+        }
+    }
     let tail = |a: usize| &l.column(first + a).1[w - a..][..m];
     let mut a = 0;
     while a + 4 <= w {
@@ -329,37 +337,21 @@ fn update<T: Scalar>(
         }
         return;
     }
-    // Where the machine has wider vectors than the ones built for, the dense work is built for those too.
-    <f64 as ComplexField>::Arch::default().dispatch(
+    let (mut top, mut out) = (std::mem::take(t), std::mem::take(below));
+    top.clear();
+    top.extend(rows[..w].iter().map(|&r| x[r as usize]));
+    out.clear();
+    out.resize(rows.len() - w, T::ZERO);
+    // Where the machine has wider vectors than the ones built for, this is built for those too and picked at run time.
+    // The closure gives its vectors back, so that it is only `FnOnce`: else what is called is a shim around it, which
+    // is not inlined, and the code stays narrow.
+    (*t, *below) = <f64 as ComplexField>::Arch::default().dispatch(
         #[inline(always)]
-        || dense(l, first, w, x, t, below),
+        move || {
+            block(l, first, &mut top, &mut out);
+            (top, out)
+        },
     );
-}
-
-/// [`update`] for more than one column.
-#[inline(always)]
-fn dense<T: Scalar>(
-    l: &Factor<T>,
-    first: usize,
-    w: usize,
-    x: &mut [T],
-    t: &mut Vec<T>,
-    below: &mut Vec<T>,
-) {
-    let (rows, _) = l.column(first);
-    t.clear();
-    t.extend(rows[..w].iter().map(|&r| x[r as usize]));
-    for a in 0..w {
-        let (_, column) = l.column(first + a);
-        let top = t[a];
-        for (t, &v) in t[a + 1..].iter_mut().zip(&column[1..w - a]) {
-            *t = t.sub(v.mul(top));
-        }
-    }
-    let m = rows.len() - w;
-    below.clear();
-    below.resize(m, T::ZERO);
-    product(l, first, w, t, below);
     for (&r, &y) in rows[w..].iter().zip(below.iter()) {
         x[r as usize] = x[r as usize].sub(y);
     }
