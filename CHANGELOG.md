@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `spatial`: `transform.Rotation`, `RigidTransform`, `Slerp` and `RotationSpline`.
 - `cluster`: all of `scipy.cluster.hierarchy` and `scipy.cluster.vq`. `optimal_leaf_ordering` gives optimal orders,
   where SciPy 1.18.1 often does not.
 - `signal`: peak finding, waveforms, `max_len_seq`, the chirp z-transform and `lombscargle`.
