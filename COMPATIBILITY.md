@@ -573,6 +573,7 @@ representations are in Python.
 - **No `np.matrix`:** `csgraph_from_dense` of one gives a `csr_array`.
 - **Where SciPy fails, sciers answers:** `yen` on a graph without edges, `reverse_cuthill_mckee` of an empty matrix, and
   a masked array without a masked element.
+- **`dijkstra` on a negative cycle** raises `NegativeCycleError`, where SciPy never returns or runs out of memory.
 - **`longdouble` graphs** are not taken.
 
 ## `sparse.linalg`
