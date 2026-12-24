@@ -321,3 +321,15 @@ def test_wrong_input():
     agree(lambda: ours.dijkstra(a, limit=-1), lambda: theirs.dijkstra(b, limit=-1))
     agree(lambda: ours.connected_components(a, connection="x"), lambda: theirs.connected_components(b, connection="x"))
     agree(lambda: ours.reverse_cuthill_mckee(a.toarray()), lambda: theirs.reverse_cuthill_mckee(b.toarray()))
+
+
+def test_repeated_entries():
+    """One edge stored several times: added up for weights, and no search runs out of room."""
+    indices = nm.asarray(np.concatenate([np.zeros(50), [0, 1, 2], [2, 2, 0]]).astype(np.int32))
+    indptr = nm.asarray(np.array([0, 50, 53, 56], dtype=np.int32))
+    g = ss.csr_array((nm.ones(56), indices, indptr), shape=(3, 3))
+    assert ours.structural_rank(g) == 3
+    once = g.copy()
+    once.sum_duplicates()
+    same(ours.min_weight_full_bipartite_matching(g), ours.min_weight_full_bipartite_matching(once))
+    assert ours.depth_first_order(g, 0)[0].tolist() == [0]

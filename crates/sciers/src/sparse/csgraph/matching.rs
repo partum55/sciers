@@ -28,21 +28,24 @@ fn sides(graph: &Compressed) -> Result<(Graph, usize, usize)> {
 
 /// The algorithm of Hopcroft and Karp: the column of every row and the row of every column, or [`NONE`].
 fn hopcroft_karp(g: &Graph, rows: usize, cols: usize) -> (Vec<usize>, Vec<usize>) {
-    const FAR: usize = usize::MAX;
-    let mut x = vec![NONE; rows];
+    // Nodes are kept in 32 bits: the search jumps all over these arrays, and `sides` has checked that they fit.
+    const FREE: u32 = u32::MAX;
+    const FAR: u32 = u32::MAX;
+    let mut x = vec![FREE; rows];
     // Unmatched columns are matched with one extra row, `rows`.
-    let mut y = vec![rows; cols];
+    let mut y = vec![rows as u32; cols];
     let mut dist = vec![0; rows + 1];
     let mut queue = vec![0; rows + 1];
-    let mut stack = vec![0; rows + 1];
+    // Holds a row once for every edge that led to it, so more than all rows if edges are repeated.
+    let mut stack = Vec::new();
     let mut parents = vec![0; rows];
     loop {
         // Breadth first from the unmatched rows, over paths that alternate.
         let (mut head, mut tail) = (0, 0);
         for v in 0..rows {
-            if x[v] == NONE {
+            if x[v] == FREE {
                 dist[v] = 0;
-                queue[tail] = v;
+                queue[tail] = v as u32;
                 tail += 1;
             } else {
                 dist[v] = FAR;
@@ -50,13 +53,14 @@ fn hopcroft_karp(g: &Graph, rows: usize, cols: usize) -> (Vec<usize>, Vec<usize>
         }
         dist[rows] = FAR;
         while head < tail {
-            let v = queue[head];
+            let v = queue[head] as usize;
             head += 1;
             if dist[v] < dist[rows] {
                 for &u in &g.indices[g.row(v)] {
-                    if dist[y[u]] == FAR {
-                        dist[y[u]] = dist[v] + 1;
-                        queue[tail] = y[u];
+                    let next = y[u] as usize;
+                    if dist[next] == FAR {
+                        dist[next] = dist[v] + 1;
+                        queue[tail] = next as u32;
                         tail += 1;
                     }
                 }
@@ -67,18 +71,17 @@ fn hopcroft_karp(g: &Graph, rows: usize, cols: usize) -> (Vec<usize>, Vec<usize>
         }
         // Depth first from every unmatched row, along the layers.
         for w in 0..rows {
-            if x[w] != NONE {
+            if x[w] != FREE {
                 continue;
             }
             let mut done = false;
-            stack[0] = w;
-            let mut height = 1;
-            while height != 0 && !done {
-                height -= 1;
-                let mut v = stack[height];
+            stack.clear();
+            stack.push(w as u32);
+            while !done && let Some(v) = stack.pop() {
+                let mut v = v as usize;
                 for k in g.row(v) {
                     let mut u = g.indices[k];
-                    let next = y[u];
+                    let next = y[u] as usize;
                     // A row that is used up has no next layer.
                     if dist[v].checked_add(1) != Some(dist[next]) {
                         continue;
@@ -88,30 +91,37 @@ fn hopcroft_karp(g: &Graph, rows: usize, cols: usize) -> (Vec<usize>, Vec<usize>
                         loop {
                             // A row is on one path only in one round.
                             dist[v] = FAR;
-                            let before = x[v];
-                            y[u] = v;
-                            x[v] = u;
+                            let before = x[v] as usize;
+                            y[u] = v as u32;
+                            x[v] = u as u32;
                             u = before;
                             if v == w {
                                 break;
                             }
-                            v = parents[v];
+                            v = parents[v] as usize;
                         }
                         break;
                     }
-                    stack[height] = next;
-                    height += 1;
-                    parents[next] = v;
+                    stack.push(next as u32);
+                    parents[next] = v as u32;
                 }
             }
         }
     }
-    for row in &mut y {
-        if *row == rows {
-            *row = NONE;
-        }
-    }
-    (x, y)
+    let x = x.iter().map(|&j| if j == FREE { NONE } else { j as usize });
+    let y = y
+        .iter()
+        .map(|&i| if i as usize == rows { NONE } else { i as usize });
+    (x.collect(), y.collect())
+}
+
+/// Whether a row has two entries in the same column.
+fn repeats(g: &Graph, rows: usize, cols: usize) -> bool {
+    let mut last = vec![NONE; cols];
+    (0..rows).any(|i| {
+        g.row(i)
+            .any(|k| std::mem::replace(&mut last[g.indices[k]], i) == i)
+    })
 }
 
 /// A largest set of edges of a bipartite graph without common ends, whose rows are one side and columns the other:
@@ -259,9 +269,13 @@ impl Lapjv<'_> {
 }
 
 /// The column of every row in a matching of all rows with the smallest sum of weights, `int32`. There must be no more
-/// rows than columns and no column twice in a row, and every row must be matchable.
+/// rows than columns, and every row must be matchable. Entries of the same position are added up.
 pub fn min_weight_matching(graph: &Compressed) -> Result<Array> {
     let (mut g, rows, cols) = sides(graph)?;
+    // The search counts on a column at most once in a row.
+    if repeats(&g, rows, cols) {
+        return min_weight_matching(&graph.sum_duplicates()?);
+    }
     g.weights = crate::sparse::value::elements::<f64>(graph.data())?[..g.indices.len()].to_vec();
     if rows > cols || hopcroft_karp(&g, rows, cols).0.contains(&NONE) {
         return Err(infeasible());

@@ -353,18 +353,33 @@ pub fn floyd_warshall(
             *p = i as i32;
         }
     }
+    // Copies of row `k`, which its own round does not change, so that the loops over the other rows use vector units.
+    let mut via = vec![0.0; n];
+    let mut via_pred = vec![NO_NODE; if predecessors { n } else { 0 }];
     for k in 0..n {
+        via.copy_from_slice(&dist[k * n..(k + 1) * n]);
+        if predecessors {
+            via_pred.copy_from_slice(&pred[k * n..(k + 1) * n]);
+        }
         for i in 0..n {
-            if dist[i * n + k] == f64::INFINITY {
+            let to_k = dist[i * n + k];
+            if i == k || to_k == f64::INFINITY {
                 continue;
             }
-            for j in 0..n {
-                let through = dist[i * n + k] + dist[k * n + j];
-                if through < dist[i * n + j] {
-                    dist[i * n + j] = through;
-                    if predecessors {
-                        pred[i * n + j] = pred[k * n + j];
+            let row = &mut dist[i * n..(i + 1) * n];
+            if predecessors {
+                let pred = &mut pred[i * n..(i + 1) * n];
+                for (((d, p), &rest), &before) in row.iter_mut().zip(pred).zip(&via).zip(&via_pred)
+                {
+                    let through = to_k + rest;
+                    if through < *d {
+                        (*d, *p) = (through, before);
                     }
+                }
+            } else {
+                for (d, &rest) in row.iter_mut().zip(&via) {
+                    let through = to_k + rest;
+                    *d = if through < *d { through } else { *d };
                 }
             }
         }
