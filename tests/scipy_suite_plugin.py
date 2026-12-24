@@ -872,11 +872,15 @@ def sin(x):  # the sparse stand-ins take operators too
 def into(x):
     if "_ours" in getattr(x, "__dict__", ()) and type(type(x)) is StandIn:
         return x._ours
-    if type(x).__module__.startswith("scipy.") and isinstance(x, THEIR_OPERATOR):  # made by SciPy itself, such as the operators of its ``expm``
+    # An operator that SciPy itself made, such as those of its ``expm``, or an object that works as one, such as the
+    # Jacobian of ``newton_krylov``.
+    if type(x).__module__.startswith("scipy.") and hasattr(x, "matvec") and hasattr(x, "shape"):
         def call(name):
-            return lambda v: operator_in(getattr(x, name)(out(v)))
+            if hasattr(x, name):
+                return lambda v: operator_in(getattr(x, name)(out(v)))
+            return None
 
-        dtype = None if x.dtype is None else numers.dtype(np.dtype(x.dtype).name)
+        dtype = None if getattr(x, "dtype", None) is None else numers.dtype(np.dtype(x.dtype).name)
         return LinearOperator(x.shape, call("matvec"), call("rmatvec"), call("matmat"), dtype, call("rmatmat"))
     return into_dense(x)
 

@@ -547,7 +547,7 @@ representations are in Python.
 | `cg`, `cgs`, `bicg`, `bicgstab`, `gmres`, `lgmres`, `gcrotmk`, `minres`, `qmr`, `tfqmr` | yes | yes |
 | `lsqr`, `lsmr` | yes | yes |
 | `onenormest`, `expm_multiply`, `funm_multiply_krylov` | yes | yes |
-| `expm`, `norm`, `matrix_power`, `LaplacianNd`, `is_sptriangular`, `spbandwidth` | no | yes |
+| `expm`, `norm`, `matrix_power`, `LaplacianNd` | no | yes |
 
 The iterations are in Rust. Sparse and dense matrices are used as they are; operators written in Python are called back,
 with `numers` arrays.

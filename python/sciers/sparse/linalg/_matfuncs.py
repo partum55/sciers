@@ -9,13 +9,11 @@ from ...linalg import expm as _dense_expm
 from ...linalg import solve as _dense_solve
 from .._base import SparseEfficiencyWarning, issparse
 from .._construct import eye_array
-from .._csr import csr_array
 from .._extract import tril
 from .._sputils import _todata, isintlike
 from ._interface import LinearOperator, _native, aslinearoperator
 
-__all__ = ["expm", "expm_multiply", "funm_multiply_krylov", "is_sptriangular", "matrix_power", "norm", "onenormest",
-           "spbandwidth"]
+__all__ = ["expm", "expm_multiply", "funm_multiply_krylov", "matrix_power", "norm", "onenormest"]
 
 
 def _signs(n):
@@ -273,7 +271,7 @@ def expm(A):
     return _sparse_expm(A)
 
 
-# -- powers, norms and structure ------------------------------------------------------------------------------------
+# -- powers and norms ------------------------------------------------------------------------------------
 
 def matrix_power(A, power):
     """Raise a square matrix to the integer power, `power`."""
@@ -371,47 +369,3 @@ def norm(x, ord=None, axis=None):
             raise ValueError("Invalid norm order for vectors.") from e
         return np.power(abs(x).power(ord).sum(axis=a), 1 / ord)
     raise ValueError("Improper number of dimensions to norm.")
-
-
-def is_sptriangular(A):
-    """Check if sparse A is in triangular form: ``(lower, upper)``."""
-    if not (issparse(A) and A.format in ("csc", "csr", "coo", "dia", "dok", "lil")):
-        warnings.warn("is_sptriangular needs sparse and not BSR format. Converting to CSR.", SparseEfficiencyWarning,
-             stacklevel=2)
-        A = csr_array(A)
-    if A.format == "dia":
-        return A.offsets.max() <= 0, A.offsets.min() >= 0
-    elif A.format == "coo":
-        rows, cols = A.coords
-        return (cols <= rows).all(), (cols >= rows).all()
-    elif A.format == "dok":
-        keys = list(A.keys())
-        return all(c <= r for r, c in keys), all(c >= r for r, c in keys)
-    elif A.format == "lil":
-        lower = all(col <= row for row, cols in enumerate(A.rows) for col in cols)
-        upper = all(col >= row for row, cols in enumerate(A.rows) for col in cols)
-        return lower, upper
-    major = np.repeat(np.arange(len(A.indptr) - 1), np.diff(A.indptr))
-    minor = A.indices[:A.indptr[-1]]
-    before, after = (minor <= major).all(), (minor >= major).all()
-    return (before, after) if A.format == "csr" else (after, before)
-
-
-def spbandwidth(A):
-    """Return the lower and upper bandwidth of a 2D numeric array: ``(below, above)``."""
-    if not (issparse(A) and A.format in ("csc", "csr", "coo", "dia", "dok")):
-        warnings.warn("spbandwidth needs sparse format not LIL and BSR. Converting to CSR.", SparseEfficiencyWarning,
-             stacklevel=2)
-        A = csr_array(A)
-    if A.format == "dia":
-        return max(0, -A.offsets.min().item()), max(0, A.offsets.max().item())
-    if A.format in ("csc", "csr"):
-        gap = np.repeat(np.arange(len(A.indptr) - 1), np.diff(A.indptr)) - A.indices[:A.indptr[-1]]
-        if A.format == "csr":
-            gap = -gap
-    elif A.format == "coo":
-        gap = A.coords[1] - A.coords[0]
-    else:
-        gap = [0, *(c - r for r, c in A.keys())]  # noqa: SIM118 - the keys of a sparse array
-        return -min(gap), max(gap)
-    return max(-np.min(gap).item(), 0), max(np.max(gap).item(), 0)

@@ -1,5 +1,6 @@
 """``scipy.sparse.linalg``: linear operators, iterative solvers and functions of matrices, against SciPy."""
 
+import pickle
 import warnings
 
 import numers
@@ -211,6 +212,13 @@ def test_linear_operator(form):
         m @ numers.ones(5)
 
 
+def test_numpy_and_pickle():
+    A, b = matrix(20, "spd"), np.arange(20.0)
+    solved(ours.cg(A, b, rtol=1e-10), theirs.cg(A, b, rtol=1e-10))
+    op = pickle.loads(pickle.dumps(ours.aslinearoperator(numers.asarray(A)) * 2))
+    np.testing.assert_allclose(np.asarray(op @ numers.asarray(b)), 2 * A @ b)
+
+
 def test_subclass():
     class Doubling(ours.LinearOperator):
         def __init__(self):
@@ -337,16 +345,11 @@ def test_laplacian_nd(boundary):
         np.testing.assert_allclose(np.asarray(m @ numers.asarray(x)), expected @ x)
 
 
-def test_powers_and_structure():
+def test_matrix_power():
     A = matrix(8) * (rng.random((8, 8)) < 0.5)
     a, m = both(A, "csr_array")
     for p in range(5):
         np.testing.assert_allclose(ours.matrix_power(m, p).toarray(), theirs.matrix_power(a, p).toarray())
-    for form in ["csr_array", "csc_array", "coo_array", "dia_array", "dok_array", "lil_array"]:
-        for B in (A, np.triu(A), np.tril(A, 2)):
-            a, m = both(B, form)
-            assert ours.spbandwidth(m) == theirs.spbandwidth(a) if form != "lil_array" else True
-            assert tuple(map(bool, ours.is_sptriangular(m))) == tuple(map(bool, theirs.is_sptriangular(a)))
 
 
 def test_laplacian_operator():
@@ -357,3 +360,14 @@ def test_laplacian_operator():
             expected = sciers.sparse.csgraph.laplacian(graph, **kwargs)
             found = sciers.sparse.csgraph.laplacian(graph, form="lo", **kwargs)
             np.testing.assert_allclose(found @ x, expected @ x)
+
+
+@pytest.mark.parametrize("name", ["lgmres", "gcrotmk", "gmres"])
+def test_breakdown(name):
+    """A nilpotent matrix, whose Krylov space leaves a rank deficient least squares problem."""
+    A = np.triu(np.ones((4, 4)), 1)
+    for b in np.tril(np.ones((4, 4))):
+        expected = getattr(theirs, name)(A, b, maxiter=1)[0]
+        found = getattr(ours, name)(numers.asarray(A), numers.asarray(b), maxiter=1)[0]
+        np.testing.assert_allclose(np.linalg.norm(A @ np.asarray(found) - b), np.linalg.norm(A @ expected - b),
+                                   atol=1e-10)

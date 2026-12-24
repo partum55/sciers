@@ -152,31 +152,20 @@ class LaplacianNd(LinearOperator):
         N = len(grid_shape)
         X = x.reshape(grid_shape + (-1,))
         Y = -2 * N * X
+        periodic = self.boundary_conditions == 'periodic'
         for i in range(N):
-            Y += np.roll(X, 1, axis=i)
-            Y += np.roll(X, -1, axis=i)
-            if self.boundary_conditions in ('neumann', 'dirichlet'):
-                Y[(slice(None),)*i + (0,) + (slice(None),)*(N-i-1)
-                  ] -= np.roll(X, 1, axis=i)[
-                    (slice(None),) * i + (0,) + (slice(None),) * (N-i-1)
-                ]
-                Y[
-                    (slice(None),) * i + (-1,) + (slice(None),) * (N-i-1)
-                ] -= np.roll(X, -1, axis=i)[
-                    (slice(None),) * i + (-1,) + (slice(None),) * (N-i-1)
-                ]
+            def along(part, i=i):
+                return (slice(None),) * i + (part,)
 
-                if self.boundary_conditions == 'neumann':
-                    Y[
-                        (slice(None),) * i + (0,) + (slice(None),) * (N-i-1)
-                    ] += np.roll(X, 0, axis=i)[
-                        (slice(None),) * i + (0,) + (slice(None),) * (N-i-1)
-                    ]
-                    Y[
-                        (slice(None),) * i + (-1,) + (slice(None),) * (N-i-1)
-                    ] += np.roll(X, 0, axis=i)[
-                        (slice(None),) * i + (-1,) + (slice(None),) * (N-i-1)
-                    ]
+            # The neighbours on both sides, by slices: ``roll`` costs far more.
+            Y[along(slice(1, None))] += X[along(slice(None, -1))]
+            Y[along(slice(None, -1))] += X[along(slice(1, None))]
+            if periodic:
+                Y[along(0)] += X[along(-1)]
+                Y[along(-1)] += X[along(0)]
+            elif self.boundary_conditions == 'neumann':
+                Y[along(0)] += X[along(0)]
+                Y[along(-1)] += X[along(-1)]
 
         return Y.reshape(-1, X.shape[-1])
 

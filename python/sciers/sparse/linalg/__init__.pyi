@@ -15,7 +15,6 @@ __all__ = [
     "funm_multiply_krylov",
     "gcrotmk",
     "gmres",
-    "is_sptriangular",
     "lgmres",
     "lsmr",
     "lsqr",
@@ -24,6 +23,5 @@ __all__ = [
     "norm",
     "onenormest",
     "qmr",
-    "spbandwidth",
     "tfqmr",
 ]
