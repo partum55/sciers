@@ -219,10 +219,16 @@ def lmbda(v, x):
     return values[:n + 1], slopes
 
 
+def _room(count):
+    """``count``, if there is memory for so many zeros: the core would end the process where there is not."""
+    _nm.empty(count, dtype=_nm.complex128)  # raises MemoryError, as SciPy does
+    return count
+
+
 def _positive(nt):
     if _nm.ndim(nt) or int(nt) != nt or nt <= 0:
         raise ValueError("Arguments must be scalar positive integer.")
-    return int(nt)
+    return _room(int(nt))
 
 
 def jnyn_zeros(n, nt):
@@ -233,13 +239,14 @@ def jnyn_zeros(n, nt):
         raise ValueError("Arguments must be integers.")
     if nt <= 0:
         raise ValueError("nt > 0")
-    return tuple(_special.real_zeros(kind, abs(int(n)), int(nt)) for kind in ("j", "jp", "y", "yp"))
+    n, nt = abs(int(n)), _room(int(nt))
+    return tuple(_special.real_zeros(kind, n, nt) for kind in ("j", "jp", "y", "yp"))
 
 
 def _zeros_of(kind, n, nt):
     if _nm.ndim(n) or _nm.ndim(nt) or int(n) != n or int(nt) != nt or nt <= 0:
         raise ValueError("Arguments must be integers, and nt > 0.")
-    return _special.real_zeros(kind, abs(int(n)), int(nt))
+    return _special.real_zeros(kind, abs(int(n)), _room(int(nt)))
 
 
 def jn_zeros(n, nt):

@@ -301,3 +301,9 @@ def test_errors():
         so.lmbda(-1, 1.0)
     out = nm.empty(2, dtype=nm.complex128)
     assert so.jv(1, [1j, 2j], out=out) is out
+
+
+@pytest.mark.parametrize("name", ["ai_zeros", "erf_zeros", "fresnel_zeros", "kelvin_zeros", "y0_zeros"])
+def test_more_zeros_than_memory_holds(name):
+    with pytest.raises(MemoryError):
+        getattr(so, name)(10**13)

@@ -4,6 +4,7 @@ import numers as _nm
 
 from .._sciers import _special
 from ._base import _elementwise
+from ._bessel import _room
 
 __all__ = ["erf_zeros", "fresnel", "fresnel_zeros", "fresnelc_zeros", "fresnels_zeros", "modfresnelm",
            "modfresnelp", "shichi", "spence", "voigt_profile", "wofz"]
@@ -24,7 +25,7 @@ modfresnelm = _elementwise("modfresnelm", "x", "The conjugates of ``modfresnelp(
 def _zeros(kind, nt):
     if _nm.ndim(nt) or int(nt) != nt or nt <= 0:
         raise ValueError("Argument must be positive scalar integer.")
-    return _special.complex_zeros(kind, int(nt))
+    return _special.complex_zeros(kind, _room(int(nt)))
 
 
 def erf_zeros(nt):
