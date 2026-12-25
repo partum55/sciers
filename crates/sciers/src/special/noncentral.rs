@@ -138,7 +138,7 @@ fn beta_sum(mu: f64, s: f64, (a, b): (f64, f64), (x, y): (f64, f64), upper: bool
 
 /// The distribution function and its complement of the noncentral chi-square distribution with
 /// `k > 0` degrees of freedom, for finite arguments.
-pub(super) fn chi_square(x: f64, k: f64, nc: f64) -> (f64, f64) {
+pub(crate) fn chi_square(x: f64, k: f64, nc: f64) -> (f64, f64) {
     if nc == 0.0 {
         return (chdtr(k, x), chdtrc(k, x));
     }

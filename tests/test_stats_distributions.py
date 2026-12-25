@@ -1,0 +1,292 @@
+"""The distributions of ``sciers.stats`` against those of ``scipy.stats``."""
+
+import pickle
+import warnings
+
+import numers as nm
+import numpy as np
+import pytest
+import sciers.stats as st
+import scipy.stats as sp
+
+rng = np.random.default_rng(11)
+
+
+def values(x):
+    """A NumPy copy of an array of either library."""
+    return np.asarray(x.tolist() if hasattr(x, "tolist") else x, dtype=float)
+
+
+# Name, shapes and the relative error that is allowed next to SciPy.
+CONTINUOUS = [
+    ("norm", (), 1e-13), ("expon", (), 1e-13), ("uniform", (), 1e-13), ("cauchy", (), 1e-13),
+    ("halfnorm", (), 1e-13), ("laplace", (), 1e-13), ("logistic", (), 1e-13), ("rayleigh", (), 1e-13),
+    ("gumbel_r", (), 1e-13), ("gumbel_l", (), 1e-13), ("gamma", (0.3,), 1e-12), ("gamma", (7.5,), 1e-12),
+    ("gamma", (400.0,), 1e-11), ("erlang", (3,), 1e-12), ("chi2", (1.0,), 1e-12), ("chi2", (31.0,), 1e-12),
+    ("chi", (4.0,), 1e-12), ("t", (1.0,), 1e-12), ("t", (7.3,), 1e-12), ("t", (np.inf,), 1e-12),
+    ("invgamma", (2.5,), 1e-12), ("lognorm", (0.8,), 1e-12), ("pareto", (4.6,), 1e-12),
+    ("weibull_min", (1.7,), 1e-12), ("weibull_max", (0.6,), 1e-12), ("beta", (0.4, 0.7), 1e-11),
+    ("beta", (30.0, 3.0), 1e-11), ("f", (5.0, 12.0), 1e-11), ("truncnorm", (-1.0, 4.0), 1e-11),
+    ("truncnorm", (6.0, 9.0), 1e-9),
+]
+DISCRETE = [
+    ("binom", (20, 0.3)), ("binom", (1000, 0.91)), ("bernoulli", (0.2,)), ("betabinom", (30, 2.5, 4.0)),
+    ("nbinom", (4.5, 0.3)), ("betanbinom", (7, 6.5, 3.0)), ("geom", (0.02,)), ("hypergeom", (500, 60, 100)),
+    ("nhypergeom", (60, 20, 11)), ("logser", (0.6,)), ("poisson", (0.4,)), ("poisson", (250.0,)),
+    ("planck", (0.3,)), ("boltzmann", (0.7, 19)), ("randint", (-7, 30)), ("zipf", (2.3,)),
+    ("zipfian", (1.2, 300)), ("dlaplace", (0.4,)), ("skellam", (8.0, 3.0)), ("yulesimon", (2.5,)),
+    ("nchypergeom_fisher", (140, 80, 60, 0.5)), ("nchypergeom_wallenius", (140, 80, 60, 2.5)),
+]
+
+
+def ids(cases):
+    return [f"{c[0]}{c[1]}" for c in cases]
+
+
+@pytest.mark.parametrize("name, shapes, rtol", CONTINUOUS, ids=ids(CONTINUOUS))
+def test_continuous(name, shapes, rtol):
+    ours, theirs = getattr(st, name), getattr(sp, name)
+    q = np.concatenate([rng.uniform(0, 1, 40), [1e-5, 0.5, 1 - 1e-5]])
+    x = theirs.ppf(q, *shapes, loc=1.5, scale=2.0)
+    x = np.concatenate([x, [-1e3, 0.0, 1.5, 3.5, 1e3]])
+    for method in ["pdf", "logpdf", "cdf", "sf", "logcdf", "logsf"]:
+        got = values(getattr(ours, method)(x, *shapes, loc=1.5, scale=2.0))
+        want = getattr(theirs, method)(x, *shapes, loc=1.5, scale=2.0)
+        # The logarithm of a probability near one is as determined as the probability is.
+        np.testing.assert_allclose(got, want, rtol=rtol * 10, atol=1e-15 if method.startswith("log") else 1e-300,
+                                   err_msg=method)
+    for method in ["ppf", "isf"]:
+        got = values(getattr(ours, method)(q, *shapes, loc=1.5, scale=2.0))
+        want = getattr(theirs, method)(q, *shapes, loc=1.5, scale=2.0)
+        np.testing.assert_allclose(got, want, rtol=max(rtol * 100, 1e-8), atol=1e-12, err_msg=method)
+    # The quantile inverts the distribution function, and the two tails add to one.
+    np.testing.assert_allclose(values(ours.cdf(ours.ppf(q, *shapes), *shapes)), q, rtol=1e-6, atol=1e-13)
+    np.testing.assert_allclose(values(ours.cdf(x, *shapes)) + values(ours.sf(x, *shapes)), 1.0, rtol=1e-13)
+
+
+@pytest.mark.parametrize("name, shapes", DISCRETE, ids=ids(DISCRETE))
+def test_discrete(name, shapes):
+    ours, theirs = getattr(st, name), getattr(sp, name)
+    q = np.concatenate([rng.uniform(0, 1, 30), [1e-6, 0.5, 1 - 1e-6]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        k = theirs.ppf(q, *shapes)
+        k = np.unique(np.concatenate([k, k + 1, [-3.0, 0.0, 1.0]]))
+        for method in ["pmf", "cdf", "sf", "logpmf", "logcdf", "logsf"]:
+            got = values(getattr(ours, method)(k, *shapes))
+            want = getattr(theirs, method)(k, *shapes)
+            # SciPy's far tails of some of these have few correct digits: see the test below.
+            keep = ~np.isnan(want) & ((want > -12) if method.startswith("log") else want > 1e-8)
+            np.testing.assert_allclose(got[keep], want[keep], rtol=1e-8, atol=1e-10 if "wallenius" in name else 1e-14, err_msg=method)
+        for method in ["ppf", "isf"]:
+            got = values(getattr(ours, method)(q, *shapes))
+            np.testing.assert_array_equal(got, getattr(theirs, method)(q, *shapes), err_msg=method)
+
+
+def test_where_scipy_is_inexact():
+    """The values are those of the definitions, summed with 40 digits."""
+    for got, want in [
+        (st.nchypergeom_fisher.logsf(47, 140, 80, 60, 0.5), -24.96450252510484),
+        (st.nchypergeom_wallenius.sf(59, 140, 80, 60, 2.5), 7.592882665780527e-12),
+        (st.zipf.logsf(5192476, 2.3), -20.723265751403904),
+        (st.truncnorm.entropy(6, 9), -0.8423826058259509),
+        (st.nchypergeom_wallenius.stats(140, 80, 60, 2.5, moments="k"), -0.015934686360862246),
+        (st.skellam.logsf(29, 8, 3), -22.22264801754808),
+        (st.f.sf(746.61984031, 5, 12, loc=1.5, scale=2), 1.0000000000343377e-12),
+    ]:
+        assert float(got) == pytest.approx(want, rel=1e-8)
+    # Between whole numbers a distribution function has the value of the one below, which SciPy's do not all.
+    for name, shapes in [(c[0], c[1]) for c in DISCRETE]:
+        d = getattr(st, name)
+        low = float(d.support(*shapes)[0])
+        low = 0.0 if not np.isfinite(low) else low
+        for method in ["cdf", "sf", "logcdf", "logsf"]:
+            f = getattr(d, method)
+            assert float(f(low + 1.5, *shapes)) == float(f(low + 1, *shapes)), (name, method)
+        assert float(d.pmf(low + 1.5, *shapes)) == 0, name
+    np.testing.assert_allclose(float(st.truncnorm.cdf(1 + 1e-10, 1, 2)), 1.780438742827994e-10, rtol=1e-6)
+
+
+@pytest.mark.parametrize("name, shapes", [c[:2] for c in CONTINUOUS] + DISCRETE, ids=ids(CONTINUOUS + DISCRETE))
+def test_statistics(name, shapes):
+    ours, theirs = getattr(st, name), getattr(sp, name)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # Some of SciPy's have fewer digits: see the values below.
+        loose = 1e3 if name in ("truncnorm", "nchypergeom_wallenius") else 1
+        got, want = ours.stats(*shapes, moments="mvsk"), theirs.stats(*shapes, moments="mvsk")
+        for g, w, what in zip(got, want, "mvsk"):
+            np.testing.assert_allclose(float(g), w, rtol=1e-7 * loose, atol=1e-7 * loose, err_msg=what)
+        np.testing.assert_allclose(float(ours.entropy(*shapes)), theirs.entropy(*shapes), rtol=1e-8 * loose,
+                                   atol=1e-9 * loose)
+        np.testing.assert_allclose(float(ours.moment(3, *shapes)), theirs.moment(3, *shapes), rtol=1e-7, atol=1e-7)
+    assert [float(v) for v in ours.support(*shapes)] == [float(v) for v in theirs.support(*shapes)]
+
+
+SAMPLED = [c[:2] for c in CONTINUOUS] + [c for c in DISCRETE if not c[0].startswith("nchypergeom")]
+
+
+@pytest.mark.parametrize("name, shapes", SAMPLED, ids=ids(SAMPLED))
+def test_a_seed_gives_scipys_samples(name, shapes):
+    for theirs_rng, ours_rng in [(np.random.default_rng(7), nm.random.default_rng(7)),
+                                 (np.random.RandomState(7), nm.random.RandomState(7))]:
+        want = getattr(sp, name).rvs(*shapes, size=20, random_state=theirs_rng)
+        got = getattr(st, name).rvs(*shapes, size=20, random_state=ours_rng)
+        np.testing.assert_allclose(values(got), want, rtol=1e-10)
+    assert np.ndim(getattr(st, name).rvs(*shapes, random_state=3)) == 0
+
+
+def test_broadcasting_and_bad_arguments():
+    got = st.gamma.cdf([1.0, 2.0], [[1.0], [2.0], [-1.0]], scale=[1.0, 2.0])
+    want = sp.gamma.cdf([1.0, 2.0], [[1.0], [2.0], [-1.0]], scale=[1.0, 2.0])
+    np.testing.assert_allclose(values(got), want, rtol=1e-14)
+    assert np.isnan(st.norm.pdf(0, scale=-1)) and np.isnan(st.binom.pmf(1, -1, 0.5)) and np.isnan(st.norm.cdf(np.nan))
+    assert values(st.norm.pdf([])).shape == (0,) and values(st.poisson.pmf([], 2)).shape == (0,)
+    assert values(st.norm.rvs(size=0)).shape == (0,)
+    with pytest.raises(ValueError, match="Domain error"):
+        st.norm.rvs(scale=-1)
+    with pytest.raises(TypeError):
+        st.gamma.pdf(1.0)
+
+
+def test_frozen_and_pickled():
+    frozen = st.gamma(2.0, loc=1, scale=3)
+    assert float(frozen.mean()) == 7.0
+    again = pickle.loads(pickle.dumps(frozen))
+    assert float(again.cdf(4.0)) == float(frozen.cdf(4.0))
+    for name in ["norm", "beta", "binom", "poisson_binom", "nchypergeom_fisher"]:
+        d = pickle.loads(pickle.dumps(getattr(st, name)))
+        assert d.name == name and d.shapes == getattr(sp, name).shapes
+
+
+def test_poisson_binom():
+    p = rng.uniform(0, 1, 30)
+    k = np.arange(-1, 32)
+    for method in ["pmf", "cdf", "sf"]:
+        np.testing.assert_allclose(values(getattr(st.poisson_binom, method)(k, p)),
+                                   getattr(sp.poisson_binom, method)(k, p), atol=1e-13)
+    rows = rng.uniform(0, 1, (3, 4))
+    np.testing.assert_allclose(values(st.poisson_binom.mean(rows)), sp.poisson_binom.mean(rows))
+    np.testing.assert_allclose(values(st.poisson_binom(rows).pmf(2)), sp.poisson_binom(rows).pmf(2))
+
+
+def test_subclasses():
+    class Triangle(st.rv_continuous):
+        def _pdf(self, x, c):
+            return nm.where(x < c, 2 * x / c, 2 * (1 - x) / (1 - c))
+
+    class Theirs(sp.rv_continuous):
+        def _pdf(self, x, c):
+            return np.where(x < c, 2 * x / c, 2 * (1 - x) / (1 - c))
+
+    ours, theirs = Triangle(a=0, b=1), Theirs(a=0, b=1)
+    assert ours.shapes == "c"
+    for method in ["pdf", "cdf", "sf"]:
+        np.testing.assert_allclose(values(getattr(ours, method)([0.1, 0.5, 0.9], 0.3)),
+                                   getattr(theirs, method)([0.1, 0.5, 0.9], 0.3), rtol=1e-8)
+    np.testing.assert_allclose(float(ours.ppf(0.4, 0.3)), theirs.ppf(0.4, 0.3), rtol=1e-8)
+    np.testing.assert_allclose(float(ours.var(0.3)), theirs.var(0.3), rtol=1e-8)
+    np.testing.assert_allclose(float(ours.entropy(0.3)), theirs.entropy(0.3), rtol=1e-8)
+    np.testing.assert_allclose(float(ours.expect(lambda x: x * x, args=(0.3,))),
+                               theirs.expect(lambda x: x * x, args=(0.3,)), rtol=1e-8)
+    assert 0 < float(ours.rvs(0.3, random_state=1)) < 1
+
+    class Die(st.rv_discrete):
+        def _pmf(self, k):
+            return nm.full(k.shape, 1 / 6)
+
+    die = Die(a=1, b=6)
+    np.testing.assert_allclose(values(die.cdf([1, 3, 6])), [1 / 6, 0.5, 1.0])
+    assert float(die.ppf(0.5)) == 3 and float(die.mean()) == pytest.approx(3.5)
+
+    loaded = st.rv_discrete(values=([1, 2, 5], [0.2, 0.3, 0.5]))
+    theirs = sp.rv_discrete(values=([1, 2, 5], [0.2, 0.3, 0.5]))
+    for method, x in [("pmf", [1, 3, 5]), ("cdf", [0, 2, 9]), ("ppf", [0.1, 0.4, 1.0])]:
+        np.testing.assert_allclose(values(getattr(loaded, method)(x)), getattr(theirs, method)(x))
+    assert float(loaded.mean()) == theirs.mean() and float(loaded.entropy()) == pytest.approx(theirs.entropy())
+
+
+def test_histogram():
+    data = rng.normal(size=1000)
+    histogram = np.histogram(data, bins=30)
+    ours = st.rv_histogram(nm.histogram(nm.asarray(data.tolist()), bins=30), density=False)
+    theirs = sp.rv_histogram(histogram, density=False)
+    x = np.linspace(-4, 4, 41)
+    for method in ["pdf", "cdf", "sf"]:
+        np.testing.assert_allclose(values(getattr(ours, method)(x)), getattr(theirs, method)(x), atol=1e-12)
+    np.testing.assert_allclose(values(ours.ppf([0.01, 0.5, 0.99])), theirs.ppf([0.01, 0.5, 0.99]))
+    np.testing.assert_allclose([float(ours.mean()), float(ours.var()), float(ours.entropy())],
+                               [theirs.mean(), theirs.var(), theirs.entropy()])
+
+
+def test_expect():
+    for name, shapes in [("norm", ()), ("gamma", (2.0,)), ("poisson", (3.5,)), ("skellam", (3.0, 4.0))]:
+        ours, theirs = getattr(st, name), getattr(sp, name)
+        got = ours.expect(lambda x: x * x, args=shapes, loc=1, lb=0, ub=8, conditional=True)
+        want = theirs.expect(lambda x: x * x, args=shapes, loc=1, lb=0, ub=8, conditional=True)
+        np.testing.assert_allclose(float(got), want, rtol=1e-8)
+
+
+FITTED = [("norm", ()), ("expon", ()), ("uniform", ()), ("gamma", (2.5,)), ("beta", (2.0, 3.0)),
+          ("lognorm", (0.6,)), ("weibull_min", (1.8,)), ("gumbel_r", ()), ("gumbel_l", ()), ("halfnorm", ()),
+          ("laplace", ()), ("logistic", ()), ("pareto", (2.5,)), ("rayleigh", ()), ("cauchy", ()), ("t", (5.0,)),
+          ("truncnorm", (-1.0, 2.0))]
+# What is fixed for a second fit, of what each distribution allows.
+FIXED = [{}, {"floc": 0.0}, {"fscale": 2.0}]
+
+
+@pytest.mark.parametrize("name, shapes", FITTED, ids=ids(FITTED))
+def test_fit(name, shapes):
+    ours, theirs = getattr(st, name), getattr(sp, name)
+    data = theirs.rvs(*shapes, loc=0.5, scale=2.0, size=300, random_state=np.random.default_rng(3))
+    for fixed in FIXED:
+        kwds = dict(fixed)
+        if kwds.get("floc") == 0.0:
+            # The data must be in the support.
+            kwds["floc"] = 0.0 if data.min() > 0 else float(data.min()) - 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                want = theirs.fit(data, **kwds)
+            except (ValueError, RuntimeError) as error:
+                with pytest.raises((ValueError, RuntimeError)) as raised:
+                    ours.fit(data.tolist(), **kwds)
+                assert type(raised.value).__name__ == type(error).__name__
+                continue
+            got = ours.fit(data.tolist(), **kwds)
+        # Both solve for the least of the same function, which the data may hardly determine.
+        ours_value, their_value = theirs.nnlf([float(v) for v in got], data), theirs.nnlf(want, data)
+        assert ours_value <= their_value + 1e-6 * abs(their_value), (fixed, got, want)
+
+
+def test_fit_by_moments():
+    data = sp.gamma.rvs(2.0, size=200, random_state=np.random.default_rng(3))
+    got = st.gamma.fit(data.tolist(), method="mm")
+    np.testing.assert_allclose([float(v) for v in got], sp.gamma.fit(data, method="mm"), rtol=1e-4)
+
+
+def test_not_yet():
+    with pytest.raises(ValueError):
+        st.norm.fit([1.0, np.nan])
+
+
+def test_shapes_far_out():
+    """Against sums and integrals with 40 digits or more."""
+    np.testing.assert_allclose(values(st.chi.stats(300, moments="k")), 8.374911606132644e-06, rtol=1e-6)
+    np.testing.assert_allclose(values(st.truncnorm.stats(30, 40, moments="mvsk")),
+                               [30.033259667433676, 0.001103771511890091, 1.993417152142681, 5.947524020636318],
+                               rtol=1e-9)
+    np.testing.assert_allclose(values(st.truncnorm.stats(1e5, 2e5, moments="v")), 1e-10, rtol=1e-6)
+    # Too long to sum on one side of the mean, so the other is summed.
+    assert float(st.betabinom.cdf(1, 1e10, 1e-10, 300)) == pytest.approx(0.999999998367338, rel=1e-8)
+    assert np.isnan(st.binom.pmf(1, 2.5, 0.5)) and np.isnan(st.binom.logcdf(5, 1, 2))
+
+
+def test_tails_and_single_points():
+    """Against sums with 60 digits."""
+    for k, p in [(20, 1e-10), (3, 0.5), (500, 0.999)]:
+        got = float(st.logser.sf(k, p))
+        direct = -sum(p**j / j for j in range(k + 1, k + 40000)) / np.log1p(-p)
+        assert got == pytest.approx(direct, rel=1e-9, abs=0), (k, p)
+    assert float(st.logser.isf(1e-300, 1e-10)) == 30
+    assert float(st.hypergeom.isf(0.5, 20, 20, 0)) == 0 and float(st.hypergeom.ppf(0.5, 20, 20, 3)) == 3

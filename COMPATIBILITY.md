@@ -891,6 +891,57 @@ Differences:
 - **A real `eigs` with a complex `sigma` and `return_eigenvectors=False`** gives the eigenvalues; SciPy gives zeros.
 - `longdouble` and object arrays are not taken.
 
+## `stats`
+
+### Distributions
+
+| SciPy | Rust (`sciers::stats::distributions`) | Python (`sciers.stats`) |
+| --- | --- | --- |
+| all 21 discrete distributions | yes | yes |
+| `norm`, `t`, `chi`, `chi2`, `f`, `beta`, `gamma`, `erlang`, `invgamma`, `expon`, `uniform`, `lognorm`, `truncnorm`, `cauchy`, `halfnorm`, `laplace`, `logistic`, `pareto`, `rayleigh`, `weibull_min`, `weibull_max`, `gumbel_r`, `gumbel_l` | yes | yes |
+| `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram`, subclasses of users | no | yes |
+| `fit`, `expect`, `moment`, `stats`, `entropy`, `interval`, `support`, `rvs` | `stats`, `entropy`, `support` | yes |
+
+The functions of the built-in distributions are in the Rust core, in the standard form (no `loc` and `scale`); the
+classes with their argument checks, generic methods, samplers and fits are in Python. A seed or a generator of
+`numers.random` gives the samples that SciPy's gives with that of NumPy, except as noted below.
+
+#### Differences
+
+- **Noncentral hypergeometric samples** are drawn by inverting the distribution function, so a seed gives other samples
+  than SciPy's. SciPy's samplers are not to be used outside of it.
+- **`rvs` without `rng`** draws from the global state of `numers.random`, which `np.random.seed` does not set.
+- **Values, where SciPy's are wrong or have few digits**, are those of the definitions: discrete distribution functions
+  between whole numbers, far tails of `skellam`, `zipf`, the noncentral hypergeometric distributions, `binom` (`isf`),
+  the quantiles of `gamma`, `chi2` and `chi` with a shape of `1e10`, `truncnorm` far out in a tail or on a narrow
+  interval, the kurtosis of `chi` with many degrees of freedom, and the density of `f` with `dfn` of `1e10`.
+- **`logcdf` of a discrete distribution with shapes outside their domain** is NaN; SciPy gives 0 above the support.
+- **The entropy of a discrete distribution by summation** is NaN where the values are too large to be told apart,
+  where SciPy does not return.
+- **Sums have at most 10 million terms**: a distribution function or quantile that needs more, such as those of
+  `betabinom` or `betanbinom` with huge shapes, is NaN. A quantile that needs long sums takes seconds.
+- **Probabilities below 1e-100** of `nchypergeom_wallenius` are 0, so its quantiles of such probabilities are not right.
+- **The upper tail of `betanbinom`** is one less the sum below it, so has few digits where it is small, as SciPy's.
+- **Shapes near the limits of floating point** (`inf`, `1e-300`, `1e300`) may give NaN where SciPy has a limit value,
+  such as an infinite `N` of `boltzmann`, and the other way around.
+- **Docstrings** are short, and not made from a template for each distribution.
+
+#### Not yet implemented
+
+- 87 continuous distributions of SciPy: `alpha`, `anglit`, `arcsine`, `argus`, `betaprime`, `bradford`, `burr`,
+  `burr12`, `cosine`, `crystalball`, `dgamma`, `dpareto_lognorm`, `dweibull`, `exponnorm`, `exponpow`, `exponweib`,
+  `fatiguelife`, `fisk`, `foldcauchy`, `foldnorm`, `gausshyper`, `genexpon`, `genextreme`, `gengamma`,
+  `genhalflogistic`, `genhyperbolic`, `geninvgauss`, `genlogistic`, `gennorm`, `genpareto`, `gibrat`, `gompertz`,
+  `halfcauchy`, `halfgennorm`, `halflogistic`, `hypsecant`, `invgauss`, `invweibull`, `irwinhall`, `jf_skew_t`,
+  `johnsonsb`, `johnsonsu`, `kappa3`, `kappa4`, `ksone`, `kstwo`, `kstwobign`, `landau`, `laplace_asymmetric`, `levy`,
+  `levy_l`, `levy_stable`, `loggamma`, `loglaplace`, `loguniform`, `lomax`, `maxwell`, `mielke`, `moyal`, `nakagami`,
+  `ncf`, `nct`, `ncx2`, `norminvgauss`, `pearson3`, `powerlaw`, `powerlognorm`, `powernorm`, `rdist`,
+  `recipinvgauss`, `reciprocal`, `rel_breitwigner`, `rice`, `semicircular`, `skewcauchy`, `skewnorm`,
+  `studentized_range`, `trapezoid`, `triang`, `truncexpon`, `truncpareto`, `truncweibull_min`, `tukeylambda`,
+  `vonmises`, `vonmises_line`, `wald`, `wrapcauchy`.
+- The multivariate distributions, `CensoredData` and fits of censored data, `scipy.stats.distributions` and
+  `scipy.stats.sampling`, and the newer classes (`Normal`, `Uniform`, `Mixture`, `make_distribution`).
+
 ## Not planned
 
 SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of

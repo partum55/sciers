@@ -1220,6 +1220,36 @@ def into(x, _into=into):
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------
 # The distributions lane adds its stand-ins here, above the next heading.
+ours = sciers.stats._distributions
+# The same classes of errors, which the fits look up when they raise.
+for name in ("FitDataError", "FitSolverError"):
+    setattr(ours._continuous, name, getattr(scipy.stats._continuous_distns, name))
+ours._continuous.FitError = ours._infrastructure.FitError = scipy.stats.FitError
+
+
+def numpy_result(f):
+    """A method of a distribution of sciers whose results are NumPy's, as are the arguments of functions given to it."""
+    @functools.wraps(f)
+    def g(self, *args, **kwargs):
+        return out(f(self, *map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+
+    g.from_sciers = True
+    return g
+
+
+# The methods of sciers's own classes are changed, so that subclasses that tests define have them too.
+classes = {c for m in (ours._infrastructure, ours._continuous, ours._discrete) for c in vars(m).values()
+           if inspect.isclass(c) and c.__module__.startswith("sciers")}
+for cls in classes:
+    for name in ("rvs", "pdf", "logpdf", "pmf", "logpmf", "cdf", "logcdf", "sf", "logsf", "ppf", "isf", "stats",
+                 "entropy", "moment", "median", "mean", "var", "std", "interval", "support", "expect", "fit",
+                 "fit_loc_scale", "nnlf"):
+        if name in vars(cls):
+            setattr(cls, name, numpy_result(vars(cls)[name]))
+for theirs in (scipy.stats, scipy.stats.distributions):
+    for name in ours.__all__:
+        if hasattr(theirs, name):
+            setattr(theirs, name, getattr(ours, name))
 
 
 # -- scipy.stats: statistics, tests, resampling and quasi-Monte Carlo ---------------------------------------------------
