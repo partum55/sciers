@@ -69,26 +69,33 @@ def pmean(a, p, *, axis=0, dtype=None, weights=None, nan_policy="propagate", kee
 def mode(a, axis=0, nan_policy="propagate", keepdims=False):
     """The most frequent value along ``axis``, the smallest of them, and how often it occurs."""
     data = _axis.split_mask(a)[0]
-    if data.dtype.kind not in "biuf":
+    if data.dtype.kind not in "biufc":
         raise TypeError("Argument `a` is not recognized as numeric. Support for input that cannot be coerced to a "
                         "numeric array was removed in SciPy 1.11.0. Please consider `np.unique`.")
     dtype = data.dtype
-    if data.size == 0 and data.ndim <= 1:
-        nan = _axis.floating(data).type(_nm.nan)
-        return ModeResult(nan, _axis.floating(data).type(0))
-    (value, count), _ = _axis.reduce("mode", [a], axis=axis, nan_policy=nan_policy, keepdims=keepdims,
-                                     dtype=_nm.float64, outputs=2)
+    codes, values = _axis.codes(data)
+    (value, count), _ = _axis.reduce("mode", [a if values is None else codes], axis=axis, nan_policy=nan_policy,
+                                     keepdims=keepdims, dtype=_nm.float64, outputs=2)
     value, count = _nm.asarray(value), _nm.asarray(count)
-    count = _nm.where(_nm.isnan(count), 0, count).astype(_nm.int64)
+    # A count of 0 goes with a mode that is NaN for lack of values; as SciPy, it is an integer in arrays.
+    lacking = _nm.isnan(count)
+    count = _nm.where(lacking, 0, count).astype(_nm.float64 if count.ndim == 0 and lacking else _nm.int64)
     if dtype.kind == "f" or not _nm.isnan(value).any():
-        value = value.astype(dtype)
+        value = value.astype(_nm.int64 if values is not None else dtype)
+        if values is not None:
+            value = values[value]
     return ModeResult(_axis.scalar(value), _axis.scalar(count))
 
 
-def moment(a, order=1, axis=0, nan_policy="propagate", *, center=None, keepdims=False):
+def moment(a, order=1, axis=0, nan_policy="propagate", *, center=None, keepdims=False, **renamed):
     """The central moment of ``order`` about ``center``, the mean by default; an array of orders gives an array whose
     first axis goes over them.
     """
+    if renamed:
+        # SciPy's old name of ``order``.
+        if set(renamed) != {"moment"}:
+            raise TypeError(f"moment() got an unexpected keyword argument {min(renamed)!r}")
+        order = renamed["moment"]
     orders = _nm.atleast_1d(order)
     if orders.size == 0 or orders.ndim > 1:
         raise ValueError("`order` must be a scalar or a non-empty 1D array.")
@@ -152,6 +159,7 @@ def describe(a, axis=0, ddof=1, bias=True, nan_policy="propagate"):
     else:
         nobs = _nm.int64(data.shape[axis])
         low, high, mean = data.min(axis=axis), data.max(axis=axis), data.mean(axis=axis)
+        low, high, mean = (_axis.scalar(_nm.asarray(x)) for x in (low, high, mean))
     policy = "omit" if omit else "propagate"
     dtype = _axis.floating(data)
     variance = _one("var", [a], (_axis.eps(dtype), ddof), axis=axis, nan_policy=policy, dtype=dtype)
@@ -230,11 +238,13 @@ def tsem(a, limits=None, inclusive=(True, True), axis=0, ddof=1, *, nan_policy="
 
 def _extreme(name, a, low, high, inclusive, axis, nan_policy, keepdims):
     data = _axis.split_mask(a)[0]
-    result = _trimmed(name, a, low, high, (inclusive, inclusive), 0, axis, nan_policy, keepdims,
-                      dtype=_nm.float64 if data.dtype.kind in "biu" else None)
+    codes, values = _axis.codes(data) if low is None and high is None else (data, None)
+    result = _trimmed(name, a if values is None else codes, low, high, (inclusive, inclusive), 0, axis, nan_policy,
+                      keepdims, dtype=_nm.float64 if data.dtype.kind in "biu" else None)
     # Integers stay integers, unless there is a NaN to report.
     if data.dtype.kind in "biu" and not _nm.isnan(result).any():
-        result = _axis.scalar(_nm.asarray(result).astype(data.dtype))
+        result = _nm.asarray(result)
+        result = _axis.scalar(result.astype(data.dtype) if values is None else values[result.astype(_nm.int64)])
     return result
 
 
@@ -487,7 +497,7 @@ def lmoment(sample, order=None, *, axis=0, sorted=False, standardize=True, nan_p
     orders = _nm.arange(1, 5) if order is None else _nm.asarray(order)
     if orders.dtype.kind not in "iu" or orders.size == 0 or orders.ndim > 1 or (orders <= 0).any():
         raise ValueError("`order` must be a scalar or a non-empty array of positive integers.")
-    if axis is not None:
+    if axis is not None and not isinstance(axis, tuple):
         try:
             axis = operator.index(axis)
         except TypeError:

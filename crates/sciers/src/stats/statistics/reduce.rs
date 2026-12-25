@@ -78,6 +78,15 @@ fn product(shape: &[usize]) -> Result<usize> {
         .ok_or_else(too_large)
 }
 
+fn broadcast(a: &[usize], b: &[usize]) -> Result<Vec<usize>> {
+    match broadcast_shapes(a, b) {
+        Ok(shape) => Ok(shape.to_vec()),
+        Err(_) => Err(Error::Value(
+            "Array shapes are incompatible for broadcasting.".into(),
+        )),
+    }
+}
+
 fn too_large() -> Error {
     Error::Memory("the result does not fit in memory".into())
 }
@@ -119,7 +128,8 @@ fn gather(
 ) -> Result<Vec<f64>> {
     let mut shape = vec![1; ndim - a.ndim()];
     shape.extend_from_slice(a.shape());
-    let a = a.reshape(&shape).expect("leading ones make a view");
+    // Adding leading ones is a view of any array.
+    let a = a.broadcast_to(&shape)?;
     let from: Vec<isize> = axes.iter().map(|&i| i as isize).collect();
     let to: Vec<isize> = (ndim - axes.len()..ndim).map(|i| i as isize).collect();
     let a = a.moveaxis(&from, &to)?;
@@ -151,7 +161,7 @@ pub fn reduce(
         None => {
             let mut shared = samples.first().map_or(&[][..], |a| a.shape()).to_vec();
             for a in &samples[..paired] {
-                shared = broadcast_shapes(&shared, a.shape())?.to_vec();
+                shared = broadcast(&shared, a.shape())?;
             }
             for (i, a) in samples.iter().enumerate() {
                 let shape = if i < paired { &shared[..] } else { a.shape() };
@@ -183,9 +193,9 @@ pub fn reduce(
             let mut shared = vec![1; at.len()];
             for (i, a) in samples.iter().enumerate() {
                 let (r, along) = split(a, ndim, &at);
-                rest = broadcast_shapes(&rest, &r)?.to_vec();
+                rest = broadcast(&rest, &r)?;
                 if i < paired {
-                    shared = broadcast_shapes(&shared, &along)?.to_vec();
+                    shared = broadcast(&shared, &along)?;
                 }
             }
             for (i, a) in samples.iter().enumerate() {
@@ -205,7 +215,12 @@ pub fn reduce(
         }
     }
 
-    if nan == NanPolicy::Raise && lanes.iter().any(|l| l.data.iter().any(|x| x.is_nan())) {
+    // A value that is masked is not there.
+    let has_nan = |l: &Lanes| {
+        let hidden = |i: usize| l.mask.as_ref().is_some_and(|m| m[i] != 0.0);
+        l.data.iter().enumerate().any(|(i, x)| x.is_nan() && !hidden(i))
+    };
+    if nan == NanPolicy::Raise && lanes.iter().any(has_nan) {
         return Err(Error::Value("The input contains nan values".into()));
     }
     let count = product(&rest)?;

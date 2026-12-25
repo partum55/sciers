@@ -123,8 +123,8 @@ class gaussian_kde:
             random = _nm.random.RandomState(seed)
         else:
             random = seed
-        noise = random.multivariate_normal(_nm.zeros((self.d,), float), self.covariance, size=size).T
-        indices = random.choice(self.n, size=size, p=self.weights)
+        noise = _nm.asarray(random.multivariate_normal(_nm.zeros((self.d,), float), self.covariance, size=size)).T
+        indices = _nm.asarray(random.choice(self.n, size=size, p=self.weights))
         return self.dataset[:, indices] + noise
 
     def scotts_factor(self):
@@ -156,7 +156,8 @@ class gaussian_kde:
         self._compute_covariance()
 
     def _data_statistics(self):
-        return _nm.atleast_2d(_nm.cov(self.dataset, rowvar=True, bias=False, aweights=self.weights))
+        data = self.dataset.astype(_nm.result_type(self.dataset.dtype, _nm.float64))
+        return _nm.atleast_2d(_nm.cov(data, rowvar=True, bias=False, aweights=self.weights))
 
     def _compute_covariance(self):
         self.factor = self.covariance_factor()

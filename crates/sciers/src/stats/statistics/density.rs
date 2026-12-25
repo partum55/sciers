@@ -102,6 +102,7 @@ pub fn gaussian_kernel_estimate(
     let points = whiten(points, n)?;
     let at = whiten(at, m)?;
     let weights = load::<f64>(weights, &[n])?;
+    let norm = (2.0 * PI).powf(-(d as f64) / 2.0) / (0..d).map(|i| l[i * d + i]).product::<f64>();
     let log_norm =
         -(d as f64) / 2.0 * (2.0 * PI).ln() - (0..d).map(|i| l[i * d + i].ln()).sum::<f64>();
     let mut out = Vec::new();
@@ -113,12 +114,12 @@ pub fn gaussian_kernel_estimate(
         let here = &at[j * d..(j + 1) * d];
         let exponent = |i: usize| {
             let square: f64 = (0..d).map(|k| (points[i * d + k] - here[k]).powi(2)).sum();
-            log_norm - square / 2.0
+            -square / 2.0
         };
         *out = if log {
-            logsum(n, |i| exponent(i) + weights[i].ln())
+            logsum(n, |i| exponent(i) + log_norm + weights[i].ln())
         } else {
-            sum_by(n, &|i| exponent(i).exp() * weights[i])
+            sum_by(n, &|i| exponent(i).exp() * weights[i]) * norm
         };
     });
     store::<f64>(out, &[m])

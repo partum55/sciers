@@ -52,12 +52,13 @@ def binned_statistic_dd(sample, values, statistic="mean", bins=10, range=None, e
         bins = operator.index(bins)
     except TypeError:
         pass
-    if not isinstance(sample, _nm.ndarray) or sample.ndim != 2:
-        sample = _nm.atleast_2d(_nm.asarray(sample)).T
+    sample = _nm.asarray(sample) if getattr(sample, "ndim", None) == 2 else _nm.atleast_2d(_nm.asarray(sample)).T
     if _nm.isnan(sample).any():
         raise ValueError("The sample on which `values` is to be binned contains at least one NaN, and the meaning is "
                          "ambiguous. Consider removing or replacing with numerical outliers.")
     length, ndim = sample.shape
+    if values is None and statistic == "count":
+        values = _nm.zeros(length)
     values = _nm.asarray(values)
     input_shape = list(values.shape)
     values = _nm.atleast_2d(values)
@@ -144,7 +145,7 @@ def _fill(statistic, numbers, values, total, dtype):
             empty = statistic([])
         except Exception:
             empty = _nm.nan
-    if _nm.iscomplexobj(empty):
+    if _nm.asarray(empty).dtype.kind == "c":
         result = result.astype(_nm.complex128)
     result[:] = empty
     order = _nm.argsort(numbers, kind="stable")
@@ -153,7 +154,7 @@ def _fill(statistic, numbers, values, total, dtype):
     for k, v in enumerate(values):
         for number, i, j in zip(found.tolist(), start.tolist(), ends):
             value = statistic(_nm.array(v[order[i:j]]))
-            if _nm.iscomplexobj(value) and result.dtype.kind != "c":
+            if _nm.asarray(value).dtype.kind == "c" and result.dtype.kind != "c":
                 result = result.astype(_nm.complex128)
             result[k, number] = value
     return result

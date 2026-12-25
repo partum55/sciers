@@ -1224,3 +1224,64 @@ def into(x, _into=into):
 
 # -- scipy.stats: statistics, tests, resampling and quasi-Monte Carlo ---------------------------------------------------
 # The statistics lane adds its stand-ins here, at the end of the file.
+
+out_of_values = out
+
+
+def out(x):
+    """Named tuples of results, which ``out`` leaves as they are."""
+    if isinstance(x, tuple) and hasattr(x, "_fields"):
+        return type(x)(*map(out, x))
+    return out_of_values(x)
+
+
+# The same class of warnings, and SciPy's tests ask their functions to run without SciPy's decorator.
+sciers.stats._statistics._axis.SmallSampleWarning = scipy.stats._axis_nan_policy.SmallSampleWarning
+
+
+def without_deco(f):
+    @functools.wraps(f)
+    def g(*args, _no_deco=False, **kwargs):
+        return f(*args, **kwargs)
+
+    return g
+
+
+for name in sciers.stats._statistics.__all__:
+    theirs = getattr(scipy.stats, name)
+    if inspect.isfunction(theirs):
+        new = without_deco(theirs)
+        if theirs in xp_capabilities_table:
+            xp_capabilities_table[new] = xp_capabilities_table[theirs]
+        setattr(scipy.stats, name, new)
+        for module in ("_stats_py", "_morestats", "_entropy", "_variation", "_quantile", "_binned_statistic"):
+            private = sys.modules.get(f"scipy.stats.{module}")
+            if getattr(private, name, None) is theirs:
+                setattr(private, name, new)
+
+
+def public_method(name):
+    def f(self, *args, **kwargs):
+        ours = getattr(sciers.stats.gaussian_kde, name)
+        # An estimate can be called, so ``into`` would take it for a function.
+        args = [a if isinstance(a, sciers.stats.gaussian_kde) else into(a) for a in args]
+        return out(ours(self, *args, **{k: into(v) for k, v in kwargs.items()}))
+
+    f.from_sciers = True
+    return f
+
+
+def set_array(self, name, value):
+    object.__setattr__(self, name, numers.asarray(value) if isinstance(value, np.ndarray) else value)
+
+
+# A subclass, not a wrapper: SciPy's tests subclass it and set what it computes from.
+theirs = scipy.stats.gaussian_kde
+# Also where ``marginal`` of sciers finds its class.
+sciers.stats._statistics._kde.gaussian_kde = scipy.stats.gaussian_kde = scipy.stats._kde.gaussian_kde = type("gaussian_kde", (sciers.stats.gaussian_kde,), {
+    "__setattr__": set_array,
+    **{name: public_method(name) for name in (
+        "evaluate", "__call__", "pdf", "logpdf", "integrate_gaussian", "integrate_box_1d", "integrate_box",
+        "integrate_kde", "resample", "marginal")}})
+if theirs in xp_capabilities_table:
+    xp_capabilities_table[scipy.stats.gaussian_kde] = xp_capabilities_table[theirs]

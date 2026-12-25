@@ -28,7 +28,7 @@ def rankdata(a, method="average", *, axis=None, nan_policy="propagate"):
     dtype = _axis.floating(x)
     if x.size == 0:
         return _nm.empty_like(x, dtype=dtype)
-    out = _axis.elementwise("rank", x, [], word=method, axis=axis, nan_policy=nan_policy)[0]
+    out = _axis.elementwise("rank", _axis.codes(x)[0], [], word=method, axis=axis, nan_policy=nan_policy)[0]
     return out.astype(dtype)
 
 
@@ -197,6 +197,8 @@ def _histogram(a, numbins, limits, weights):
     """
     a = _nm.asarray(a).ravel()
     weights = None if weights is None else _nm.asarray(weights).ravel()
+    if a.dtype.kind == "c" or weights is not None and weights.dtype.kind == "c":
+        raise ValueError("`a` and (if specified) `weights` must have real dtype.")
     dtype = _axis.floating(a, weights)
     a = a.astype(dtype)
     if limits is None:

@@ -2,6 +2,7 @@
 
 import math
 import operator
+import warnings
 
 import numers as _nm
 
@@ -93,7 +94,10 @@ def _cdf_distance(p, u_values, v_values, u_weights, v_weights):
     if u.ndim != 1 or v.ndim != 1:
         raise ValueError("The values must be one-dimensional.")
     lists = [None if x is None else x.tolist() for x in (u, v, uw, vw)]
-    return _nm.float64(_axis._rs.cdf_distance(p, *lists))
+    result = _axis._rs.cdf_distance(p, *lists)
+    if math.isnan(result) and (_nm.isinf(u).any() or _nm.isinf(v).any()):
+        warnings.warn("invalid value encountered in subtract", RuntimeWarning, stacklevel=3)
+    return _nm.float64(result)
 
 
 def wasserstein_distance(u_values, v_values, u_weights=None, v_weights=None):

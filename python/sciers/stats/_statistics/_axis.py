@@ -46,6 +46,10 @@ def floating(*arrays):
     dtype = dtypes[0] if len(dtypes) == 1 else _nm.result_type(*dtypes)
     if dtype.kind == "f":
         return dtype
+    if dtype.kind in "US":
+        raise TypeError(f"could not convert string to float: data of dtype {dtype} are not supported")
+    if dtype.kind == "c":
+        raise NotImplementedError("complex data are not supported yet")
     if dtype.kind not in "biu":
         raise TypeError(f"data of dtype {dtype} are not supported")
     return _nm.dtype(_nm.float64)
@@ -54,6 +58,16 @@ def floating(*arrays):
 def eps(dtype):
     """The precision of a floating dtype."""
     return float(_nm.finfo(dtype).eps)
+
+
+def codes(x):
+    """``x`` as the core can compare it: itself and ``None``, or, for integers too large for ``float64``, the places
+    of its values among all of them, and those values.
+    """
+    if x.dtype.kind in "iu" and x.dtype.itemsize == 8 and x.size and max(abs(int(x.max())), abs(int(x.min()))) > 2**53:
+        values, inverse = _nm.unique(x, return_inverse=True)
+        return inverse.reshape(x.shape), values
+    return x, None
 
 
 def check_nan_policy(nan_policy):
@@ -108,6 +122,8 @@ def apply(name, samples, params=(), *, word="", axis=0, nan_policy="propagate"):
     data = [_nm.atleast_1d(x) for x, _ in pairs]
     masks = [None if m is None else _nm.atleast_1d(m) for _, m in pairs]
     for x in data:
+        if x.dtype.kind == "c":
+            raise NotImplementedError("complex data are not supported yet")
         if x.dtype.kind not in "biuf":
             raise TypeError(f"data of dtype {x.dtype} are not supported")
     ndim = max(x.ndim for x in data)
