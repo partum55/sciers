@@ -94,6 +94,7 @@ pub use incomplete::{
     fdtrc, fdtri, gammainc, gammaincc, gammainccinv, gammaincinv, gdtr, gdtrc, nbdtr, nbdtrc,
     nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
 };
+pub(crate) use incomplete::{beta_prefix, gamma_prefix};
 pub use integrals::{ellipe, ellipk, ellipkm1, exp1, expi, expn, sici};
 pub use integrals_complex::{
     cexp1, cexpi, cfresnel, cshichi, csici, fresnel, modfresnelm, modfresnelp, shichi,
@@ -112,6 +113,7 @@ pub use mathieu::{
     mathieu_a, mathieu_b, mathieu_cem, mathieu_coef, mathieu_modcem1, mathieu_modcem2,
     mathieu_modsem1, mathieu_modsem2, mathieu_sem,
 };
+pub(crate) use noncentral::chi_square;
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
     Family, ceval_chebyt, ceval_chebyu, ceval_gegenbauer, ceval_genlaguerre, ceval_jacobi,

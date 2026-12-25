@@ -583,3 +583,13 @@ for any direct, indirect, incidental, special, exemplary or consequential damage
 of use, data or profits, or business interruption) however caused and on any theory of liability, whether in contract,
 strict liability or tort (including negligence or otherwise) arising in any way out of the use of this software, even if
 advised of the possibility of such damage.
+
+## stats: distributions
+
+The classes of distributions, `python/sciers/stats/_distributions/`, follow `_distn_infrastructure.py` of
+`scipy/stats` (the argument checks, broadcasting and generic methods), and `_continuous_distns.py` and
+`_discrete_distns.py` (the parameters, the samplers, the ways to fit and `rv_histogram`). `stats/distributions/` follows
+the latter two in the closed forms of the densities, distribution functions, moments and entropies. The three files are
+by Travis Oliphant, 2002-2011, with contributions from SciPy Developers, under SciPy's licence above.
+
+The noncentral hypergeometric distributions are computed from their definitions and do not follow `biasedurn`.

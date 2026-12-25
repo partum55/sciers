@@ -42,7 +42,7 @@ fn deviance(a: f64, mu: f64, ratio: f64) -> f64 {
 }
 
 /// `x^a * exp(-x) / gamma(a)`
-pub(super) fn gamma_prefix(a: f64, x: f64) -> f64 {
+pub(crate) fn gamma_prefix(a: f64, x: f64) -> f64 {
     if a < 150.0 && x < 700.0 && a * x.ln() < 700.0 && a * x.ln() > -700.0 {
         return x.powf(a) * (-x).exp() * rgamma(a);
     }
@@ -309,6 +309,9 @@ impl Interval {
 
 /// The `x` at which the lower function is `p` and the upper one `q = 1 - p`.
 fn gamma_inverse(a: f64, p: f64, q: f64) -> f64 {
+    if a.is_infinite() {
+        return f64::NAN; // no step would get nearer
+    }
     // The first guess: the leading term near 0, Wilson and Hilferty's cube elsewhere.
     let first = ((p.ln() + ln_gamma1p(a)) / a).exp();
     let mut x = first;
@@ -382,7 +385,7 @@ pub fn gammainccinv(a: f64, q: f64) -> f64 {
 }
 
 /// `x^a * y^b / beta(a, b)` for `y = 1 - x`.
-pub(super) fn beta_prefix(a: f64, b: f64, x: f64, y: f64) -> f64 {
+pub(crate) fn beta_prefix(a: f64, b: f64, x: f64, y: f64) -> f64 {
     let n = a + b;
     let least = a.min(b);
     if n < 150.0 && least < 10.0 || least < 1.0 {
