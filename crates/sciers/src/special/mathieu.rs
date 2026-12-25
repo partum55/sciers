@@ -5,6 +5,8 @@
 // A negated comparison is how NaN takes the branch.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use std::cell::RefCell;
+
 use super::bessel::{jv, yv};
 use super::gamma::{cos_pi, sin_pi};
 use super::tridiagonal::{eigenvalue, eigenvector};
@@ -18,7 +20,7 @@ type Matrix = (Vec<f64>, Vec<f64>, Vec<f64>, usize);
 /// The diagonal and the elements beside it, for `ce` (`even`) or `se` of order `m`, and the
 /// place of the order among the eigenvalues.
 fn matrix(even: bool, m: f64, q: f64) -> Option<Matrix> {
-    let size = (0.5 * m + 3.0 * q.abs().sqrt() + 30.0).ceil();
+    let size = (0.5 * m + 2.0 * q.abs().sqrt() + 20.0).ceil();
     if !(size <= SIZE) {
         return None;
     }
@@ -76,6 +78,20 @@ pub fn mathieu_b(m: f64, q: f64) -> f64 {
 /// of `m` from the lowest on (DLMF 28.4), normalized and with the signs of DLMF 28.2; none if
 /// there is no such function or the recurrence to solve is too long.
 pub fn mathieu_coef(even: bool, m: usize, q: f64) -> Vec<f64> {
+    thread_local! {
+        static LAST: RefCell<((bool, usize, u64), Vec<f64>)> = Default::default();
+    }
+    // An array of `x` with one `m` and `q` is the usual call.
+    let key = (even, m, q.to_bits());
+    LAST.with_borrow_mut(|last| {
+        if last.0 != key || last.1.is_empty() {
+            *last = (key, coefficients(even, m, q));
+        }
+        last.1.clone()
+    })
+}
+
+fn coefficients(even: bool, m: usize, q: f64) -> Vec<f64> {
     if (!even && m == 0) || !q.is_finite() {
         return Vec::new();
     }
@@ -226,14 +242,21 @@ fn radial(even: bool, second: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
     let h = q.sqrt();
     let (u1, u2) = (h * (-x).exp(), h * x.exp());
     let kind = |order: f64, z: f64| if second { yv(order, z) } else { jv(order, z) };
-    // A function and its derivative.
-    let first = |n: i64| {
-        let n = n as f64;
-        (jv(n, u1), 0.5 * (jv(n - 1.0, u1) - jv(n + 1.0, u1)))
+    // Each order is used several times and computed once.
+    let lowest = -(s as i64) - 1;
+    let orders = c.len() + 2 * s + 6;
+    let memo = |cache: &mut Vec<Option<f64>>, n: i64, f: &dyn Fn(f64) -> f64| {
+        *cache[(n - lowest) as usize].get_or_insert_with(|| f(n as f64))
     };
-    let other = |n: i64| {
-        let n = n as f64;
-        (kind(n, u2), 0.5 * (kind(n - 1.0, u2) - kind(n + 1.0, u2)))
+    let (mut at_u1, mut at_u2) = (vec![None; orders], vec![None; orders]);
+    // A function and its derivative.
+    let mut first = |n: i64| {
+        let mut j = |n| memo(&mut at_u1, n, &|v| jv(v, u1));
+        (j(n), 0.5 * (j(n - 1) - j(n + 1)))
+    };
+    let mut other = |n: i64| {
+        let mut z = |n| memo(&mut at_u2, n, &|v| kind(v, u2));
+        (z(n), 0.5 * (z(n - 1) - z(n + 1)))
     };
     let (mut value, mut slope) = (0.0, 0.0);
     let mut small = 0;
