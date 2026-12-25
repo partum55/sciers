@@ -1295,7 +1295,7 @@ for name in ("rv_continuous", "rv_discrete", "rv_histogram"):
     MUNP[stand] = AnyMethod(mine._munp, original._munp)
     for theirs in (scipy.stats, scipy.stats.distributions):
         setattr(theirs, name, stand)
-ORIGINALS = [(getattr(ours, n), getattr(scipy.stats, n)) for n in ours.__all__
+DISTRIBUTIONS = [(getattr(ours, n), getattr(scipy.stats, n)) for n in ours.__all__
              if hasattr(scipy.stats, n) and not n.startswith("rv_")]
 for theirs in (scipy.stats, scipy.stats.distributions):
     for name in ours.__all__:
@@ -1313,7 +1313,7 @@ def make_distribution(dist, _make=scipy.stats.make_distribution):
     stands = scipy.stats.rv_continuous, scipy.stats.rv_discrete
     scipy.stats.rv_continuous, scipy.stats.rv_discrete = (EITHER[stand][1] for stand in stands)
     try:
-        return _make(next((original for mine, original in ORIGINALS if mine is dist), dist))
+        return _make(next((original for mine, original in DISTRIBUTIONS if mine is dist), dist))
     finally:
         scipy.stats.rv_continuous, scipy.stats.rv_discrete = stands
 
