@@ -101,7 +101,7 @@ def wilcoxon(x, y=None, zero_method="wilcox", correction=False, alternative="two
         try:
             d = x - y
         except ValueError as e:
-            raise ValueError(f"operands could not be broadcast together with shapes {x.shape} {y.shape}") from e
+            raise ValueError("Array shapes are incompatible for broadcasting.") from e
     if d.dtype.kind == "c":
         raise ValueError("`x` (and `y`, if provided) must be an array of real numbers.")
     d = d.astype(dtype)

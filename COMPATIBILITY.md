@@ -940,8 +940,8 @@ Differences from SciPy:
 - `anderson` of data of extreme scale, and `shapiro` of a constant sample, do not lose what SciPy loses; `anderson`
   of `logistic` can differ where SciPy's fit ends at a negative scale.
 - The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
-  caches of the exact distributions of `ansari` and `mannwhitneyu`, so `dunnett` gives no warning of an integral that
-  did not converge. A few tests of SciPy read it.
+  caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
+  no warning of an integral that did not converge. A few tests of SciPy use it.
 
 Not yet implemented:
 

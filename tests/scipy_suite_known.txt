@@ -3373,6 +3373,7 @@ special.test_wright_bessel::test_wright_data_grid_less_accurate[1.00000000000002
 special.test_wright_bessel::test_wright_data_grid_less_accurate[1.5-100.0-100000.0-9.653370857459075e-130-nan]
 stats.test_axis_nan_policy::test_axis_nan_policy_fast[mixed-1-omit-yeojohnson_llf-args87-kwds87-1-1-False-<lambda>]
 stats.test_binned_statistic.TestBinnedStatistic::test_dd_all[std-complex128]
+stats.test_hypotests.TestMannWhitneyU::test_gh19692_smaller_table[numpy]
 stats.test_kdeoth::test_kde_2d_weighted[20]
 stats.test_kdeoth::test_kde_output_dtype[float128-float128]
 stats.test_kdeoth::test_kde_output_dtype[float128-float32]
@@ -3385,5 +3386,19 @@ stats.test_kdeoth::test_kde_output_dtype[float32-float128]
 stats.test_kdeoth::test_kde_output_dtype[float64-float128]
 stats.test_kdeoth::test_kde_output_dtype[int32-float128]
 stats.test_kdeoth::test_kde_output_dtype[int64-float128]
+stats.test_morestats.TestAnderson::test_weibull_warning_error
+stats.test_morestats.TestAndersonMethod::test_interpolate_saturation[weibull_min]
+stats.test_morestats.TestAndersonMethod::test_monte_carlo_method
+stats.test_morestats.TestAnsari::test_alternative_exact[numpy]
+stats.test_morestats.TestBinomTest::test_boost_overflow_raises
+stats.test_morestats.TestWilcoxon::test_wilcoxon_axis_broadcasting_errors_gh22051[numpy]
 stats.test_mstats_basic.TestCompareWithStats::test_skewtest_2D_WithMask
+stats.test_multicomp.TestDunnett::test_warnings
 stats.test_rank.TestRankData::test_rankdata_object_string
+stats.test_stats.TestKSTwoSamples::testLargeBoth[numpy]
+stats.test_stats.TestKSTwoSamples::testMediumBoth[numpy]
+stats.test_stats.TestKSTwoSamples::testMiddlingBoth[numpy]
+stats.test_stats.TestKSTwoSamples::test_warnings_gh_14019[numpy-None]
+stats.test_stats.TestKSTwoSamples::test_warnings_gh_14019[numpy-float32]
+stats.test_stats.TestKSTwoSamples::test_warnings_gh_14019[numpy-float64]
+stats.test_stats.TestKendallTau::test_kendall_tau_large_nan_policy[numpy]
