@@ -359,7 +359,7 @@ The Bessel and Airy functions of complex arguments, `special/amos.rs` and `amos_
 `xsf/amos/amos.h`, SciPy's C++ translation of D. E. Amos's package for Bessel functions of a complex argument (TOMS
 algorithm 644, issued by Sandia Laboratories, a contractor to the United States Department of Energy, which makes no
 warranty and assumes no liability for it). It is under xsf's terms, BSD 3-Clause, copyright (c) 2024 SciPy. Where the
-C++ differs from Amos's Fortran by mistake, the Rust follows the Fortran. `special/cbessel.rs` follows `xsf/bessel.h`,
+C++ is evidently mistaken, such as in writing before the start of an array, the Rust does not follow it. `special/cbessel.rs` follows `xsf/bessel.h`,
 `xsf/sph_bessel.h` and `xsf/airy.h`; `special/cgamma.rs` follows `xsf/loggamma.h`, `digamma.h`, `zlog1.h` and
 `scipy/special/_spence.pxd`; the complex `sici` and `shichi` follow `xsf/sici.h`; `jvp` and its fellows follow
 `scipy/special/_basic.py`. The same terms cover these.
