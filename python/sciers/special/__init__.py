@@ -5,7 +5,17 @@ precision, and give ``float32`` if the arguments are ``float32`` together, else 
 ``float64``, and Python numbers do not count next to an array.
 """
 
-from . import _base, _bessel, _combinatorics, _distributions, _elementary, _errors, _hypergeometric, _integrals, _orthogonal
+from . import (
+    _base,
+    _bessel,
+    _combinatorics,
+    _distributions,
+    _elementary,
+    _errors,
+    _hypergeometric,
+    _integrals,
+    _orthogonal,
+)
 from ._base import *
 from ._bessel import *
 from ._combinatorics import *

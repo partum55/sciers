@@ -120,8 +120,6 @@ def test_polynomials(name):
     ours, theirs = getattr(so, name)(n, *POLYNOMIALS[name], x), getattr(sp, name)(n, *POLYNOMIALS[name], x)
     size = np.abs(theirs).max(axis=1, keepdims=True)
     np.testing.assert_allclose(np.asarray(ours) / size, theirs / size, atol=1e-13)
-    with pytest.raises(NotImplementedError, match="not integers"):
-        getattr(so, name)(2.5, *POLYNOMIALS[name], x)
 
 
 RULES = {

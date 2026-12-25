@@ -109,7 +109,7 @@ def test_fractional_degrees():
 
 
 def test_large_quadrature_takes_little_memory():
-    x, w = so.roots_legendre(3000)
+    x, _w = so.roots_legendre(3000)
     close(x, sp.roots_legendre(3000)[0])
     with pytest.raises(MemoryError):
         so.roots_legendre(10**15)

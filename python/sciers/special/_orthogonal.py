@@ -3,7 +3,7 @@
 import numers as _nm
 
 from . import _base
-from ._base import binom, gamma as _gam
+from ._base import gamma as _gam
 from ._bessel import _room
 
 __all__ = ["assoc_laguerre", "c_roots", "cg_roots", "chebyc", "chebys", "chebyt", "chebyu", "gegenbauer",
