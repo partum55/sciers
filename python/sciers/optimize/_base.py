@@ -743,12 +743,14 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
     """The minimum of a function of many variables near ``x0``, as ``OptimizeResult``.
 
     ``method`` is ``'BFGS'`` (the default), ``'L-BFGS-B'`` (the default with ``bounds``), ``'SLSQP'`` (the default
-    with ``constraints``), ``'CG'``, ``'Newton-CG'``, ``'Nelder-Mead'`` or ``'Powell'``. ``jac`` is the gradient,
-    ``True`` if ``fun`` gives ``(value, gradient)``, or ``'2-point'`` or ``'3-point'`` for finite differences.
-    ``hess(x)`` or ``hessp(x, p)`` give the Hessian or its product with ``p`` to ``'Newton-CG'``. ``bounds`` is a
-    ``Bounds`` or a ``(low, high)`` for each variable, with ``None`` where there is none. ``constraints`` are
-    ``LinearConstraint``, ``NonlinearConstraint`` or a dict ``{'type': 'eq' or 'ineq', 'fun': f, 'jac': j,
-    'args': ()}`` for ``f(x) == 0`` or ``f(x) >= 0``: one or a sequence of them. ``callback(x)`` or
+    with ``constraints``), ``'CG'``, ``'Newton-CG'``, ``'Nelder-Mead'``, ``'Powell'``, ``'TNC'``, ``'COBYLA'``,
+    ``'COBYQA'``, ``'trust-constr'`` or one of the trust regions ``'dogleg'``, ``'trust-ncg'``, ``'trust-exact'``
+    and ``'trust-krylov'``. ``jac`` is the gradient, ``True`` if ``fun`` gives ``(value, gradient)``, or
+    ``'2-point'``, ``'3-point'`` or ``'cs'`` (the complex step, for analytic functions that take complex arrays).
+    ``hess(x)`` or ``hessp(x, p)`` give the Hessian or its product with ``p``, and ``hess`` may be ``BFGS()`` or
+    ``SR1()``. ``bounds`` is a ``Bounds`` or a ``(low, high)`` for each variable, with ``None`` where there is none.
+    ``constraints`` are ``LinearConstraint``, ``NonlinearConstraint`` or a dict ``{'type': 'eq' or 'ineq', 'fun': f,
+    'jac': j, 'args': ()}`` for ``f(x) == 0`` or ``f(x) >= 0``: one or a sequence of them. ``callback(x)`` or
     ``callback(intermediate_result)`` is called after each iteration, and stops by raising ``StopIteration``.
     ``options`` are those of SciPy.
     """
