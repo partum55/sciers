@@ -2,7 +2,8 @@
 
 use sciers::Array;
 use sciers::stats::statistics::{
-    Method, NanPolicy, SMALL, Summary, Ties, cdf_distance, reduce, yeojohnson,
+    Alternative, Fit, Method, NanPolicy, SMALL, Summary, Test, Ties, cdf_distance,
+    chi2_contingency, dunnett, fisher_exact, reduce, tukey_hsd, yeojohnson,
 };
 
 fn column(values: &[f64]) -> Array {
@@ -61,4 +62,47 @@ fn distances_and_transformations() {
     for (found, x) in same.to_vec::<f64>().unwrap().iter().zip([-1.5, 0.0, 2.0]) {
         assert!((found - x).abs() < 1e-14);
     }
+}
+
+#[test]
+fn tests_of_hypotheses() {
+    let near = |a: f64, b: f64| assert!((a - b).abs() <= 1e-10 * b.abs(), "{a} {b}");
+    let (x, y) = (column(&[1.0, 2.0, 3.0]), column(&[4.0, 5.0, 6.0]));
+    // Every one of the first is below every one of the second: one of 20 equally likely choices.
+    let test = Test::MannWhitney {
+        alternative: Alternative::TwoSided,
+        correction: true,
+        method: sciers::stats::statistics::Exactness::Auto,
+    };
+    let found = reduce(&test, &[&x, &y], &[], None, NanPolicy::Propagate).unwrap();
+    let values = found.values.to_vec::<f64>().unwrap();
+    assert_eq!(values[0], 0.0);
+    near(values[1], 0.1);
+
+    // The sum of three squares of standard normal deviates, at 3.
+    let f = column(&[5.0, 10.0, 15.0, 10.0]);
+    let test = Fit::PowerDivergence {
+        lambda: 1.0,
+        ddof: 0.0,
+        check: None,
+    };
+    let found = reduce(&test, &[&f], &[], None, NanPolicy::Propagate).unwrap();
+    let values = found.values.to_vec::<f64>().unwrap();
+    assert_eq!(values[0], 5.0);
+    near(values[1], 0.17179714429673354);
+
+    // Of two groups, both comparisons are the t test of their difference.
+    let (a, b) = ([1.0, 2.0, 3.0, 4.0], [3.0, 5.0, 7.0, 9.5]);
+    let tukey = tukey_hsd(&[&a, &b], true);
+    let dunnett = dunnett(&[&a], &b, Alternative::TwoSided);
+    near(tukey.pvalue[1], dunnett.pvalue[0]);
+
+    // P(3 or more of 4 marked among 4 drawn from 8), and as much on the other side.
+    let (odds, p) = fisher_exact([[3, 1], [1, 3]], Alternative::TwoSided);
+    near(odds, 9.0);
+    near(p, 34.0 / 70.0);
+    let table = Array::from_vec(vec![10.0, 20.0, 20.0, 10.0], &[2, 2]).unwrap();
+    let found = chi2_contingency(&table, false, 1.0).unwrap();
+    near(found.statistic, 20.0 / 3.0);
+    assert_eq!(found.dof, 1);
 }

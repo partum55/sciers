@@ -896,8 +896,8 @@ Differences:
 
 ### Statistics
 
-The functions of `scipy.stats` that describe samples, transform them and estimate from them, with SciPy's `axis`,
-`nan_policy`, `keepdims` and masked arrays.
+The functions of `scipy.stats` that describe samples, transform them and estimate from them, and its tests of
+hypotheses and measures of association, with SciPy's `axis`, `nan_policy`, `keepdims` and masked arrays.
 
 Differences from SciPy:
 
@@ -919,6 +919,30 @@ Differences from SciPy:
   a column of an array value by value and sciers adds it in pairs, which is nearer the true sum.
 - `binned_statistic*` knows the functions of numers, such as `nm.std`, as it knows their names. Those of NumPy are
   called like any function: `np.std` of complex values then gives a complex array.
+- `dunnett` integrates the multivariate t distribution by quadrature, where SciPy uses random points good to about
+  1e-3: the p-values and intervals differ from SciPy's by that, and `rng` changes nothing. `tukey_hsd` integrates the
+  studentized range in the same way, and keeps its accuracy far in the tail.
+- `barnard_exact` and `boschloo_exact` look for the largest p-value on a grid of the shared probability, refined by
+  sections, where SciPy uses `shgo`. The p-values agree to about 1e-6.
+- `ks_1samp`, `ks_2samp` and the Cramér-von Mises tests give the distributions that SciPy does;
+  `cramervonmises_2samp(method="exact")` raises `MemoryError` above `m * n = 10000`.
+- `shapiro` follows Royston's approximations from their publication, not the Fortran that SciPy translates: they agree
+  to about 1e-6.
+- `anderson` fits `logistic` and `gumbel` by its own root finding, and its `fit_result` has only `params`, `success`
+  and `message`.
+- `ansari` counts its exact distribution in double precision; SciPy's single precision is good to about 1e-7.
+- `theilslopes`, `siegelslopes` and the exact distributions raise `MemoryError` for samples too large to hold their
+  pairs or counts; `fisher_exact` does for counts above 1e15.
+- Exact p-values that SciPy cannot reach are given: one-sided and large `ks_2samp`, where SciPy warns and takes the
+  asymptotic value, and `kendalltau` of long samples, where SciPy rounds a denormal to 0. Some tests of SciPy expect
+  its values there.
+- `binomtest` does not raise the `OverflowError` that SciPy raises for a probability near the smallest number.
+- `anderson_ksamp` of data with NaN is NaN.
+- `anderson` of data of extreme scale, and `shapiro` of a constant sample, do not lose what SciPy loses; `anderson`
+  of `logistic` can differ where SciPy's fit ends at a negative scale.
+- The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
+  caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
+  no warning of an integral that did not converge. A few tests of SciPy use it.
 
 SciPy's own distributions and multivariate functions, which its tests run on `special`, `linalg` and `fft` of sciers,
 differ in the last digits:
@@ -933,6 +957,10 @@ differ in the last digits:
 Not yet implemented:
 
 - `bayes_mvs` and `mvsdist`, which give distributions.
+- `bws_test`, and the resampling methods (`method=PermutationMethod()` and the others) of the tests.
+- `fisher_exact` of tables larger than 2 by 2, but for those of one row or column.
+- `anderson` with `dist="weibull_min"`.
+- `ks_1samp`, `kstest` and `cramervonmises` of a distribution name that `sciers.stats` does not have, but `"norm"`.
 - Complex data, but in `binned_statistic*`.
 - `gaussian_kde.integrate_box` in two or more dimensions.
 - `longdouble`, which numers does not have.

@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 - `stats`: `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram` and subclasses of users, all 21
   discrete distributions and 23 continuous ones, with their functions in the Rust core.
 - `stats`: the functions that describe samples, transform them and estimate from them, with `gaussian_kde`.
+- `stats`: the hypothesis tests, correlation and regression, 56 functions.
 - `special.logsumexp` of complex numbers.
 - `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.
 

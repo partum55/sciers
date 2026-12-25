@@ -67,7 +67,7 @@ fn central(x: &[f64], center: f64, order: f64) -> f64 {
 
 /// [`PRECISION`] if the values differ from `center` by little more than rounding, at a precision
 /// of `eps`.
-fn precision(x: &[f64], center: f64, eps: f64) -> u8 {
+pub(crate) fn precision(x: &[f64], center: f64, eps: f64) -> u8 {
     let far = x.iter().fold(0.0_f64, |m, &v| m.max((v - center).abs()));
     if x.len() > 1 && far / center.abs() < 10.0 * eps {
         PRECISION
@@ -475,7 +475,10 @@ impl Statistic for Summary {
                 let s = sum_by(x.len(), &|i| (x[i] * scale).sin());
                 let c = sum_by(x.len(), &|i| (x[i] * scale).cos());
                 let r = ((s / n).powi(2) + (c / n).powi(2)).sqrt();
-                let r = if r > 1.0 { 1.0 } else { r };
+                // Equal angles have a resultant of length 1, which rounding may miss.
+                let equal = (x.first())
+                    .is_some_and(|&a| (a * scale).is_finite() && x.iter().all(|&v| v == a));
+                let r = if r > 1.0 || equal { 1.0 } else { r };
                 out[0] = match what {
                     Circle::Mean => {
                         let at = s.atan2(c) * (period / (2.0 * PI)) - low;

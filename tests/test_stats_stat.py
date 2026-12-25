@@ -187,3 +187,26 @@ def test_small_sample_warning():
 def test_huge_requests_are_refused():
     with pytest.raises(MemoryError):
         O.gaussian_kde(nm.asarray([1.0, 2.0, 4.0])).resample(10**13)
+
+
+def test_single_precision():
+    data = RNG.gamma(2.0, size=20).astype(np.float32)
+    for name in ("boxcox_normmax", "yeojohnson_normmax"):
+        same(name, data, rtol=1e-6)
+    same("boxcox", data, rtol=1e-6)
+    assert O.boxcox(nm.asarray(data))[0].dtype == S.boxcox(data)[0].dtype
+    for p in (0.3, np.float64(0.3), [0.3, 0.5]):
+        ours = O.quantile(nm.asarray(data), into(np.asarray(p)) if not isinstance(p, float) else p)
+        assert ours.dtype == S.quantile(data, p).dtype, p
+
+
+@pytest.mark.parametrize("angles", [[3.0], [3.0, 3.0], [5.0] * 4])
+def test_equal_angles_do_not_vary(angles):
+    for name in ("circvar", "circstd"):
+        assert float(getattr(O, name)(nm.asarray(angles))) == 0.0
+
+
+def test_directions_of_no_length():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert np.isnan(float(O.directional_stats(nm.zeros((3, 2))).mean_resultant_length))

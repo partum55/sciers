@@ -67,6 +67,8 @@ def boxcox(x, lmbda=None, alpha=None, optimizer=None, *, nan_policy="propagate")
         raise ValueError("Data must not be constant.")
     if (x <= 0).any():
         raise ValueError("Data must be positive.")
+    # The parameter is found, and then used, in double precision.
+    x = x.astype(_nm.float64)
     best = boxcox_normmax(x, method="mle", optimizer=optimizer, nan_policy=nan_policy)
     y = _special.boxcox(x, best)
     if alpha is None:
@@ -114,6 +116,7 @@ def boxcox_normmax(x, brack=None, method="pearsonr", optimizer=None, *, ymax=Non
         end = f"overflow in {dtype}."
     elif ymax <= 0:
         raise ValueError("`ymax` must be strictly positive")
+    x = x.astype(_nm.float64)
     if optimizer is None:
         brack = (-2.0, 2.0) if brack is None else brack
 
@@ -229,10 +232,12 @@ def yeojohnson_normmax(x, brack=None, *, nan_policy="propagate"):
             raise ValueError("Yeo-Johnson input must be finite.")
         if (x == 0).all():
             return 1.0
+        # The range of the floats of the data, which are then taken in double precision.
+        info = _nm.finfo(x.dtype if x.dtype.kind == "f" else _nm.float64)
+        x = x.astype(_nm.float64)
         if brack is not None:
             return _optimize.brent(loss, brack=brack)
         # The parameters for which the transformed values are within the range of the floats.
-        info = _nm.finfo(x.dtype if x.dtype.kind == "f" else _nm.float64)
         largest = _nm.log1p(20 * _nm.abs(x).max())
         log_eps = _nm.log(info.eps)
         low = float((_nm.log(info.tiny) - log_eps) / 2 / largest)

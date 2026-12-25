@@ -1,7 +1,8 @@
 //! Summary statistics, hypothesis tests, resampling and quasi-Monte Carlo.
 //!
 //! A [`Statistic`] is computed from every slice of one or several arrays by [`reduce`], which
-//! broadcasts them and treats NaNs as `scipy.stats` does. [`Summary`] has those of SciPy.
+//! broadcasts them and treats NaNs as `scipy.stats` does. [`Summary`], [`Test`] and [`Fit`]
+//! have those of SciPy.
 //!
 //! ```
 //! use sciers::stats::statistics::{NanPolicy, Summary, reduce};
@@ -14,18 +15,35 @@
 //! ```
 
 mod density;
+mod dist;
+mod fit;
+mod hypothesis;
+mod multi;
+mod null;
 mod order;
 mod reduce;
 mod summary;
+mod tables;
 
 use numers::{Array, Result};
 
 pub use density::{cdf_distance, gaussian_kernel_estimate};
+pub use dist::Alternative;
+pub use fit::{AndersonDarling, Combine, Ecdf, Fit, Fitted, anderson_darling_fitted};
+pub use hypothesis::{
+    CONSTANT, Center, Exactness, NEARLY_CONSTANT, NO_FREEDOM, RankBy, TIED, TOO_LARGE, Test,
+    UNEQUAL_SUMS, Zeros, page_trend, somers_d, t_test_from_stats,
+};
+pub use multi::{Dunnett, Tukey, dunnett, dunnett_isf, studentized_range_isf, tukey_hsd};
 pub use order::{Method, Spacing, Ties};
 pub use reduce::{
     FAILED, INSIDE, NanPolicy, OUTSIDE, PRECISION, Reduced, SMALL, Statistic, TOO_BIG, reduce,
 };
 pub use summary::{Circle, Summary, Within};
+pub use tables::{
+    Contingency, Unconditional, binomial_test, chi2_contingency, expected_frequencies,
+    fisher_exact, poisson_means_test, proportion_interval, unconditional_exact,
+};
 
 use crate::field::{load, store};
 
