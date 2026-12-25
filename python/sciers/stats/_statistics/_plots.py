@@ -4,7 +4,7 @@ import contextlib
 
 import numers as _nm
 
-from ... import optimize, special
+from ... import optimize
 from .._distributions._infrastructure import rv_generic
 from ._association import linregress, pearsonr
 from ._transforms import boxcox, yeojohnson
@@ -26,8 +26,6 @@ def _quantile_function(dist, strict=True):
     if isinstance(dist, str):
         from ... import stats
 
-        if dist == "tukeylambda" and not hasattr(stats, dist):
-            return lambda q, shape: special.boxcox(q, shape) - special.boxcox(1 - q, shape)
         found = getattr(stats, dist, None)
         if found is None:
             raise ValueError(f"{dist} is not a valid distribution name")

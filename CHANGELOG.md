@@ -5,7 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 - `stats`: `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram` and subclasses of users, all 21
-  discrete distributions and 23 continuous ones, with their functions in the Rust core.
+  discrete distributions and all 110 continuous ones, with their functions in the Rust core, and fits of censored
+  data.
 - `stats`: the functions that describe samples, transform them and estimate from them, with `gaussian_kde`.
 - `stats`: the hypothesis tests, correlation and regression, 56 functions.
 - `stats`: `bootstrap`, `permutation_test`, `monte_carlo_test`, `stats.qmc`, `sobol_indices`, `fit`, `ecdf`,

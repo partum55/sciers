@@ -1253,7 +1253,8 @@ PUBLIC = ("rvs", "pdf", "logpdf", "pmf", "logpmf", "cdf", "logcdf", "sf", "logsf
 PRIVATE = ("_pdf", "_logpdf", "_pmf", "_logpmf", "_cdf", "_logcdf", "_sf", "_logsf", "_ppf", "_isf", "_munp")
 
 # The methods of sciers's own classes are changed, so that subclasses that tests define have them too.
-for module in (ours._infrastructure, ours._continuous, ours._discrete):
+for module in (ours._infrastructure, ours._continuous, ours._discrete, ours._closed, ours._elementary, ours._numeric,
+               ours._stable):
     for cls in {c for c in vars(module).values() if inspect.isclass(c) and c.__module__.startswith("sciers")}:
         for name in PUBLIC if module is ours._infrastructure else PUBLIC + PRIVATE:
             if name in vars(cls):
