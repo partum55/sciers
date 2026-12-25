@@ -154,17 +154,18 @@ class _Method:
 
 class _Rejection(_Method):
     def _draw(self, rng, n):
-        found, have, empty = [], 0, 0
+        # All of it at first: a size too large for the memory raises before anything is drawn.
+        out, have, empty = _nm.empty(n), 0, 0
         while have < n:
             m = min(int((n - have) / self._rate() * 1.05) + 8, _CHUNK)
             u = rng.uniform(size=(m, 2))
-            values = _setup(self._gen.draw, self._pdf, u[:, 0], u[:, 1])
-            found.append(values)
+            values = _setup(self._gen.draw, self._pdf, u[:, 0], u[:, 1])[:n - have]
+            out[have:have + values.size] = values
             have += values.size
             empty = 0 if values.size else empty + 1
             if empty == _ROUNDS:
                 raise UNURANError("63 : no value is accepted; the density or its area is wrong")
-        return _nm.concatenate(found)[:n] if found else _nm.empty(0)
+        return out
 
 
 class TransformedDensityRejection(_Rejection):

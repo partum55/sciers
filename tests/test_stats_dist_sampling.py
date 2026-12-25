@@ -147,6 +147,12 @@ def test_a_density_that_fails_while_drawing():
         gen.rvs(100)
 
 
+@pytest.mark.parametrize("method", ["TransformedDensityRejection", "NumericalInversePolynomial"])
+def test_a_size_too_large_for_the_memory(method):
+    with pytest.raises(MemoryError):
+        getattr(sampling, method)(Normal()).rvs(10**15)
+
+
 def test_fast_generator_inversion():
     gen = sampling.FastGeneratorInversion(stats.gamma(2.5, loc=1, scale=3), random_state=1)
     assert np.max(np.abs(theirs.gamma.cdf(np.asarray(gen.ppf(U)), 2.5, loc=1, scale=3) - U)) < 1e-9
