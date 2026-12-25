@@ -336,6 +336,7 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
   - The zeros of the Bessel and Kelvin functions, which SciPy has to about 11 digits.
   - `spherical_in` of tiny arguments, `riccati_jn` and `riccati_yn` of tiny and negative ones, and `lmbda` at 0 and
     of negative arguments.
+- **`wofz` and `voigt_profile`** can differ in the last digits, about 2e-15.
 - **`erfcinv(5e-324)`** is finite and `spence(inf)` is `-inf`.
 - **Bessel and Hankel functions of orders above 86 at arguments of 1e10** are NaN.
 - **`jnjnp_zeros`** puts the zero of `J_1` before the equal one of `J_0'`; SciPy does not keep an order.

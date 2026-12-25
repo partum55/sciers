@@ -125,6 +125,7 @@ const DOMAIN: &[&str] = &[
     "powm1",
     "smirnov",
     "smirnovi",
+    "spence",
     "stdtr",
     "stdtrit",
     "y0",

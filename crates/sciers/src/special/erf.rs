@@ -248,7 +248,8 @@ pub fn erfcinv(y: f64) -> f64 {
     let x = if y < 2.0 * TAIL {
         tail(y.ln() - std::f64::consts::LN_2)
     } else if y <= 2.0 - 2.0 * TAIL {
-        central(0.5 * (1.0 - y))
+        // Negated twice over, for SciPy's sign of the zero at 1.
+        -central(0.5 * (y - 1.0))
     } else {
         -tail((1.0 - 0.5 * y).ln())
     };

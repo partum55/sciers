@@ -371,6 +371,9 @@ pub fn spence(x: f64) -> f64 {
     if x == 0.0 {
         return PI * PI / 6.0;
     }
+    if x == 1.0 {
+        return 0.0;
+    }
     if x == f64::INFINITY {
         return f64::NEG_INFINITY;
     }

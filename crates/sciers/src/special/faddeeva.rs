@@ -478,6 +478,7 @@ pub fn voigt_profile(x: f64, sigma: f64, gamma: f64) -> f64 {
     if gamma == 0.0 {
         return 1.0 / SQRT_2PI / sigma * (-(x / sigma) * (x / sigma) / 2.0).exp();
     }
-    let z = c64::new(x, gamma) * (std::f64::consts::FRAC_1_SQRT_2 / sigma);
+    let part = |t: f64| t / sigma * std::f64::consts::FRAC_1_SQRT_2;
+    let z = c64::new(part(x), part(gamma));
     wofz(z).re / sigma / SQRT_2PI
 }
