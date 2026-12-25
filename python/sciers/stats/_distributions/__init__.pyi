@@ -1,12 +1,40 @@
-from ._continuous import *
-from ._discrete import *
-from ._infrastructure import *
+"""The distributions, univariate and multivariate."""
 
-__all__ = [
-    "FitError", "bernoulli", "beta", "betabinom", "betanbinom", "binom", "boltzmann", "cauchy", "chi", "chi2",
-    "dlaplace", "erlang", "expon", "f", "gamma", "geom", "gumbel_l", "gumbel_r", "halfnorm", "hypergeom",
-    "invgamma", "laplace", "logistic", "lognorm", "logser", "nbinom", "nchypergeom_fisher", "nchypergeom_wallenius",
-    "nhypergeom", "norm", "pareto", "planck", "poisson", "poisson_binom", "randint", "rayleigh", "rv_continuous",
-    "rv_discrete", "rv_histogram", "skellam", "t", "truncnorm", "uniform", "weibull_max", "weibull_min",
-    "yulesimon", "zipf", "zipfian",
-]
+from . import (
+    _bayes,
+    _closed,
+    _continuous,
+    _covariance,
+    _discrete,
+    _elementary,
+    _infrastructure,
+    _matrix,
+    _multivariate,
+    _simplex,
+)
+from ._bayes import *
+from ._closed import *
+from ._continuous import *
+from ._covariance import *
+from ._discrete import *
+from ._elementary import *
+from ._infrastructure import *
+from ._matrix import *
+from ._multivariate import *
+from ._numeric import *
+from ._simplex import *
+from ._stable import *
+
+__all__: list[str] = []
+__all__ += _continuous.__all__
+__all__ += _stable.__all__
+__all__ += _numeric.__all__
+__all__ += _closed.__all__
+__all__ += _elementary.__all__
+__all__ += _discrete.__all__
+__all__ += _infrastructure.__all__
+__all__ += _multivariate.__all__
+__all__ += _matrix.__all__
+__all__ += _simplex.__all__
+__all__ += _covariance.__all__
+__all__ += _bayes.__all__
