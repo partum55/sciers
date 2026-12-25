@@ -123,7 +123,7 @@ How much of SciPy {version} works on sciers, written by `python tests/scipy_suit
 def functions():
     """The public functions and classes of each module of SciPy, and how many of them sciers has."""
     modules = [m.name for m in pkgutil.iter_modules(scipy.__path__, "scipy.") if m.ispkg and "._" not in m.name]
-    counts = {}
+    counts, seen = {}, set()
     for name in modules + ["scipy." + m for m in SUBMODULES]:
         theirs, package = importlib.import_module(name), name.split(".")[1]
         try:
@@ -137,8 +137,10 @@ def functions():
                 continue
             # A deprecated argument is noted in the same way, but names the argument.
             notes = re.findall(r"^\.\. deprecated::.*\n(.*)", inspect.getdoc(x) or "", re.MULTILINE)
-            if any("argument" not in note for note in notes):
+            # stats.distributions and its like export the same objects a second time.
+            if any("argument" not in note for note in notes) or (key, id(x)) in seen:
                 continue
+            seen.add((key, id(x)))
             total, done = total + 1, done + (key in ours)
         counts[package] = total, done
     return counts
