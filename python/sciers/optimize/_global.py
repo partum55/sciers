@@ -15,7 +15,7 @@ import numers as _nm
 from .._sciers import _optimize
 from . import _base
 
-__all__ = ["basinhopping", "differential_evolution", "dual_annealing"]
+__all__ = ["basinhopping", "differential_evolution", "direct", "dual_annealing"]
 
 _UNSET = object()
 
@@ -557,3 +557,64 @@ def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5, minimizer_kwargs=None
     result.nit = nit
     result.success = bool(best.success) and not _math.isnan(_nm.asarray(best.fun).item())
     return result
+
+
+# What the status of `direct` means, from 1.
+_DIRECT_MESSAGES = (
+    "Number of function evaluations done is larger than maxfun={}",
+    "Number of iterations is larger than maxiter={}",
+    "The best function value found is within a relative error={} of the (known) global optimum f_min",
+    "The volume of the hyperrectangle containing the lowest function value found is below vol_tol={}",
+    "The side length measure of the hyperrectangle containing the lowest function value found is below len_tol={}",
+)
+_DIRECT_FAILURES = {-4: "There was an error in the creation of the sample points",
+                    -6: "Maximum number of levels has been reached."}
+
+
+def direct(func, bounds, *, args=(), eps=1e-4, maxfun=None, maxiter=1000, locally_biased=True, f_min=-_math.inf,
+           f_min_rtol=1e-4, vol_tol=1e-16, len_tol=1e-6, callback=None):
+    """The global minimum of ``func`` within finite ``bounds``, by DIRECT (Jones and coworkers) or DIRECT-L.
+
+    The box is cut into thirds again and again where a hyperrectangle may hold the minimum, so a run has no random
+    part. ``callback`` receives the best point after each iteration.
+    """
+    if not isinstance(bounds, _base.Bounds):
+        if not isinstance(bounds, (list, tuple)):
+            raise ValueError("bounds must be a sequence or instance of Bounds class")
+        limits = [(-_math.inf if lo is None else float(lo), _math.inf if hi is None else float(hi))
+                  for lo, hi in bounds]
+        bounds = _base.Bounds([lo for lo, _ in limits], [hi for _, hi in limits])
+    lb, ub = _nm.broadcast_arrays(_nm.atleast_1d(_nm.asarray(bounds.lb, dtype=float)),
+                                  _nm.atleast_1d(_nm.asarray(bounds.ub, dtype=float)))
+    if not (lb < ub).all():
+        raise ValueError("Bounds are not consistent min < max")
+    if _nm.isinf(lb).any() or _nm.isinf(ub).any():
+        raise ValueError("Bounds must not be inf.")
+    for name, tol in (("vol_tol", vol_tol), ("len_tol", len_tol), ("f_min_rtol", f_min_rtol)):
+        if tol < 0 or tol > 1:
+            raise ValueError(f"{name} must be between 0 and 1.")
+    if lb.size == 0:
+        raise ValueError("DIRECT requires at least one dimension, got 0")
+    if maxfun is None:
+        maxfun = 1000 * lb.size
+    for name, limit in (("maxfun", maxfun), ("maxiter", maxiter)):
+        if not isinstance(limit, int):
+            raise ValueError(f"{name} must be of type int.")  # noqa: TRY004, SciPy raises ValueError
+        if limit < 0:
+            raise ValueError(f"{name} must be > 0.")
+    if not isinstance(locally_biased, bool):
+        raise ValueError("locally_biased must be True or False.")  # noqa: TRY004, SciPy raises ValueError
+
+    def fun(x):
+        y = func(x, *args) if args else func(x)
+        return _nm.asarray(y).item()
+
+    x, value, status, nfev, nit = _optimize.direct(
+        fun, callback, lb.tolist(), ub.tolist(), float(eps), maxfun, maxiter, locally_biased, float(f_min),
+        float(f_min_rtol), float(vol_tol), float(len_tol))
+    limit = (maxfun, maxiter, f_min_rtol, vol_tol, len_tol)
+    message = _DIRECT_MESSAGES[status - 1].format(limit[status - 1]) if status > 0 else _DIRECT_FAILURES[status]
+    # DIRECT takes NaN for +inf, so a run that never had a number must not report a success.
+    success = status > 2 and value < _math.inf
+    return _base.OptimizeResult(x=_nm.asarray(x), fun=value, status=status, success=success, message=message,
+                                nfev=nfev, nit=nit)

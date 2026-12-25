@@ -270,3 +270,39 @@ def test_brute_finish_and_nan():
     assert x >= 0 and np.isfinite(value)
     with pytest.raises(ValueError, match="more than 40"):
         ours.brute(bumps, [(0, 1)] * 41)
+
+
+def styblinski(x):
+    x = np.asarray(x)
+    return float(0.5 * np.sum(x**4 - 16 * x**2 + 5 * x))
+
+
+@pytest.mark.parametrize("options", [
+    {}, {"locally_biased": False}, {"maxiter": 3}, {"maxfun": 57}, {"eps": -1e-3}, {"vol_tol": 1e-3},
+    {"len_tol": 1e-2}, {"f_min": -117.5, "f_min_rtol": 1e-2}, {"maxiter": 0, "maxfun": 300}])
+def test_direct(options):
+    bounds = [(-4 - 0.1 * i, 5 + 0.3 * i) for i in range(3)]
+    seen = [], []
+    for log, lib in zip(seen, (ours, theirs)):
+        def fun(x, log=log):
+            log.append(np.asarray(x).tolist())
+            return styblinski(x)
+        log.append(lib.direct(fun, bounds, **options))
+    (*points, a), (*expected, b) = seen
+    assert points == expected
+    assert (a.status, a.success, a.message, a.nfev, a.nit, a.fun) == (
+        b.status, b.success, b.message, b.nfev, b.nit, b.fun)
+    np.testing.assert_array_equal(np.asarray(a.x), b.x)
+
+
+def test_direct_callback_args_and_errors():
+    best = []
+    r = ours.direct(lambda x, c: float(((np.asarray(x) - c) ** 2).sum()), ours.Bounds([-1, -1], [2, 2]), args=(0.3,),
+                    callback=lambda x: best.append(np.asarray(x).tolist()), maxiter=5)
+    assert len(best) == r.nit - 2 and best[-1] == r.x.tolist()
+    for bounds, options in (([(1, 0)], {}), ([(0, None)], {}), ([(0, 1)], {"maxfun": -1}), ([(0, 1)], {"len_tol": 2}),
+                            ([(0, 1)], {"locally_biased": 1}), ("ab", {}), ([], {})):
+        with pytest.raises(ValueError):
+            ours.direct(styblinski, bounds, **options)
+    # Never a number: no success.
+    assert not ours.direct(lambda x: float("nan"), [(0, 1)] * 2, len_tol=1e-2).success

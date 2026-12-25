@@ -431,6 +431,35 @@ same licence.
 `_optimize.py` and `_linesearch.py`, and `python/sciers/optimize/_legacy.py` follows the arguments of those and of
 `_lbfgsb_py.py` and `_slsqp_py.py`, all under SciPy's licence above.
 
+`optimize::direct` is a port of `scipy/optimize/_direct` (`DIRect.c`, `DIRsubrout.c`, `DIRserial.c`), the C version by
+Steven G. Johnson of the DIRECT 2.0.4 Fortran program of Joerg Gablonsky; its arguments and messages follow
+`_direct_py.py` (SciPy's licence above). DIRECT's notice:
+
+```
+Copyright (c) 1999, 2000, 2001 North Carolina State University
+
+This program is distributed under the MIT License (see
+http://www.opensource.org/licenses/mit-license.php):
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## special
 
 `special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and

@@ -3,10 +3,10 @@
 use numers::random::Generator;
 use sciers::Array;
 use sciers::optimize::{
-    AnnealingOptions, AnnealingStop, BasinOptions, BasinStop, Bounds, Derivative, Evolution,
-    EvolutionOptions, EvolutionStatus, InitialPopulation, QuasiNewton, Quenched, Status,
-    WolfeOptions, basinhopping, bfgs, brute, differential_evolution, dual_annealing,
-    line_search_wolfe,
+    AnnealingOptions, AnnealingStop, BasinOptions, BasinStop, Bounds, Derivative, DirectOptions,
+    DirectStop, Evolution, EvolutionOptions, EvolutionStatus, InitialPopulation, QuasiNewton,
+    Quenched, Status, WolfeOptions, basinhopping, bfgs, brute, differential_evolution, direct,
+    dual_annealing, line_search_wolfe,
 };
 
 /// Least at (1, 1).
@@ -137,5 +137,37 @@ fn basins_grids_and_line_search() -> sciers::Result<()> {
         &mut |_, _| Ok(true),
     )?;
     assert!(found.slope.is_none());
+    Ok(())
+}
+
+#[test]
+fn direct_cuts_down_to_the_minimum() -> Result<(), sciers::Error> {
+    let bounds = Bounds {
+        lower: vec![-4.0, -3.0],
+        upper: vec![5.0, 6.0],
+    };
+    let mut f = |x: &[f64]| Ok(valley(x)[0]);
+    for locally_biased in [true, false] {
+        let options = DirectOptions {
+            locally_biased,
+            ..Default::default()
+        };
+        let r = direct(&mut f, &bounds, &options)?;
+        assert!(r.fun < 1e-4, "{} at {:?}", r.fun, r.x);
+    }
+    // All values alike, or none a number: it must end.
+    for value in [1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let r = direct(
+            &mut |_: &[f64]| Ok(value),
+            &bounds,
+            &DirectOptions::default(),
+        )?;
+        assert!(r.stop != DirectStop::NoRoom && r.nit <= 1000);
+    }
+    let none = Bounds {
+        lower: vec![],
+        upper: vec![],
+    };
+    assert!(direct(&mut f, &none, &DirectOptions::default()).is_err());
     Ok(())
 }

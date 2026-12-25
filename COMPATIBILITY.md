@@ -151,6 +151,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `fixed_point` | the same | yes |
 | `differential_evolution`, `dual_annealing`, `basinhopping`, `brute` | the same; `brute` without its `finish` | yes |
 | `fmin`, `fmin_powell`, `fmin_bfgs`, `fmin_cg`, `fmin_ncg`, `fmin_l_bfgs_b`, `fmin_slsqp`, `fminbound`, `brent`, `golden` | the methods of `minimize` and `minimize_scalar` above | yes |
+| `direct` | the same | yes |
 | `line_search` | `line_search_wolfe` | yes |
 | `rosen_hess`, `rosen_hess_prod`, `show_options` | no | yes |
 | `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
@@ -298,6 +299,9 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
   if the point given as `x0` has it. `maxiter=0` returns and a temperature that is not positive raises `ValueError`:
   SciPy loops for ever.
 - **NaN is never the minimum of the grid of `brute`**, and `basinhopping` does not report success for it.
+- **`direct` counts NaN as `+inf`** and reports no success where it found nothing below `+inf`. Where it stops because
+  of its levels or its memory, `x` is the best point; SciPy gives the last one evaluated. Its `callback` receives the
+  best point, as SciPy documents, and SciPy 1.18 the last one evaluated.
 - **`show_options` lists the names of the options**, not their descriptions.
 - **`fmin_ncg(retall=True)` gives each point**; SciPy 1.18 gives the last one as often as there were points.
 
@@ -305,7 +309,7 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; `shgo` and `direct`; and `init='sobol'` and `'halton'` of
+`x0=` with `method='revised simplex'`; `shgo`; and `init='sobol'` and `'halton'` of
 `differential_evolution`.
 
 ## `integrate`

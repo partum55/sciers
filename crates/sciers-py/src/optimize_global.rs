@@ -7,8 +7,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::optimize::{
     self, Annealing, AnnealingOptions, AnnealingStop, Basin, BasinOptions, BasinStop, Bounds,
-    Draws, Evolution, EvolutionOptions, EvolutionStatus, Generation, InitialPopulation,
-    LocalMinimum, Mutation, Quenched, Strategy, Verdict, WolfeFailure, WolfeOptions,
+    DirectOptions, DirectProblem, DirectStop, Draws, Evolution, EvolutionOptions, EvolutionStatus,
+    Generation, InitialPopulation, LocalMinimum, Mutation, Quenched, Strategy, Verdict,
+    WolfeFailure, WolfeOptions,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -502,7 +503,85 @@ fn line_search_wolfe<'py>(
     Ok((r.step, r.value, r.start, r.slope, failure))
 }
 
+/// The objective and the callback of `direct`.
+struct Cutting<'a, 'py> {
+    caller: &'a Caller<'py>,
+    py: Python<'py>,
+    fun: Bound<'py, PyAny>,
+    callback: Option<Bound<'py, PyAny>>,
+}
+
+impl DirectProblem for Cutting<'_, '_> {
+    fn value(&mut self, x: &[f64]) -> numers::Result<f64> {
+        let x = point(self.caller, self.py, x)?;
+        let y = self.caller.keep(self.fun.call1((x,)))?;
+        self.caller.keep(y.extract())
+    }
+
+    fn iteration(&mut self, best: &[f64]) -> numers::Result<()> {
+        if let Some(callback) = &self.callback {
+            let x = point(self.caller, self.py, best)?;
+            self.caller.keep(callback.call1((x,)))?;
+        }
+        Ok(())
+    }
+}
+
+/// `(x, fun, status, nfev, nit)`, the status as SciPy numbers it.
+type Cut = (Vec<f64>, f64, i8, usize, usize);
+
+#[pyfunction]
+#[pyo3(signature = (fun, callback, lower, upper, eps, maxfun, maxiter, locally_biased, f_min, f_min_rtol,
+                    vol_tol, len_tol))]
+#[allow(clippy::too_many_arguments)]
+fn direct<'py>(
+    py: Python<'py>,
+    fun: Bound<'py, PyAny>,
+    callback: Option<Bound<'py, PyAny>>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    eps: f64,
+    maxfun: usize,
+    maxiter: usize,
+    locally_biased: bool,
+    f_min: f64,
+    f_min_rtol: f64,
+    vol_tol: f64,
+    len_tol: f64,
+) -> PyResult<Cut> {
+    let caller = Caller::new(py);
+    let options = DirectOptions {
+        eps,
+        maxfun: Some(maxfun),
+        maxiter,
+        locally_biased,
+        f_min,
+        f_min_rtol,
+        vol_tol,
+        len_tol,
+    };
+    let mut problem = Cutting {
+        caller: &caller,
+        py,
+        fun,
+        callback,
+    };
+    let r = optimize::direct(&mut problem, &Bounds { lower, upper }, &options);
+    let r = caller.finish(r)?;
+    let status = match r.stop {
+        DirectStop::MaxEvaluations => 1,
+        DirectStop::MaxIterations => 2,
+        DirectStop::KnownMinimum => 3,
+        DirectStop::Volume => 4,
+        DirectStop::Length => 5,
+        DirectStop::NoRoom => -4,
+        DirectStop::MaxLevels => -6,
+    };
+    Ok((r.x, r.fun, status, r.nfev, r.nit))
+}
+
 pub(crate) fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(direct, m)?)?;
     m.add_function(wrap_pyfunction!(differential_evolution, m)?)?;
     m.add_function(wrap_pyfunction!(dual_annealing, m)?)?;
     m.add_function(wrap_pyfunction!(basinhopping, m)?)?;

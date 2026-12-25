@@ -36,6 +36,7 @@ mod cobyqa;
 mod cobyqa_model;
 mod cobyqa_step;
 mod diff;
+mod direct;
 mod dogbox;
 mod draws;
 mod evolution;
@@ -83,6 +84,7 @@ pub use cobyla::{
 };
 pub use cobyqa::{Cobyqa, CobyqaOptions, CobyqaStatus, LinearIntervals, NonlinearInterval, cobyqa};
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
+pub use direct::{DirectOptions, DirectProblem, DirectStop, Directed, direct};
 pub use dogbox::dogbox;
 pub use draws::Draws;
 pub use evolution::{
