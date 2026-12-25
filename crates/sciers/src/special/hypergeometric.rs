@@ -384,16 +384,9 @@ pub fn chyp1f1(a: f64, b: f64, z: c64) -> c64 {
     if a.is_nan() || b.is_nan() || z.re.is_nan() || z.im.is_nan() {
         return nan();
     }
+    // As SciPy has it of complex numbers; [`hyp1f1`] has polynomials at some poles.
     if b <= 0.0 && whole(b) {
-        // As SciPy has it at the poles: a polynomial if it ends before the pole, also for
-        // `a = b`.
-        if !(a < 0.0 && whole(a) && a >= b) {
-            return real(f64::INFINITY);
-        }
-        if a >= -1e4 {
-            let s = series(&[a], &[b], z);
-            return scaled(s.v, real(s.ln));
-        }
+        return real(f64::INFINITY);
     }
     if a == 0.0 || z == real(0.0) {
         return real(1.0);
@@ -422,6 +415,11 @@ pub(super) fn hyp1f1_scaled(a: f64, b: f64, x: f64, shift: f64) -> f64 {
 
 /// `scipy.special.hyp1f1` of real numbers.
 pub fn hyp1f1(a: f64, b: f64, x: f64) -> f64 {
+    // At a pole `b`, a polynomial if it ends before the pole, also for `a = b`.
+    if b <= 0.0 && whole(b) && a < 0.0 && whole(a) && a >= b.max(-1e4) && x.is_finite() {
+        let s = series(&[a], &[b], real(x));
+        return scaled(s.v, real(s.ln)).re;
+    }
     chyp1f1(a, b, real(x)).re
 }
 

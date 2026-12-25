@@ -329,6 +329,7 @@ def test_ellipsoidal():
 
 def test_found_by_scipys_tests():
     assert so.hyp1f1(-2, -2, 1) == 2.5 and so.hyp1f1(-1, 1, 1) == 0
+    assert np.isinf(so.hyp1f1(-2, -2, 1 + 1j)) and np.isinf(sp.hyp1f1(-2, -2, 1 + 1j))
     assert so.hyp2f1(0.5, 0.2, -10, 0) == 1 and np.isnan(so.hyp2f1(np.inf, 1, 3, 4))
     close(so.hyp0f1([0.5, 1.5, 2.5], [0, 1, 0.5]), sp.hyp0f1([0.5, 1.5, 2.5], [0, 1, 0.5]))
     # Cancellation: polynomials of high degree, and sums at 1 whose gamma functions overflow.
