@@ -870,5 +870,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(approx_derivative, &m)?)?;
     crate::optimize_linear::add(&m)?;
     crate::optimize_trust::add(&m)?;
+    crate::optimize_free::add(&m)?;
     Ok(m)
 }

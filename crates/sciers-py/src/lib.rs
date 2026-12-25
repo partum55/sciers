@@ -12,6 +12,7 @@ mod interpolate;
 mod linalg;
 mod ndimage;
 mod optimize;
+mod optimize_free;
 mod optimize_linear;
 mod optimize_trust;
 mod schur;

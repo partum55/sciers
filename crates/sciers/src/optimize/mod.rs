@@ -28,6 +28,7 @@
 //! methods.
 
 mod assignment;
+mod cobyla;
 mod diff;
 mod hessian;
 mod hybrid;
@@ -56,6 +57,10 @@ mod trust_region;
 mod vector;
 
 pub use assignment::linear_sum_assignment;
+pub use cobyla::{
+    Cobyla, CobylaCallback, CobylaIterate, CobylaOptions, CobylaStatus, ConstrainedFn, LinearRows,
+    cobyla,
+};
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
 pub use hessian::{HessianStrategy, HessianUpdate, InitialScale, QuasiNewtonHessian};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};

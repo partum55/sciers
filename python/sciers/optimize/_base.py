@@ -502,9 +502,10 @@ _CODES = {
     "newton-cg": {"maxiter": 1, "precision": 2, "nan": 3, "not convex": 3},
     "slsqp": {},
     "trust-constr": {},
+    "cobyla": {},
     **{name: {"maxiter": 1, "precision": 2, "not convex": 3} for name in _REGION},
 }
-_MISSING_METHODS = ("tnc", "cobyla", "cobyqa")
+_MISSING_METHODS = ("tnc", "cobyqa")
 
 
 _REGION_MESSAGES = ("Optimization terminated successfully.", "Maximum number of iterations has been exceeded.",
@@ -723,20 +724,29 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
     if x0.ndim != 1:
         raise ValueError("'x0' must only have one dimension.")
     x0 = x0.astype(float) if x0.dtype.kind != "c" else x0
-    for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell") and bool(jac)),
+    for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell", "cobyla") and bool(jac)),
                         ("use Hessian information (hess)",
                          key not in ("newton-cg", "trust-constr", *_REGION) and hess is not None),
                         ("use Hessian-vector product information (hessp)",
                          key not in ("newton-cg", "trust-constr", "trust-ncg", "trust-krylov") and hessp is not None)):
         if given:
             _warnings.warn(f"Method {name} does not {what}.", RuntimeWarning, stacklevel=2)
-    if constraints and key not in ("slsqp", "trust-constr"):
+    if constraints and key not in ("slsqp", "trust-constr", "cobyla"):
         _warnings.warn(f"Method {name} cannot handle constraints.", RuntimeWarning, stacklevel=2)
     if bounds is not None and key in ("bfgs", "cg", "newton-cg", *_REGION):
         _warnings.warn(f"Method {name} cannot handle bounds.", RuntimeWarning, stacklevel=2)
     if jac is True:
         memo = _Memo(fun)
         fun, jac = memo.value, memo.derivative
+    if key == "cobyla":
+        from ._derivative_free import cobyla
+
+        options = dict(options or {})
+        if options.get("return_all"):
+            _warnings.warn(f"Method {name} does not support the return_all option.", RuntimeWarning, stacklevel=2)
+        if tol is not None:
+            options.setdefault("tol", tol)
+        return cobyla(fun, x0, args, bounds, constraints, callback, options)
     if key == "trust-constr":
         from ._trust_constr import trust_constr
 

@@ -141,6 +141,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
 | `minimize`: `dogleg`, `trust-ncg`, `trust-exact`, `trust-krylov` | `trust_region` with a `RegionMethod` | yes |
 | `minimize`: `trust-constr` | `trust_constr` with `RangeConstraint` | yes |
+| `minimize`: `COBYLA`; `fmin_cobyla` | `cobyla` | yes |
 | `HessianUpdateStrategy`, `BFGS`, `SR1` | `HessianStrategy`, `QuasiNewtonHessian` | yes |
 | `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
@@ -201,6 +202,15 @@ Trust regions and Hessian update strategies:
 - **A Jacobian that is a `LinearOperator`** raises `ValueError`; SciPy fails later.
 - **The private modules** of `_trustregion_constr` are not there.
 
+`COBYLA`:
+
+- **Points and counts can differ from SciPy's.** The method decides by the last bit of a sum wherever a radius is halved,
+  and SciPy's own path changes when the start is moved by `1e-15`. The minima agree.
+- **Fixed variables**: the constraint functions are given all the variables, and linear constraints lose the columns of the
+  fixed ones. SciPy hands the functions the free variables only, and fails for linear constraints. So does the callback.
+- **Bounds that fix all the variables** give the result of the one point; SciPy fails.
+- **`disp`** prints one report at the end, whatever the level.
+
 Linear and integer programs:
 
 - **One solver runs every method.** SciPy calls HiGHS; sciers has its own primal simplex method with a presolve, scaling
@@ -234,7 +244,7 @@ Assignments:
 
 ### Not yet implemented
 
-The methods `TNC`, `COBYLA` and `COBYQA` of `minimize`; `dogbox` in the least squares functions, and
+The methods `TNC` and `COBYQA` of `minimize`; `dogbox` in the least squares functions, and
 `tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
 `toms748`; the complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
 optimizers; and the legacy `fmin` functions.
