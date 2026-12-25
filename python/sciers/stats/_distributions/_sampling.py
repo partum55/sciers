@@ -1,5 +1,6 @@
 """``FastGeneratorInversion`` and ``RatioUniforms`` of ``scipy.stats.sampling``."""
 
+import functools
 import math
 import numbers
 
@@ -32,9 +33,15 @@ def argus_gamma_inv_trf(x, chi):
     return 0.5 * chi**2 * (1 - x**2)
 
 
+@functools.lru_cache
+def _betaln(a, b):
+    """``special.betaln`` of one pair, which the density needs at every point."""
+    return float(special.betaln(a, b))
+
+
 def betaprime_pdf(x, a, b):
     if x > 0:
-        logf = (a - 1) * math.log(x) - (a + b) * math.log1p(x) - special.betaln(a, b)
+        logf = (a - 1) * math.log(x) - (a + b) * math.log1p(x) - _betaln(float(a), float(b))
         return math.exp(logf)
     else:
         if a > 1:
@@ -42,7 +49,7 @@ def betaprime_pdf(x, a, b):
         elif a < 1:
             return _nm.inf
         else:
-            return 1 / special.beta(a, b)
+            return math.exp(-_betaln(float(a), float(b)))
 
 
 def beta_valid_params(a, b):

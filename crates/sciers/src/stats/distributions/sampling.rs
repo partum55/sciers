@@ -628,8 +628,12 @@ impl Inverted<'_, '_> {
         Ok(u.clamp(0.0, 1.0))
     }
 
-    fn knot(&mut self, x: f64, order: usize) -> Result<Knot> {
-        let u = self.probability(x)?;
+    /// The knot at `x`, with its probability if that is already known.
+    fn knot(&mut self, x: f64, known: Option<f64>, order: usize) -> Result<Knot> {
+        let u = match known {
+            Some(u) => u,
+            None => self.probability(x)?,
+        };
         let (mut first, mut second) = (f64::INFINITY, f64::INFINITY);
         if order >= 3
             && let Some(pdf) = &mut self.pdf
@@ -763,7 +767,7 @@ impl Hinv {
         xs.dedup();
         let mut todo = Vec::with_capacity(xs.len());
         for &x in xs.iter().rev() {
-            todo.push(of.knot(x, order)?);
+            todo.push(of.knot(x, None, order)?);
         }
         let mut built = Hinv {
             starts: Vec::new(),
@@ -782,16 +786,17 @@ impl Hinv {
             let short = dx <= a.x.abs().max(b.x.abs()).max(1e-3) * 1e-13;
             let du = b.u - a.u;
             let mut good = short || du <= u_resolution * 0.5;
+            let mut at_middle = None;
             // A long stretch of probability is split before its error is looked at.
             let middle = at(&c, 0.5);
             if !good && du <= 0.05 && middle > a.x && middle < b.x {
                 // Monotone at the quarters too, and the probability right in the middle.
                 let (quarter, most) = (at(&c, 0.25), at(&c, 0.75));
-                good = a.x <= quarter
-                    && quarter <= middle
-                    && middle <= most
-                    && most <= b.x
-                    && (of.probability(middle)? - (a.u + du / 2.0)).abs() <= 0.9 * u_resolution;
+                if a.x <= quarter && quarter <= middle && middle <= most && most <= b.x {
+                    let u = of.probability(middle)?;
+                    good = (u - (a.u + du / 2.0)).abs() <= 0.9 * u_resolution;
+                    at_middle = Some(u);
+                }
             }
             if good {
                 built.short |= short && du > u_resolution;
@@ -810,12 +815,12 @@ impl Hinv {
                 );
             }
             // Where the polynomial puts the middle probability, or the middle of the interval.
-            let split = if middle > a.x + 0.05 * dx && middle < b.x - 0.05 * dx {
-                middle
+            let (split, known) = if middle > a.x + 0.05 * dx && middle < b.x - 0.05 * dx {
+                (middle, at_middle)
             } else {
-                a.x / 2.0 + b.x / 2.0
+                (a.x / 2.0 + b.x / 2.0, None)
             };
-            todo.push(of.knot(split, order)?);
+            todo.push(of.knot(split, known, order)?);
         }
         if built.pieces.is_empty() {
             return fail(50, "the distribution function does not increase");
