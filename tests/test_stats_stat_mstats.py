@@ -204,6 +204,8 @@ def test_degenerate():
         assert O.tsem([]) is nm.ma.masked and O.sem([]) is nm.ma.masked
     assert O.mjci([2.0] * 25).tolist() == [0.0, 0.0, 0.0]
     assert O.rankdata(3.0).tolist() == [1.0]
+    with pytest.raises(ValueError, match="integers"):
+        O.moment([1.0, 2.0], float("inf"))
     assert O.sen_seasonal_slopes([1.0, 2.0]).intra_slope.mask.all()
 
 

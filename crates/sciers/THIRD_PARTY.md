@@ -588,7 +588,9 @@ advised of the possibility of such damage.
 `_sobol.pyx`), the resampling methods (`_resampling.py`, `_bws_test.py`), `_fit.py`, `_survival.py`,
 `_censored_data.py`, `_sensitivity_analysis.py` and multiscale graph correlation (`_mgc.py`, which SciPy took from
 mgcpy, and the local correlations of `_stats.pyx`); `integrate.qmc_quad` follows `scipy/integrate/_quadrature.py`.
-All are under SciPy's licence above. In `_qmc.py`, the sieve of primes was taken into SciPy with the written consent of
+`python/sciers/stats/_statistics/_contingency.py` follows `contingency.py`, `_crosstab.py`, `_odds_ratio.py` and
+`_relative_risk.py`; `_mstats_basic.py` and `_mstats_extras.py` follow the files of those names (original author
+Pierre GF Gerard-Marchant, 2007). All are under SciPy's licence above. In `_qmc.py`, the sieve of primes was taken into SciPy with the written consent of
 its author, Bruno Astrolino (P.T. Roy on StackOverflow), and the search of the neighbors of the Poisson disk sampling
 with that of its author, Shamis on StackOverflow, both for use under the 3-clause BSD licence.
 

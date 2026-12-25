@@ -728,7 +728,7 @@ def moment(a, moment=1, axis=0):
 
 
 def _moment(a, order, axis, *, mean=None):
-    if abs(order - _nm.round(order)) > 0:
+    if not math.isfinite(order) or order != int(order):
         raise ValueError("All moment parameters must be integers")
     if order in (0, 1):
         shape = list(a.shape)

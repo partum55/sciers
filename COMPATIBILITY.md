@@ -898,8 +898,8 @@ Differences:
 
 The functions of `scipy.stats` that describe samples, transform them and estimate from them, its tests of hypotheses and
 measures of association with SciPy's `axis`, `nan_policy`, `keepdims` and masked arrays, the resampling methods, fits of
-distributions, survival analysis and `scipy.stats.qmc`. The engines, resampling and tests give SciPy's numbers for a
-seed, but where noted.
+distributions, survival analysis, `scipy.stats.qmc`, `scipy.stats.contingency` and `scipy.stats.mstats`, the
+statistics of masked arrays. The engines, resampling and tests give SciPy's numbers for a seed, but where noted.
 
 Differences from SciPy:
 
@@ -954,6 +954,13 @@ Differences from SciPy:
   the last bits, those of `gammaln`.
 - The interval of `odds_ratio` is solved with the distribution function of sciers, which is exact to 1e-15 where
   SciPy's is off by up to 3e-10 (by mpmath). Six cases of a test of SciPy check it with SciPy's own.
+- In `mstats`, what is masked stays out where SciPy lets it in: `winsorize` gives masked values back masked (SciPy
+  unmasks and replaces them), `trimmed_stde` takes the winsorized values of what is not masked, and `tvar` of a masked
+  array that hides nothing is its variance (SciPy divides by zero). `mjci` of equal values is 0, where rounding can
+  give SciPy NaN.
+- Among equal values, `mstats.trimr`, `winsorize` and `plotting_positions` take them in the order of the data; SciPy
+  in that of its sort, so another of them can be masked, or have another position.
+- Where a statistic of `mstats` is not defined, or the data have NaN, the result can be NaN where `numpy.ma` masks it.
 - The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
   caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
   no warning of an integral that did not converge. A few tests of SciPy use it.
