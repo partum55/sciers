@@ -196,6 +196,17 @@ def test_edges():
         O.theilslopes([0, 1], [0, 0])
 
 
+def test_degenerate():
+    """Quotients that are not defined are masked, as ``numpy.ma`` has them, and not numbers."""
+    huge = nm.arange(25) * 1e300
+    with nm.errstate(all="ignore"):
+        assert O.skew(huge).mask and O.kurtosis(huge).mask
+        assert O.tsem([]) is nm.ma.masked and O.sem([]) is nm.ma.masked
+    assert O.mjci([2.0] * 25).tolist() == [0.0, 0.0, 0.0]
+    assert O.rankdata(3.0).tolist() == [1.0]
+    assert O.sen_seasonal_slopes([1.0, 2.0]).intra_slope.mask.all()
+
+
 def test_nan_of_winsorize():
     x = nm.asarray([1.0, float("nan"), 3.0, 2.0, 4.0])
     assert O.winsorize(x, (0.2, 0.2), nan_policy="omit").compressed().tolist()[0] == 2.0

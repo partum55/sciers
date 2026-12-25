@@ -125,7 +125,8 @@ def rankdata(data, axis=None, use_missing=False):
 
     data = _ma.array(data, copy=False)
     if axis is None:
-        return one(data.ravel(), use_missing).reshape(data.shape)
+        out = one(data.ravel(), use_missing)
+        return out.reshape(data.shape) if data.ndim > 1 else out
     return _ma.apply_along_axis(one, axis, data, use_missing).data
 
 
@@ -239,7 +240,8 @@ def kendalltau(x, y, use_ties=True, use_missing=False, method="auto", alternativ
                                 * ((pairs - total(y_ties, lambda k: k * (k - 1))) / 2.0))
     else:
         denominator = pairs / 2.0
-    tau = _nm.float64(c - d) / denominator if denominator else _masked
+    with _nm.errstate(invalid="ignore"):
+        tau = _nm.float64(c - d) / denominator
     tied = bool(x_ties or y_ties)
     if method == "exact" and tied:
         raise ValueError("Ties found, exact method cannot be used.")
@@ -277,7 +279,7 @@ def kendalltau_seasonal(x):
     total_denominator = math.sqrt(1.0 * count * (count - 1) * (count * (count - 1) - tied)) / 2.0
     ranks = rankdata(x, axis=0, use_missing=True)
     covariance = _nm.empty((m, m))
-    denominator = _nm.empty(m)
+    denominator = _ma.empty(m)
     for j in range(m):
         column = sum(v * k * (k - 1) for k, v in count_tied_groups(x[:, j].compressed()).items())
         for k in range(j, m):
@@ -308,13 +310,16 @@ def pointbiserialr(x, y):
     x = _ma.fix_invalid(x, copy=True).astype(bool)
     y = _ma.fix_invalid(y, copy=True).astype(float)
     keep = ~(_ma.getmaskarray(x) | _ma.getmaskarray(y))
-    x, y = x.data[keep], y.data[keep]
+    x, y = x.data[keep], y[keep]
     n = len(x)
-    share = x.sum() / float(n)
-    r = (y[x].mean() - y[~x].mean()) * _nm.sqrt(share * (1 - share)) / y.std()
-    df = n - 2
-    t = r * _ma.sqrt(df / (1.0 - r ** 2))
-    z = df / (df + t * t)
+    with _nm.errstate(divide="ignore", invalid="ignore"):
+        share = x.sum() / _nm.float64(n)
+        spread = y.std()
+        spread = _ma.masked_where(~_nm.isfinite(_ma.getdata(spread)), spread)  # one that overflows says nothing
+        r = (y[x].mean() - y[~x].mean()) * _nm.sqrt(share * (1 - share)) / spread
+        df = n - 2
+        t = r * _ma.sqrt(df / (1.0 - r ** 2))
+        z = df / (df + t * t)
     return PointbiserialrResult(r, special.betainc(0.5 * df, 0.5, _ma.where(z < 1.0, z, 1.0)))
 
 
@@ -366,8 +371,15 @@ def siegelslopes(y, x=None, method="hierarchical"):
 def sen_seasonal_slopes(x):
     """The median slope of each column of ``x``, a season, over its rows, and of all of them."""
     x = _ma.array(x, subok=True, copy=False, ndmin=2)
-    n = x.shape[0]
-    slopes = _ma.vstack([(x[i + 1:] - x[i]) / _nm.arange(1, n - i)[:, None] for i in range(n)])
+    n, m = x.shape
+    if n < 2:
+        return SenSeasonalSlopesResult(_ma.array(_nm.empty(m), mask=True), _masked)
+    # Taken at once, so that too many rows raise instead of filling the memory bit by bit.
+    slopes = _ma.array(_nm.empty((n * (n - 1) // 2, m)), mask=True)
+    start = 0
+    for i in range(n - 1):
+        slopes[start:start + n - 1 - i] = (x[i + 1:] - x[i]) / _nm.arange(1, n - i)[:, None]
+        start += n - 1 - i
     return SenSeasonalSlopesResult(_ma.median(slopes, axis=0), _ma.median(slopes, axis=None))
 
 
@@ -499,13 +511,14 @@ def kstest(data1, data2, args=(), alternative="two-sided", method="auto", *, mod
 def trima(a, limits=None, inclusive=(True, True)):
     """``a`` with what is outside of the ``limits`` masked."""
     a = _ma.asarray(a)
+    if limits is None or limits == (None, None):
+        return a
     mask = _ma.getmaskarray(a).copy()
-    if limits is not None and limits != (None, None):
-        low, high = limits
-        if low is not None:
-            mask |= a.data < low if inclusive[0] else a.data <= low
-        if high is not None:
-            mask |= a.data > high if inclusive[1] else a.data >= high
+    low, high = limits
+    if low is not None:
+        mask |= a.data < low if inclusive[0] else a.data <= low
+    if high is not None:
+        mask |= a.data > high if inclusive[1] else a.data >= high
     return _ma.array(a.data, mask=mask)
 
 
@@ -607,11 +620,11 @@ def trimmed_stde(a, limits=(0.1, 0.1), inclusive=(1, 1), axis=None):
         first = _cut(n, low, inclusive[0])
         end = n - _cut(n, high, inclusive[1])
         if not 0 <= first < end:
-            return _nm.nan
+            return _masked
         values[:first] = values[first]
         values[end:] = values[end - 1]
         with _nm.errstate(divide="ignore", invalid="ignore"):
-            return values.std(ddof=1) / ((1 - (low or 0) - (high or 0)) * math.sqrt(n))
+            return _ma.divide(values.std(ddof=1), (1 - (low or 0) - (high or 0)) * math.sqrt(n))
 
     if axis is None:
         return one(a.ravel())
@@ -658,7 +671,7 @@ def tsem(a, limits=None, inclusive=(True, True), axis=0, ddof=1):
     """The standard error of the mean of the values within the ``limits``, of the flattened array."""
     a = _ma.asarray(a).ravel()
     if limits is None:
-        return a.std(axis=axis, ddof=ddof) / _ma.sqrt(float(a.count()))
+        return _ma.divide(a.std(axis=axis, ddof=ddof), _ma.sqrt(float(a.count())))
     a = trima(a, limits, inclusive)
     return _nm.sqrt(a.var(axis=axis, ddof=ddof)) / _nm.sqrt(a.count())
 
@@ -731,7 +744,7 @@ def _moment(a, order, axis, *, mean=None):
 def variation(a, axis=0, ddof=0):
     """The standard deviation over the mean."""
     a, axis = _along(a, axis)
-    return a.std(axis, ddof=ddof) / a.mean(axis)
+    return _ma.divide(a.std(axis, ddof=ddof), a.mean(axis))
 
 
 def _standardized(a, order, axis, bias):
@@ -742,9 +755,12 @@ def _standardized(a, order, axis, bias):
     mean = a.mean(axis, keepdims=True)
     m2 = _moment(a, 2, axis, mean=mean)
     high = _moment(a, order, axis, mean=mean)
-    zero = m2 <= (_nm.finfo(m2.dtype).resolution * mean.squeeze(axis)) ** 2
     with _nm.errstate(all="ignore"):
+        threshold = (_nm.finfo(m2.dtype).resolution * mean.squeeze(axis)) ** 2
+        zero = m2 <= threshold
         values = _ma.where(zero, 0, high / m2 ** (order / 2))
+    # Moments that overflow say nothing of the shape.
+    values = _ma.masked_where(~_nm.isfinite(_ma.getdata(threshold)), values)
     if bias or zero is _masked or m2 is _masked:
         return values, None
     n = a.count(axis)
@@ -925,7 +941,7 @@ def obrientransform(*args):
 def sem(a, axis=0, ddof=1):
     """The standard error of the mean along ``axis``."""
     a, axis = _along(a, axis)
-    return a.std(axis=axis, ddof=ddof) / _ma.sqrt(a.count(axis=axis))
+    return _ma.divide(a.std(axis=axis, ddof=ddof), _ma.sqrt(a.count(axis=axis)))
 
 
 def f_oneway(*args):

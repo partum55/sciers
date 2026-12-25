@@ -114,7 +114,7 @@ def mjci(data, prob=(0.25, 0.5, 0.75), axis=None):
         for i, m in enumerate(ranks.tolist()):
             weights = _beta_cdf(high, m - 1, n - m) - _beta_cdf(low, m - 1, n - m)
             first = _nm.dot(weights, x)
-            out[i] = _nm.sqrt(_nm.dot(weights, x ** 2) - first ** 2)
+            out[i] = _nm.sqrt(_nm.maximum(_nm.dot(weights, x ** 2) - first ** 2, 0.0))  # 0 up to rounding
         return out
 
     data = _ma.array(data, copy=False)
