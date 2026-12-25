@@ -352,7 +352,9 @@ class wishart_gen(multi_rv_generic):
         """The lower triangular factors of matrices of unit scale, by Bartlett's decomposition."""
         below = dim * (dim - 1) // 2
         covariances = random_state.normal(size=n * below).reshape(shape + (below,))
-        variances = _nm.stack([random_state.chisquare(df - (i + 1) + 1, size=n)**0.5 for i in range(dim)])
+        variances = _nm.empty((dim, n))
+        for i in range(dim):
+            variances[i] = random_state.chisquare(df - (i + 1) + 1, size=n)**0.5
         # In Fortran's order of ``shape``, as SciPy places them.
         variances = variances.reshape((dim,) + shape[::-1]).T
         A = _nm.zeros(shape + (dim, dim))
@@ -437,9 +439,14 @@ class invwishart_gen(wishart_gen):
         count = x.shape[-1]
         log_det_x = _nm.empty(count)
         traces = _nm.empty(count)
-        for i in range(count):
-            factor, log_det_x[i] = _cholesky_logdet(x[:, :, i])
-            traces[i] = _nm.linalg.norm(_linalg.solve_triangular(factor, C, lower=True))**2
+        if dim > 1:
+            for i in range(count):
+                factor, log_det_x[i] = _cholesky_logdet(x[:, :, i])
+                traces[i] = _nm.linalg.norm(_linalg.solve_triangular(factor, C, lower=True))**2
+        else:
+            # Numbers, not matrices: those that are not positive give NaN.
+            log_det_x[:] = _nm.log(x[0, 0])
+            traces[:] = C[0, 0]**2 / x[0, 0]
         return ((0.5 * df * log_det_scale - 0.5 * traces)
                 - (0.5 * df * dim * _LOG_2 + 0.5 * (df + dim + 1) * log_det_x)
                 - _special.multigammaln(0.5 * df, dim))
@@ -466,7 +473,8 @@ class invwishart_gen(wishart_gen):
         A[..., diagonal, diagonal] = random_state.chisquare(df=(df - dim + 1) + diagonal, size=(*shape, dim))**0.5
         # X = L L^T with L A = C.
         C = _nm.broadcast_to(C.T, A.shape)
-        factors = _linalg.solve_triangular(A, C, lower=True, trans="T").swapaxes(-1, -2)
+        # NaN degrees of freedom give NaN matrices.
+        factors = _linalg.solve_triangular(A, C, lower=True, trans="T", check_finite=False).swapaxes(-1, -2)
         return factors @ factors.swapaxes(-1, -2)
 
     def _entropy(self, dim, df, log_det_scale):

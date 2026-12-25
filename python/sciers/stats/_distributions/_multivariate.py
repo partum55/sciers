@@ -186,7 +186,7 @@ def _integer_points(points, default):
     """``maxpts`` as a whole number; ``default`` where none is given."""
     if not points:
         return default
-    return max(0, min(int(points), 2**62))
+    return 0 if points <= 0 else math.ceil(min(points, 2**62))
 
 
 class multivariate_normal_gen(multi_rv_generic):
@@ -326,8 +326,7 @@ class multivariate_normal_gen(multi_rv_generic):
 def _log_of_probability(cdf):
     """The logarithm of a probability, complex where the limits were exchanged."""
     cdf = cdf + 0j if _nm.any(cdf < 0) else cdf
-    with _nm.errstate(divide="ignore"):
-        return _nm.log(cdf)
+    return _nm.log(cdf)
 
 
 multivariate_normal = multivariate_normal_gen()
@@ -400,8 +399,9 @@ class multivariate_t_gen(multi_rv_generic):
             return _squeeze_output(_nm.asarray(multivariate_normal._logpdf(x, loc, _covariance.CovViaPSD(info))))
         maha = _nm.square(_nm.dot(x - loc, info.U)).sum(axis=-1)
         t = 0.5 * (df + dim)
-        constant = (_special.gammaln(t) - _special.gammaln(0.5 * df) - dim / 2.0 * _nm.log(df * _nm.pi)
-                    - 0.5 * info.log_pdet)
+        # gammaln(t) - gammaln(df / 2), without the digits that the two lose for many degrees of freedom.
+        ratio = _special.gammaln(dim / 2) - _special.betaln(df / 2, dim / 2)
+        constant = ratio - dim / 2.0 * _nm.log(df * _nm.pi) - 0.5 * info.log_pdet
         return _squeeze_output(_nm.asarray(constant - t * _nm.log1p(maha / df)))
 
     def _cdf(self, x, loc, shape, df, dim, maxpts=None, lower_limit=None, random_state=None):

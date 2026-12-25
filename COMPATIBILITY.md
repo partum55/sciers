@@ -1053,12 +1053,15 @@ generator of `numers.random` gives the samples that SciPy's gives with that of N
   same. More than 2^28 numbers of a lattice and dimension raise `MemoryError`.
 - **The `cdf` of two variables** is taken from the side of the box where its terms are small, so it keeps more of its
   accuracy in the lower tail than SciPy's.
+- **The density of `multivariate_t` of huge `df`** keeps its digits; SciPy's loses them, all from about `df = 1e15`.
 - **`multivariate_t` with infinite `df`** is the normal distribution in `pdf` and `cdf` too; SciPy's `pdf` fails and its
   `cdf` gives 0.
-- **Huge concentrations of `vonmises_fisher`** give points close to `mu`, and a concentration near 0 uniform ones;
-  SciPy gives NaN or does not return for some. A NaN concentration gives NaN.
+- **Huge concentrations of `vonmises_fisher`** have their density and entropy, and give points close to `mu`; a
+  concentration near 0 gives uniform points. SciPy gives NaN, other points, or does not return. A NaN concentration
+  gives NaN.
 - **`random_table` of one column** by Patefield's algorithm is the sums of the rows; SciPy writes outside its table.
-  Counts that are too large for its arithmetic raise `ValueError`.
+  A table whose rows but the last are zero has its last row, where SciPy's is zero. Patefield's algorithm raises
+  `ValueError` for more than 2^40 counts, where its arithmetic has no digits left; SciPy gives any numbers or crashes.
 - **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) check the class of SciPy's own frozen distributions;
   docstrings made from templates; the last bits of `special.gamma` and `special.ndtr` through SciPy's distributions;
   `binom.cdf` of `1e11` tries; and one `betanbinom.pmf` whose reference is off by `3.6e-9`. Of the multivariate

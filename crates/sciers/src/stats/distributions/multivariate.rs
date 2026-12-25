@@ -5,6 +5,7 @@
 //! Matrices are flat, row by row.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::f64::consts::{PI, SQRT_2};
 
 use numers::fft::{Norm, fft, ifft};
@@ -21,14 +22,14 @@ pub type Uniforms<'a> = dyn FnMut(&mut [f64]) -> bool + 'a;
 /// The nodes and halves of weights of Gauss-Legendre quadrature of 6, 12 and 20 points.
 const BVN: [(&[f64], &[f64]); 3] = [
     (
-        &[0.9324695142031522, 0.6612093864662647, 0.2386191860831970],
+        &[0.9324695142031522, 0.6612093864662647, 0.238619186083197],
         &[0.1713244923791705, 0.3607615730481384, 0.4679139345726904],
     ),
     (
         &[
             0.9815606342467191,
-            0.9041172563704750,
-            0.7699026741943050,
+            0.904117256370475,
+            0.769902674194305,
             0.5873179542866171,
             0.3678314989981802,
             0.1252334085114692,
@@ -46,10 +47,10 @@ const BVN: [(&[f64], &[f64]); 3] = [
         &[
             0.9931285991850949,
             0.9639719272779138,
-            0.9122344282513259,
+            0.912234428251326,
             0.8391169718222188,
             0.7463319064601508,
-            0.6360536807265150,
+            0.636053680726515,
             0.5108670019508271,
             0.3737060887154196,
             0.2277858511416451,
@@ -371,7 +372,7 @@ fn lattice(dim: usize, samples: usize) -> Result<Lattice> {
     let mut q = vec![1.0; m];
     let mut z: Vec<usize> = (1..=dim).collect();
     let (mut w, mut gamma) = (0, 1.0);
-    for s in 1..dim {
+    for (s, z) in z.iter_mut().enumerate().skip(1) {
         // c[w], c[w-1], ..., c[0], then c[m-1], ..., c[w+1].
         for (i, q) in q.iter_mut().enumerate() {
             *q *= 1.0 + gamma * c[(w + m - i) % m];
@@ -392,7 +393,7 @@ fn lattice(dim: usize, samples: usize) -> Result<Lattice> {
             0,
             |best, i| if back[i].re < back[best].re { i } else { best },
         );
-        z[s] = perm[w];
+        *z = perm[w];
     }
     Ok(Lattice {
         q: z.iter().map(|&z| z as f64 / samples as f64).collect(),
@@ -461,6 +462,8 @@ fn batch(
             let limit = |x: f64| match &scale {
                 None => ndtr((x - s) / cho[i * n + i]),
                 // Beyond nine standard deviations there is nothing left; NaN counts as above.
+                // An infinite limit stays one for any scale, also for one of 0.
+                Some(_) if x.is_infinite() => f64::from(x > 0.0),
                 Some(r) => match x * r[k] - s {
                     z if z < -9.0 => 0.0,
                     z if z < 9.0 => ndtr(z),
@@ -495,8 +498,8 @@ fn round(
             "Unable to integrate over {points} points"
         )));
     }
-    if !lattices.contains_key(&size) {
-        lattices.insert(size, lattice(dim.max(1), size)?);
+    if let Entry::Vacant(entry) = lattices.entry(size) {
+        entry.insert(lattice(dim.max(1), size)?);
     }
     let lattice = &lattices[&size];
     let mut shifts = zeros(BATCHES * n)?;
@@ -630,8 +633,15 @@ pub fn patefield(
     if total == 0 {
         return Ok(());
     }
+    // The differences of the logarithms of factorials, of about `total * ln(total)` each, have few
+    // digits left above this.
+    if total > 1 << 40 {
+        return Err(Error::Value(
+            "the counts are too large for this algorithm".into(),
+        ));
+    }
     let lf = |k: i64| gammaln(k as f64 + 1.0);
-    let too_large = || Error::Value("the counts are too large for this algorithm".into());
+    let too_large = || Error::Value("the search for a count did not end".into());
     // What is left of each column; the last one is never used.
     let mut left = columns.to_vec();
     let mut jc = total;
@@ -707,7 +717,7 @@ pub fn patefield(
                 // Rounding left the sum of all below `z`: draw among what there was.
                 z = uniform() * total;
                 steps += 1;
-                if !(total > 0.0) || steps > STEPS {
+                if total <= 0.0 || total.is_nan() || steps > STEPS {
                     return Err(too_large());
                 }
             };

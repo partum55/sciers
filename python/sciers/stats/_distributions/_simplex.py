@@ -174,6 +174,9 @@ class multinomial_gen(multi_rv_generic):
         bad = _nm.abs(1 - p.sum(axis=-1)) > eps
         bad |= _nm.any(p < 0, axis=-1)
         bad |= _nm.any(p > 1, axis=-1)
+        given = _nm.asarray(n)
+        if _nm.issubdtype(given.dtype, _nm.floating) and _nm.any(_nm.abs(given) >= 2.0**63):
+            raise OverflowError("Python int too large to convert to C long")
         n = _nm.array(n, dtype=int, copy=True)
         return n, p, (n < 0) | bad
 
@@ -339,11 +342,17 @@ class multivariate_hypergeom_gen(multi_rv_generic):
         return _nm.exp(self.logpmf(x, m, n))
 
     def _moments(self, m, n):
+        """The total and its divisors, the counts, what is left of the total after ``m`` and after ``n``, and where
+        the parameters are not allowed.
+        """
         M, m, n, _, _, bad = self._process_parameters(m, n)
         if m.size != 0:
             M, n = M[..., _nm.newaxis], n[..., _nm.newaxis]
+        # The differences in integers, which are exact, and the rest in floating point, where products do not overflow.
+        M, m, n, without_m, without_n = (_nm.asarray(a, dtype=float) for a in (M, m, n, M - m, M - n))
         # Fewer than two things leave nothing to chance: divide by 1 for 0 there.
-        return M, _nm.where(M == 0, 1, M), _nm.where(M == 1, 1, M - 1), m, n, bad
+        divisors = _nm.where(M == 0, 1.0, M), _nm.where(M == 1, 1.0, M - 1)
+        return M, *divisors, m, n, without_m, without_n, bad
 
     def _spread(self, result, m, bad, axes):
         if m.size != 0:
@@ -352,24 +361,24 @@ class multivariate_hypergeom_gen(multi_rv_generic):
 
     def mean(self, m, n):
         """The mean."""
-        _, by_M, _, m, n, bad = self._moments(m, n)
+        _, by_M, _, m, n, _, _, bad = self._moments(m, n)
         return self._spread(n * (m / by_M), m, bad, 1)
 
     def var(self, m, n):
         """The variances of the counts."""
-        M, by_M, by_less, m, n, bad = self._moments(m, n)
-        return self._spread(n * m / by_M * (M - m) / by_M * (M - n) / by_less, m, bad, 1)
+        _, by_M, by_less, m, n, without_m, without_n, bad = self._moments(m, n)
+        return self._spread(n * m / by_M * without_m / by_M * without_n / by_less, m, bad, 1)
 
     def cov(self, m, n):
         """The covariance matrix."""
-        M, by_M, by_less, m, n, bad = self._moments(m, n)
+        _, by_M, by_less, m, n, without_m, without_n, bad = self._moments(m, n)
         if m.size != 0:
-            M, by_M, by_less, n = (a[..., _nm.newaxis] for a in (M, by_M, by_less, n))
-        output = -n * (M - n) / by_less * _nm.einsum("...i,...j->...ij", m, m) / (by_M * 1.0 * by_M)
+            by_M, by_less, n, without_n = (a[..., _nm.newaxis] for a in (by_M, by_less, n, without_n))
+        output = -n * without_n / by_less * _nm.einsum("...i,...j->...ij", m, m) / (by_M * by_M)
         if m.size != 0:
-            M, by_M, by_less, n = (a[..., 0, 0] for a in (M, by_M, by_less, n))
+            by_M, by_less, n, without_n = (a[..., 0, 0] for a in (by_M, by_less, n, without_n))
         for i in range(m.shape[-1]):
-            output[..., i, i] = n * (M - n) * m[..., i] * 1.0 * (M - m[..., i]) / by_less / (by_M * 1.0 * by_M)
+            output[..., i, i] = n * without_n * m[..., i] * without_m[..., i] / by_less / (by_M * by_M)
         return self._spread(output, m, bad, 2)
 
     def rvs(self, m, n, size=None, random_state=None):
@@ -421,7 +430,7 @@ class multivariate_hypergeom_frozen(multi_rv_frozen):
 
 def _directions(dim, size, random_state):
     """Unit vectors in every direction alike, ``size`` of them."""
-    samples = random_state.standard_normal(_nm.append(size, dim).astype(int))
+    samples = random_state.standard_normal(_nm.append(size, dim))
     samples /= _nm.linalg.norm(samples, axis=-1, keepdims=True)
     return samples
 
@@ -484,9 +493,9 @@ class vonmises_fisher_gen(multi_rv_generic):
         return mu.size, mu, kappa
 
     def _log_norm_factor(self, dim, kappa):
+        """The logarithm of the constant of the density, without its ``-kappa``."""
         half = 0.5 * dim
-        return (0.5 * (dim - 2) * _nm.log(kappa) - half * _LOG_2PI - _nm.log(_special.ive(half - 1, kappa))
-                - kappa)
+        return 0.5 * (dim - 2) * _nm.log(kappa) - half * _LOG_2PI - _nm.log(_special.ive(half - 1, kappa))
 
     def _logpdf(self, x, dim, mu, kappa):
         x = _nm.asarray(x)
@@ -494,7 +503,8 @@ class vonmises_fisher_gen(multi_rv_generic):
             raise ValueError("The dimensionality of the last axis of 'x' must match the dimensionality of the von "
                              "Mises Fisher distribution.")
         _unit(x, "'x' must be unit vectors of norm 1 along last dimension.")
-        return self._log_norm_factor(dim, kappa) + kappa * _nm.einsum("i,...i->...", mu, x)
+        # ``kappa`` times the difference keeps the density near ``mu``, where both are huge.
+        return self._log_norm_factor(dim, kappa) + kappa * (_nm.einsum("i,...i->...", mu, x) - 1)
 
     def logpdf(self, x, mu=None, kappa=1):
         """The logarithm of the density at the unit vectors ``x``."""
@@ -591,8 +601,12 @@ class vonmises_fisher_gen(multi_rv_generic):
 
     def _entropy(self, dim, kappa):
         half = 0.5 * dim
-        return (-self._log_norm_factor(dim, kappa)
-                - kappa * _special.ive(half, kappa) / _special.ive(half - 1, kappa))
+        if kappa > 1e5 * dim:
+            # ``kappa`` times what the ratio of Bessel functions is short of 1, which would cancel.
+            short = (dim - 1) / 2 - (dim - 1) * (dim - 3) / (8 * kappa)
+        else:
+            short = kappa * (1 - _special.ive(half, kappa) / _special.ive(half - 1, kappa))
+        return short - self._log_norm_factor(dim, kappa)
 
     def entropy(self, mu=None, kappa=1):
         """The differential entropy."""

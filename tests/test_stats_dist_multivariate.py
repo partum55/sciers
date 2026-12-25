@@ -139,6 +139,24 @@ def test_t_of_infinite_degrees_of_freedom_is_the_normal():
     same(st.multivariate_t.pdf(x, shape=shape, df=np.inf), sp.multivariate_normal.pdf(x, cov=shape))
 
 
+def test_t_density_of_many_degrees_of_freedom_is_near_the_normal():
+    # SciPy loses all digits of the constant here.
+    for df, rtol in [(1e15, 1e-13), (1e300, 1e-13)]:
+        same(st.multivariate_t.logpdf([0.3, 0.1, 0.1], shape=np.eye(3), df=df),
+             sp.multivariate_normal.logpdf([0.3, 0.1, 0.1], cov=np.eye(3)), rtol=rtol)
+
+
+def test_t_cdf_of_almost_no_degrees_of_freedom_is_a_probability():
+    out = st.multivariate_t.cdf([0.3, 0.1, 0.1], shape=np.eye(3), df=1e-320, random_state=1)
+    assert 0 <= out <= 1
+
+
+@pytest.mark.parametrize("maxpts", [1e-300, 0.5, 1, 10, np.inf])
+def test_normal_cdf_of_few_or_many_points(maxpts):
+    out = st.multivariate_normal.cdf([0.3, 0.3, 0.1], cov=correlations(3, 0.5), maxpts=maxpts, rng=1)
+    np.testing.assert_allclose(out, 0.3387, atol=0.2 if maxpts < 100 else 3e-5)
+
+
 def test_t_rvs_diagonal():
     same(st.multivariate_t.rvs(1.0, 2.0, 5.0, size=3, random_state=8),
          sp.multivariate_t.rvs(1.0, 2.0, 5.0, size=3, random_state=8))
@@ -269,6 +287,26 @@ def test_vonmises_fisher_extreme_concentrations(dim, kappa):
         assert np.abs(out.mean(axis=0)).max() < 0.2
 
 
+@pytest.mark.parametrize("dim", [2, 5, 50])
+def test_vonmises_fisher_of_a_huge_concentration(dim):
+    # Near its mean the density is that of a normal of variance 1 / kappa in the dim - 1 directions; SciPy gives NaN.
+    mu = np.eye(dim)[0]
+    for kappa in [1e10, 1e300]:
+        peak = (dim - 1) / 2 * np.log(kappa / (2 * np.pi))
+        np.testing.assert_allclose(st.vonmises_fisher.logpdf(mu, mu, kappa), peak, rtol=1e-9)
+        np.testing.assert_allclose(st.vonmises_fisher.entropy(mu, kappa), (dim - 1) / 2 - peak, rtol=1e-9)
+
+
+def test_counts_that_do_not_fit_an_integer():
+    with pytest.raises(OverflowError):
+        st.multinomial.mean(1e300, [0.5, 0.5])
+    # Products of the counts that do not fit 64 bits: one draw from 10**18 + 5 things.
+    share = 5 / (10**18 + 5)
+    np.testing.assert_allclose(values(st.multivariate_hypergeom.cov([10**18, 5], 1)),
+                               share * np.array([[1, -1], [-1, 1]]), rtol=1e-12)
+    assert values(st.wishart.rvs(3, np.eye(0), size=2)).size == 0
+
+
 def test_vonmises_fisher_fit():
     x = sp.vonmises_fisher.rvs(unit([1.0, 2.0, 3.0]), 8.0, size=100, random_state=1)
     same(st.vonmises_fisher.fit(x), sp.vonmises_fisher.fit(x), rtol=1e-9)
@@ -381,6 +419,16 @@ def test_random_table_rvs(row, col, method):
         same(ours, sp.random_table.rvs(row, col, size=6, method=method, random_state=theirs_state))
         # And the generator is left where SciPy leaves it.
         same(ours_state.random(3), theirs_state.random(3))
+
+
+def test_random_table_where_scipys_patefield_fails():
+    # A first row of zeros left SciPy's table empty.
+    same(st.random_table.rvs([0, 5], [0, 5], method="patefield", random_state=1), [[0, 0], [0, 5]])
+    for total in [10**13, 2**62]:
+        with pytest.raises(ValueError):
+            st.random_table.rvs([total, 5], [total, 5], method="patefield")
+    table = values(st.random_table.rvs([10**12, 5], [10**12, 5], method="patefield", random_state=1))
+    np.testing.assert_array_equal(table.sum(axis=0), [10**12, 5])
 
 
 def test_random_table_density():
