@@ -139,6 +139,8 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
+| `minimize`: `dogleg`, `trust-ncg`, `trust-exact`, `trust-krylov` | `trust_region` with a `RegionMethod` | yes |
+| `HessianUpdateStrategy`, `BFGS`, `SR1` | `HessianStrategy`, `QuasiNewtonHessian` | yes |
 | `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
@@ -175,6 +177,17 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
+Trust regions and Hessian update strategies:
+
+- **`trust-krylov` is written anew** (Lanczos vectors and the problem of their tridiagonal matrix), with the tolerances of
+  trlib but without its hot starts, so that it can take other steps where the model is not convex. `disp` prints nothing
+  of its inner iterations.
+- **Conjugate gradients stop after `20 n + 20` steps**, and the search of `trust-exact` after 100000, also where a
+  `maxiter` is larger. SciPy can go on for ever there, for example with NaN.
+- **The private classes and functions** of `_trustregion*.py`, which SciPy's tests of them use, are not there.
+- **`Newton-CG` with an update strategy** updates it from one iterate to the next only.
+- **With both `hess` and `hessp`**, `hessp` is used, and the result has no `hess`.
+
 Linear and integer programs:
 
 - **One solver runs every method.** SciPy calls HiGHS; sciers has its own primal simplex method with a presolve, scaling
@@ -208,9 +221,10 @@ Assignments:
 
 ### Not yet implemented
 
-The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
-the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
-complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
+The methods `trust-constr`, `TNC`, `COBYLA` and `COBYQA` of `minimize`; `dogbox` in the least squares functions, and
+`tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
+`toms748`; the complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
+optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
 
