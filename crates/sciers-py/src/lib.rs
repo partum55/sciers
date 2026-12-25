@@ -27,6 +27,7 @@ mod spatial;
 mod special;
 mod stats_distributions;
 mod stats_statistics;
+mod stats_statistics_hypothesis;
 mod structured;
 mod transform;
 

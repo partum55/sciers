@@ -1231,12 +1231,45 @@ out_of_values = out
 def out(x):
     """Named tuples of results, which ``out`` leaves as they are."""
     if isinstance(x, tuple) and hasattr(x, "_fields"):
-        return type(x)(*map(out, x))
+        items = [out(v) for v in x]
+        if all(a is b for a, b in zip(items, x, strict=True)):
+            return x
+        # Some have attributes beside those of the tuple.
+        new = tuple.__new__(type(x), items)
+        for name, value in getattr(x, "__dict__", {}).items():
+            object.__setattr__(new, name, out(value))
+        return new
     return out_of_values(x)
 
 
 # The same class of warnings, and SciPy's tests ask their functions to run without SciPy's decorator.
 sciers.stats._statistics._axis.SmallSampleWarning = scipy.stats._axis_nan_policy.SmallSampleWarning
+# SciPy's tests ask for the class of the result, and compare its arrays as NumPy's. ``confidence_interval`` gives the
+# same object again, so what it keeps is what they get.
+importlib.import_module("scipy.stats._multicomp").DunnettResult = sciers.stats._statistics._means.DunnettResult
+def numpy_statistics(self, name):
+    """Tukey's result is not a tuple, so ``out`` does not reach its arrays."""
+    value = object.__getattribute__(self, name)
+    return out(value) if name in ("statistic", "pvalue") else value
+
+
+sciers.stats._statistics._means.TukeyHSDResult.__getattribute__ = numpy_statistics
+for module in ("_stats_py", "_stats_mstats_common"):
+    private = importlib.import_module(f"scipy.stats.{module}")
+    for owner, name in (("_means", "TtestResult"), ("_association", "LinregressResult")):
+        if hasattr(private, name):
+            setattr(private, name, getattr(getattr(sciers.stats._statistics, owner), name))
+for cls in (sciers.stats._statistics._means.DunnettResult, sciers.stats._statistics._means.TukeyHSDResult):
+    def interval(self, *args, _ours=cls.confidence_interval, **kwargs):
+        found = out(_ours(self, *args, **kwargs))
+        if hasattr(self, "_ci"):
+            self._ci = found
+        return found
+
+    cls.confidence_interval = interval
+for name in ("DegenerateDataWarning", "ConstantInputWarning", "NearConstantInputWarning"):
+    for module in ("_result", "_association"):
+        setattr(getattr(sciers.stats._statistics, module), name, getattr(scipy.stats, name))
 
 
 def without_deco(f):
@@ -1254,7 +1287,9 @@ for name in sciers.stats._statistics.__all__:
         if theirs in xp_capabilities_table:
             xp_capabilities_table[new] = xp_capabilities_table[theirs]
         setattr(scipy.stats, name, new)
-        for module in ("_stats_py", "_morestats", "_entropy", "_variation", "_quantile", "_binned_statistic"):
+        for module in ("_stats_py", "_morestats", "_entropy", "_variation", "_quantile", "_binned_statistic",
+                       "_correlation", "_hypotests", "_mannwhitneyu", "_wilcoxon", "_binomtest", "_multicomp",
+                       "_page_trend_test", "contingency"):
             private = sys.modules.get(f"scipy.stats.{module}")
             if getattr(private, name, None) is theirs:
                 setattr(private, name, new)

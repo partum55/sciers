@@ -142,14 +142,21 @@ def warn_small(samples, axes, nan_policy, stacklevel=4):
 
 
 def reduce(name, samples, params=(), *, word="", axis=0, nan_policy="propagate", keepdims=False, dtype=None,
-           outputs=1, warn=True):
+           outputs=1, warn=True, ndim=None):
     """:func:`apply` for a statistic of ``outputs`` numbers, with each of them shaped as SciPy gives it: a list of
     numbers or arrays, and the flags. A number of outputs of ``(k,)`` gives one array whose first axis has ``k``.
     """
     samples = [x for x in samples if x is not None]
     if dtype is None:
         dtype = floating(*(split_mask(x)[0] for x in samples))
-    out, axes, ndim, flags = apply(name, samples, params, word=word, axis=axis, nan_policy=nan_policy)
+    if axis is None:
+        # Every sample is flattened by itself, then paired ones are broadcast, as by SciPy.
+        ndim = ndim or max(_nm.ndim(x) for x in samples)
+        samples = [x.reshape(-1) for x in samples]
+        out, _, _, flags = apply(name, samples, params, word=word, axis=0, nan_policy=nan_policy)
+        axes = None
+    else:
+        out, axes, ndim, flags = apply(name, samples, params, word=word, axis=axis, nan_policy=nan_policy)
     if flags & _SMALL and warn:
         warn_small(samples, axes, nan_policy)
     shape = kept_shape(out.shape[:-1], axes, ndim, keepdims)
