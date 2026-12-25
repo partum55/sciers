@@ -34,8 +34,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A tag can follow the push to main at once, before its run is listed.
-          for attempt in $(seq 10); do
+          # GitHub can take more than 20 minutes to list a new run.
+          for attempt in $(seq 80); do
             run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA" \
               --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId // empty')
             [ -n "$run" ] && break
