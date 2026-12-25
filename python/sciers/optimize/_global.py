@@ -72,6 +72,18 @@ def _generator(rng, seed):
     return _nm.random.RandomState(seed)
 
 
+def _quasi_random(name, n, popsize, lower, upper, generator):
+    """The first population of ``init='sobol'`` or ``'halton'``, as points of the unit cube."""
+    from ..stats import qmc
+
+    members = max(5, popsize * max(1, sum(a != b for a, b in zip(lower, upper, strict=True))))
+    if name == "sobol":
+        members = 1 << (members - 1).bit_length()
+    # An engine cannot keep the global state of numers.random, so that gives it a seed.
+    seed = int(generator.randint(2**31 - 1)) if generator is _nm.random else generator
+    return (qmc.Sobol if name == "sobol" else qmc.Halton)(d=n, seed=seed).random(members)
+
+
 def _finite_limits(bounds):
     """The lower and the upper limits as two lists."""
     wrong = "bounds should be a sequence containing finite real valued (min, max) pairs for each value in x"
@@ -242,11 +254,9 @@ def differential_evolution(func, bounds, args=(), strategy="best1bin", maxiter=1
     n = len(lower)
 
     if isinstance(init, str):
-        if init in ("sobol", "halton"):
-            raise NotImplementedError(f"init='{init}' needs scipy.stats.qmc, which sciers does not have")
-        if init not in ("latinhypercube", "random"):
-            raise ValueError("The population initialization method must be one of 'latinhypercube' or 'random', or an "
-                             "array of shape (S, N) where N is the number of parameters and S>5")
+        if init not in ("latinhypercube", "sobol", "halton", "random"):
+            raise ValueError("The population initialization method must be one of 'latinhypercube', 'sobol', 'halton' "
+                             "or 'random', or an array of shape (S, N) where N is the number of parameters and S>5")
     else:
         init = _nm.asarray(init, dtype=float)
         if init.ndim != 2 or init.shape[1] != n or init.shape[0] < 5:
@@ -258,6 +268,8 @@ def differential_evolution(func, bounds, args=(), strategy="best1bin", maxiter=1
         integral = flags if any(flags) else []
 
     generator = _generator(rng, seed)
+    if isinstance(init, str) and init in ("sobol", "halton"):
+        init = (_quasi_random(init, n, max(int(popsize), 0), lower, upper, generator),)
     wrapped = []
     if constraints is not None:
         given = constraints if hasattr(constraints, "__len__") else [constraints]

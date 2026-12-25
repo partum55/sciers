@@ -9,7 +9,18 @@ import numers as _nm
 from ... import special
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
+from ._order import rankdata
+from ._resampling import (
+    BootstrapMethod,
+    MonteCarloMethod,
+    PermutationMethod,
+    bootstrap,
+    monte_carlo_test,
+    permutation_test,
+    resampled,
+)
 from ._result import (
+    ConfidenceInterval,
     ConstantInputWarning,
     NearConstantInputWarning,
     SignificanceResult,
@@ -43,25 +54,30 @@ class SomersDResult:
 class PearsonRResult(PearsonRResultBase):
     """The correlation and its p-value, and a confidence interval of the correlation."""
 
-    def __new__(cls, statistic, pvalue, alternative, n):
+    def __new__(cls, statistic, pvalue, alternative, n, x=None, y=None, axis=0):
         self = PearsonRResultBase.__new__(cls, statistic, pvalue)
         self._alternative, self._n = alternative, n
+        self._x, self._y, self._axis = x, y, axis
         self.correlation = statistic
         return self
 
     def __reduce__(self):
-        return type(self), (self[0], self[1], self._alternative, self._n)
+        return type(self), (self[0], self[1], self._alternative, self._n, self._x, self._y, self._axis)
 
     def confidence_interval(self, confidence_level=0.95, method=None):
-        """The interval of Fisher's transformation."""
+        """The interval of Fisher's transformation, or, with a ``BootstrapMethod``, of the bootstrap."""
+        if isinstance(method, BootstrapMethod):
+            def statistic(x, y, axis):
+                return pearsonr(x, y, axis=axis).statistic
+
+            found = bootstrap((self._x, self._y), statistic, confidence_level=confidence_level, axis=self._axis,
+                              paired=True, alternative=self._alternative, **method._asdict())
+            # A one-sided interval of the bootstrap is infinite on the other side.
+            return ConfidenceInterval(*(_nm.clip(v, -1, 1) for v in found.confidence_interval))
         if method is not None:
-            if type(method).__name__ == "BootstrapMethod":
-                raise NotImplementedError("bootstrap intervals are not supported yet")
             raise ValueError("`method` must be an instance of `BootstrapMethod` or None.")
         if not 0 <= confidence_level <= 1:
             raise ValueError("`confidence_level` must be between 0 and 1.")
-        from ._means import ConfidenceInterval
-
         r = _nm.asarray(self.statistic)
         one = _nm.ones_like(r)
         if self._n <= 3:
@@ -97,9 +113,7 @@ def pearsonr(x, y, *, alternative="two-sided", method=None, axis=0):
         raise ValueError("`x` and `y` must have the same length along `axis`.")
     if n < 2:
         raise ValueError("`x` and `y` must have length at least 2.")
-    if method is not None:
-        if type(method).__name__ in ("PermutationMethod", "MonteCarloMethod"):
-            raise NotImplementedError("resampling methods are not supported yet")
+    if method is not None and not isinstance(method, (PermutationMethod, MonteCarloMethod)):
         raise ValueError("`method` must be an instance of `PermutationMethod`, `MonteCarloMethod`, or None.")
     number = code(alternative)
     (r, p), flags = _axis.reduce("pearson", [x, y], [number, _axis.eps(dtype)], axis=axis, dtype=dtype, outputs=2)
@@ -108,7 +122,24 @@ def pearsonr(x, y, *, alternative="two-sided", method=None, axis=0):
     if flags & _NEARLY:
         warnings.warn(NearConstantInputWarning("An input array is nearly constant; the computed correlation "
                                                "coefficient may be inaccurate."), stacklevel=2)
-    return PearsonRResult(r, p, alternative, n)
+    if method is not None:
+        arguments = method._asdict()
+        if isinstance(method, PermutationMethod):
+            def of_y(y, axis):
+                return pearsonr(x, y, axis=axis, alternative=alternative).statistic
+
+            found = permutation_test((y,), of_y, permutation_type="pairings", axis=axis, alternative=alternative,
+                                     **arguments)
+        else:
+            def of_both(x, y, axis):
+                return pearsonr(x, y, axis=axis, alternative=alternative).statistic
+
+            if (rng := arguments.pop("rng")) is not None:
+                rng = _nm.random.default_rng(rng)
+                arguments["rvs"] = rng.normal, rng.normal
+            found = monte_carlo_test((x, y), statistic=of_both, axis=axis, alternative=alternative, **arguments)
+        r, p = found.statistic, found.pvalue
+    return PearsonRResult(r, p, alternative, n, x, y, axis)
 
 
 def pointbiserialr(x, y, *, axis=0, nan_policy="propagate", keepdims=False):
@@ -124,7 +155,13 @@ def pointbiserialr(x, y, *, axis=0, nan_policy="propagate", keepdims=False):
 def spearmanrho(x, y, /, *, alternative="two-sided", method=None, axis=0, nan_policy="propagate", keepdims=False):
     """Spearman's rank correlation of ``x`` and ``y`` along ``axis``, and the p-value of no correlation."""
     if method is not None:
-        raise NotImplementedError("resampling methods are not supported yet")
+        def run(samples, axis):
+            found = pearsonr(*(rankdata(s, axis=axis) for s in samples), method=method, alternative=alternative,
+                             axis=axis)
+            return found.statistic, found.pvalue
+
+        return SignificanceResult(*resampled(run, (x, y), axis=axis, nan_policy=nan_policy, keepdims=keepdims,
+                                             paired=True))
     (x, y), dtype = samples_of((x, y))
     _check_paired_axis(x, y, axis)
     (r, p), flags = _axis.reduce("spearmanrho", [x, y], [code(alternative)], axis=axis, nan_policy=nan_policy,
@@ -238,8 +275,19 @@ def chatterjeexi(x, y, *, axis=0, y_continuous=False, method="asymptotic", nan_p
     """Chatterjee's xi, which measures how much ``y`` is a function of ``x``, and the p-value of independence."""
     if y_continuous not in (True, False):
         raise ValueError("`y_continuous` must be boolean.")
-    if type(method).__name__ == "PermutationMethod":
-        raise NotImplementedError("resampling methods are not supported yet")
+    if isinstance(method, PermutationMethod):
+        def run(samples, axis):
+            x, y = samples
+
+            def statistic(y, axis):
+                return chatterjeexi(x, y, axis=axis, y_continuous=y_continuous).statistic
+
+            found = permutation_test((y,), statistic, permutation_type="pairings", axis=axis, alternative="greater",
+                                     **method._asdict())
+            return found.statistic, found.pvalue
+
+        return SignificanceResult(*resampled(run, (x, y), axis=axis, nan_policy=nan_policy, keepdims=keepdims,
+                                             paired=True))
     if method != "asymptotic":
         raise ValueError("`method` must be 'asymptotic' or a `PermutationMethod` instance.")
     (x, y), dtype = samples_of((x, y))

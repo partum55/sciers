@@ -9,6 +9,7 @@ use sciers::stats::statistics::{
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
 use crate::stats_statistics_hypothesis as hypothesis;
+use crate::stats_statistics_qmc as qmc;
 
 type Out<'py> = PyResult<Bound<'py, PyAny>>;
 
@@ -183,5 +184,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(cdf_distance, &m)?)?;
     m.add_function(wrap_pyfunction!(kernel_estimate, &m)?)?;
     hypothesis::add(&m)?;
+    qmc::add(&m)?;
     Ok(m)
 }

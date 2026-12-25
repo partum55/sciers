@@ -32,6 +32,9 @@ class PageTrendTestResult(tuple):
     method: Any
 
 class SomersDResult:
+    statistic: Any
+    pvalue: Any
+    table: Any
     def __init__(self, statistic: Any, pvalue: Any, table: Any) -> None: ...
 
 class PearsonRResult(tuple):

@@ -28,6 +28,7 @@ mod special;
 mod stats_distributions;
 mod stats_statistics;
 mod stats_statistics_hypothesis;
+mod stats_statistics_qmc;
 mod structured;
 mod transform;
 

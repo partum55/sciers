@@ -5,10 +5,6 @@ __all__ = [
     "ttest_ind_from_stats", "ttest_rel", "tukey_hsd",
 ]
 
-class ConfidenceInterval(tuple):
-    low: Any
-    high: Any
-
 class TtestResultBase(tuple):
     statistic: Any
     pvalue: Any

@@ -1,8 +1,8 @@
 from typing import Any
 
 __all__ = [
-    "ansari", "bartlett", "brunnermunzel", "fligner", "friedmanchisquare", "kruskal", "levene", "mannwhitneyu",
-    "median_test", "mood", "quantile_test", "ranksums", "wilcoxon",
+    "ansari", "bartlett", "brunnermunzel", "bws_test", "fligner", "friedmanchisquare", "kruskal", "levene",
+    "mannwhitneyu", "median_test", "mood", "quantile_test", "ranksums", "wilcoxon",
 ]
 
 class MannwhitneyuResult(tuple):
@@ -53,6 +53,8 @@ class MedianTestResult(tuple):
 
 def mannwhitneyu(x: Any, y: Any, use_continuity: Any = ..., alternative: str = ..., axis: Any = ..., method: Any = ...,
         *, nan_policy: str = ..., keepdims: bool = ...) -> Any: ...
+
+def bws_test(x: Any, y: Any, *, alternative: str = ..., axis: Any = ..., method: Any = ...) -> Any: ...
 
 def ranksums(x: Any, y: Any, alternative: str = ..., *, axis: Any = ..., nan_policy: str = ..., keepdims: bool =
         ...) -> Any: ...

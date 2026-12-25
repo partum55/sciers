@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from numers import Array
 
@@ -13,7 +13,7 @@ type _Bound = float | Callable[..., float]
 type _Method = Literal["RK23", "RK45", "DOP853", "Radau", "BDF"] | type[OdeSolver]
 
 __all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
-           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "quad", "romb",
+           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "qmc_quad", "quad", "romb",
            "simpson", "solve_ivp", "tplquad", "trapezoid"]
 
 class IntegrationWarning(UserWarning): ...
@@ -112,3 +112,10 @@ def solve_ivp(fun: _Function, t_span: tuple[float, float] | Sequence[float], y0:
               *, rtol: _ArrayLike = 1e-3, atol: _ArrayLike = 1e-6, max_step: float = ..., first_step: float | None = None,
               jac: _ArrayLike | sparray | spmatrix | _Function | None = None,
               jac_sparsity: _ArrayLike | sparray | spmatrix | None = None, **options: Any) -> OdeResult: ...
+
+class QMCQuadResult(NamedTuple):
+    integral: Any
+    standard_error: Any
+
+def qmc_quad(func: _Function, a: _ArrayLike, b: _ArrayLike, *, n_estimates: int = 8, n_points: int = 1024,
+             qrng: Any = None, log: bool = False) -> QMCQuadResult: ...

@@ -1,0 +1,16 @@
+from typing import Any
+
+__all__ = [
+    "boxcox_normplot", "ppcc_max", "ppcc_plot", "probplot", "yeojohnson_normplot",
+]
+
+def probplot(x: Any, sparams: Any = ..., dist: str = ..., fit: Any = ..., plot: Any = ..., rvalue: Any =
+        ...) -> Any: ...
+
+def ppcc_max(x: Any, brack: Any = ..., dist: str = ...) -> Any: ...
+
+def ppcc_plot(x: Any, a: Any, b: Any, dist: str = ..., plot: Any = ..., N: Any = ...) -> Any: ...
+
+def boxcox_normplot(x: Any, la: Any, lb: Any, plot: Any = ..., N: Any = ...) -> Any: ...
+
+def yeojohnson_normplot(x: Any, la: Any, lb: Any, plot: Any = ..., N: Any = ...) -> Any: ...

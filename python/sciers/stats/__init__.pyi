@@ -1,3 +1,4 @@
+from . import qmc as qmc
 from ._distributions import *
 from ._statistics import *
 

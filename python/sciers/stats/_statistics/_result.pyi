@@ -20,6 +20,10 @@ class SignificanceResult(tuple):
     statistic: Any
     pvalue: Any
 
+class ConfidenceInterval(tuple):
+    low: Any
+    high: Any
+
 def significance(statistic: Any, pvalue: Any) -> Any: ...
 
 def renamed_method(function: Any, method: Any, renamed: Any) -> Any: ...

@@ -7,12 +7,12 @@ import numers as _nm
 from ... import special
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
-from ._result import SignificanceResult, bunch, code, samples_of
+from ._resampling import MonteCarloMethod, PermutationMethod, monte_carlo_test, permutation_test, resampled
+from ._result import ConfidenceInterval, SignificanceResult, bunch, code, samples_of
 
 __all__ = ["alexandergovern", "combine_pvalues", "dunnett", "f_oneway", "false_discovery_control", "ttest_1samp",
            "ttest_ind", "ttest_ind_from_stats", "ttest_rel", "tukey_hsd"]
 
-ConfidenceInterval = bunch("ConfidenceInterval", "low high")
 TtestResultBase = bunch("TtestResultBase", "statistic pvalue", "df")
 Ttest_indResult = bunch("Ttest_indResult", "statistic pvalue")
 F_onewayResult = bunch("F_onewayResult", "statistic pvalue")
@@ -99,12 +99,30 @@ def ttest_ind(a, b, *, axis=0, equal_var=True, nan_policy="propagate", alternati
     number = code(alternative)
     if not 0 <= trim < 0.5:
         raise ValueError("Trimming percentage should be 0 <= `trim` < .5.")
-    if method is not None:
-        if type(method).__name__ in ("PermutationMethod", "MonteCarloMethod"):
-            raise NotImplementedError("resampling methods are not supported yet")
+    if method is not None and not isinstance(method, (PermutationMethod, MonteCarloMethod)):
         raise ValueError("`method` must be an instance of `PermutationMethod`, an instance of `MonteCarloMethod`, or "
                          "None (default).")
-    return _ttest("ttest", [a, b], [number, bool(equal_var), trim], alternative, axis, nan_policy, keepdims, dtype)
+    result = _ttest("ttest", [a, b], [number, bool(equal_var), trim], alternative, axis, nan_policy, keepdims, dtype)
+    if method is None or not _nm.size(a) or not _nm.size(b):
+        return result
+
+    def run(samples, axis):
+        def statistic(x, y, axis):
+            return ttest_ind(x, y, axis=axis, equal_var=equal_var, trim=trim).statistic
+
+        arguments = method._asdict()
+        if isinstance(method, PermutationMethod):
+            test = permutation_test
+        else:
+            test = monte_carlo_test
+            if (rng := arguments.pop("rng")) is not None:
+                rng = _nm.random.default_rng(rng)
+                arguments["rvs"] = rng.normal, rng.normal
+        found = test(samples, statistic=statistic, axis=axis, alternative=alternative, **arguments)
+        return found.statistic, found.pvalue
+
+    statistic, p = resampled(run, (a, b), axis=axis, nan_policy=nan_policy, keepdims=keepdims)
+    return TtestResult(statistic, p, result.df, result._alternative, result._standard_error, result._estimate)
 
 
 def ttest_ind_from_stats(mean1, std1, nobs1, mean2, std2, nobs2, equal_var=True, alternative="two-sided"):

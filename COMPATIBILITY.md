@@ -295,7 +295,6 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
   member with NaN as the best one and never leaves it, or takes a NaN constraint as satisfied.
 - **Integer variables of `differential_evolution` stay within their bounds.** SciPy scales them by the bounds as given,
   and can return 4 for the bounds `(-3, 3.7)`. So with `integrality` the runs differ.
-- `differential_evolution` has no `init='sobol'` or `'halton'` (they need `scipy.stats.qmc`).
 - **The best point of `dual_annealing` is never one where the objective is NaN or `+inf`**; SciPy keeps NaN for good
   if the point given as `x0` has it. `maxiter=0` returns and a temperature that is not positive raises `ValueError`:
   SciPy loops for ever.
@@ -316,8 +315,8 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` and its option `symmetry`; and `init='sobol'` and `'halton'` of
-`differential_evolution`.
+`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` (`'sobol'` and `'halton'` need `scipy.spatial.Delaunay`) and its
+option `symmetry`.
 
 ## `integrate`
 
@@ -343,7 +342,7 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
 
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
+`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum` and `lebedev_rule`.
 
 ## `interpolate`
 
@@ -896,8 +895,10 @@ Differences:
 
 ### Statistics
 
-The functions of `scipy.stats` that describe samples, transform them and estimate from them, and its tests of
-hypotheses and measures of association, with SciPy's `axis`, `nan_policy`, `keepdims` and masked arrays.
+The functions of `scipy.stats` that describe samples, transform them and estimate from them, its tests of hypotheses and
+measures of association with SciPy's `axis`, `nan_policy`, `keepdims` and masked arrays, the resampling methods, fits of
+distributions, survival analysis and `scipy.stats.qmc`. The engines, resampling and tests give SciPy's numbers for a
+seed, but where noted.
 
 Differences from SciPy:
 
@@ -932,7 +933,8 @@ Differences from SciPy:
   and `message`.
 - `ansari` counts its exact distribution in double precision; SciPy's single precision is good to about 1e-7.
 - `theilslopes`, `siegelslopes` and the exact distributions raise `MemoryError` for samples too large to hold their
-  pairs or counts; `fisher_exact` does for counts above 1e15.
+  pairs or counts, so `wilcoxon(method="exact")` above about 3200 differences; `fisher_exact` does for counts above
+  1e15.
 - Exact p-values that SciPy cannot reach are given: one-sided and large `ks_2samp`, where SciPy warns and takes the
   asymptotic value, and `kendalltau` of long samples, where SciPy rounds a denormal to 0. Some tests of SciPy expect
   its values there.
@@ -940,6 +942,13 @@ Differences from SciPy:
 - `anderson_ksamp` of data with NaN is NaN.
 - `anderson` of data of extreme scale, and `shapiro` of a constant sample, do not lose what SciPy loses; `anderson`
   of `logistic` can differ where SciPy's fit ends at a negative scale.
+- The Monte Carlo method of `chi2_contingency` and `fisher_exact` draws its tables from hypergeometric distributions,
+  not with SciPy's `random_table`: the p-values differ by their sampling errors.
+- `workers` of `multiscale_graphcorr` and of the `qmc` functions does not choose the threads, which are those of
+  sciers; a function given as `workers` is called.
+- `Sobol.fast_forward` works with more than 32 bits, where SciPy raises.
+- A resampling `method` with `nan_policy='omit'` takes one-dimensional samples only.
+- The functions of `ecdf` give NaN at NaN, where SciPy's give the value of the last step.
 - The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
   caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
   no warning of an integral that did not converge. A few tests of SciPy use it.
@@ -956,9 +965,8 @@ differ in the last digits:
 
 Not yet implemented:
 
-- `bayes_mvs` and `mvsdist`, which give distributions.
-- `bws_test`, and the resampling methods (`method=PermutationMethod()` and the others) of the tests.
-- `fisher_exact` of tables larger than 2 by 2, but for those of one row or column.
+- `bayes_mvs` and `mvsdist`, which need the distribution `gengamma`.
+- `optimization="lloyd"` of the `qmc` engines, which needs Qhull.
 - `anderson` with `dist="weibull_min"`.
 - `ks_1samp`, `kstest` and `cramervonmises` of a distribution name that `sciers.stats` does not have, but `"norm"`.
 - Complex data, but in `binned_statistic*`.

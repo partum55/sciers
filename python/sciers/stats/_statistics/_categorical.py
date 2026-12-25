@@ -2,8 +2,10 @@
 
 import numers as _nm
 
+from ... import special
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
+from ._resampling import MonteCarloMethod, PermutationMethod, monte_carlo_test, permutation_test
 from ._result import SignificanceResult, bunch, code
 
 __all__ = ["barnard_exact", "binomtest", "boschloo_exact", "chi2_contingency", "fisher_exact", "poisson_means_test"]
@@ -23,7 +25,7 @@ def chi2_contingency(observed, correction=True, lambda_=None, *, method=None):
 
     observed = _nm.asarray(observed)
     if method is not None:
-        raise NotImplementedError("resampling methods are not supported yet")
+        return _chi2_by_resampling(observed, correction, lambda_, method)
     if isinstance(lambda_, str):
         if lambda_ not in _LAMBDAS:
             names = repr(list(_LAMBDAS))[1:-1]
@@ -31,6 +33,81 @@ def chi2_contingency(observed, correction=True, lambda_=None, *, method=None):
         lambda_ = _LAMBDAS[lambda_]
     statistic, p, dof, expected = _rs.chi2_contingency(observed, bool(correction), 1 if lambda_ is None else lambda_)
     return Chi2ContingencyResult(_nm.float64(statistic), _nm.float64(p), dof, expected)
+
+
+def _chi2_by_resampling(observed, correction, lambda_, method):
+    """:func:`chi2_contingency` with the p-value of tables drawn with the margins of ``observed``."""
+    if observed.ndim != 2:
+        raise ValueError("Use of `method` is only compatible with two-way tables.")
+    if correction:
+        raise ValueError(f"`{correction=}` is not compatible with `{method=}.`")
+    if lambda_ is not None:
+        raise ValueError(f"`{lambda_=}` is not compatible with `{method=}.`")
+    if not isinstance(method, (PermutationMethod, MonteCarloMethod)):
+        raise ValueError(f"`{method=}` not recognized; if provided, `method` must be an instance of "  # noqa: TRY004 - SciPy raises this
+                         "`PermutationMethod` or `MonteCarloMethod`.")
+    expected = _rs.chi2_contingency(observed, False, 1.0)[3]
+
+    def statistic(tables):
+        return _nm.sum((tables - expected) ** 2 / expected, axis=(-2, -1))
+
+    found = _by_tables("chi2_contingency", observed.astype(_nm.int64), method, statistic, "greater")
+    return Chi2ContingencyResult(found.statistic, found.pvalue, _nm.nan, expected)
+
+
+def _by_tables(function, table, method, statistic, alternative):
+    """The test of ``statistic`` of the tables that have the margins of ``table``, as ``method`` says."""
+    rows, columns = table.shape
+    if isinstance(method, PermutationMethod):
+        # The observations as pairs of a row and a column; permuting the rows of the pairs keeps the margins.
+        x = _nm.repeat(_nm.repeat(_nm.arange(rows), columns), table.reshape(-1))
+        y = _nm.repeat(_nm.tile(_nm.arange(columns), rows), table.reshape(-1))
+
+        def of_labels(x, axis=-1):
+            x = _nm.atleast_2d(x)
+            keys = _nm.arange(len(x))[:, None] * (rows * columns) + x * columns + y
+            tables = _nm.bincount(keys.reshape(-1), minlength=len(x) * rows * columns)
+            values = statistic(tables.reshape((len(x), rows, columns)))
+            return values if len(x) > 1 else values[0]
+
+        return permutation_test((x,), of_labels, permutation_type="pairings", alternative=alternative,
+                                **method._asdict())
+    arguments = method._asdict()
+    if arguments.pop("rvs") is not None:
+        raise ValueError(f"If the `method` argument of `{function}` is an instance of `MonteCarloMethod`, its `rvs` "
+                         "attribute must be unspecified. Use the `MonteCarloMethod` `rng` argument to control the "
+                         "random state.")
+    rng = _nm.random.default_rng(arguments.pop("rng"))
+    margins = table.sum(axis=1), table.sum(axis=0)
+
+    def rvs(size):
+        return _random_tables(*margins, size[0], rng).reshape(size)
+
+    def of_cells(cells, axis):
+        values = statistic(cells.reshape((-1, rows, columns)))
+        return values if cells.ndim > 1 else values[0]
+
+    return monte_carlo_test(table.reshape(-1), rvs, of_cells, alternative=alternative, **arguments)
+
+
+def _random_tables(rows, columns, count, rng):
+    """``count`` tables with the sums of rows ``rows`` and of columns ``columns``, drawn as under independence: cell
+    by cell from the hypergeometric distribution of what is left.
+    """
+    tables = _nm.zeros((count, len(rows), len(columns)), dtype=_nm.int64)
+    left = _nm.tile(columns, (count, 1))
+    for i in range(len(rows) - 1):
+        wanted = _nm.full(count, rows[i], dtype=_nm.int64)
+        rest = left.sum(axis=1)
+        for j in range(len(columns) - 1):
+            rest = rest - left[:, j]
+            drawn = rng.hypergeometric(left[:, j], rest, wanted)
+            tables[:, i, j] = drawn
+            wanted = wanted - drawn
+        tables[:, i, -1] = wanted
+        left = left - tables[:, i, :]
+    tables[:, -1, :] = left
+    return tables
 
 
 def _table(table, shape_message):
@@ -45,16 +122,15 @@ def _table(table, shape_message):
 def fisher_exact(table, alternative=None, *, method=None):
     """Fisher's exact test of a 2 by 2 table: the sample odds ratio and the p-value.
 
-    Larger tables and resampling methods are not supported yet.
+    A larger table, or a ``method``, gives the probability of the table among those with its margins, and the p-value
+    of a ``PermutationMethod`` or a ``MonteCarloMethod`` (the default).
     """
     c = _nm.asarray(table, dtype=_nm.int64)
     if c.ndim != 2:
         raise ValueError("The input `table` must have two dimensions.")
     if _nm.any(c < 0):
         raise ValueError("All values in `table` must be nonnegative.")
-    if method is not None:
-        raise NotImplementedError("resampling methods are not supported yet")
-    if c.shape != (2, 2):
+    if c.shape != (2, 2) or method is not None:
         if alternative is not None:
             raise ValueError("`alternative` must be the default (None) unless `table` has shape `(2, 2)` and `method "
                              "is None`.")
@@ -62,7 +138,19 @@ def fisher_exact(table, alternative=None, *, method=None):
             raise ValueError("`table` must have at least one row and one column.")
         if 1 in c.shape or not _nm.any(c):
             return SignificanceResult(1.0, 1.0)
-        raise NotImplementedError("tables larger than 2 by 2 are not supported yet")
+        if method is None:
+            method = MonteCarloMethod()
+        if not isinstance(method, (PermutationMethod, MonteCarloMethod)):
+            raise ValueError(f"`{method=}` not recognized; if provided, `method` must be an instance of "
+                             "`PermutationMethod` or `MonteCarloMethod`.")
+        margins = c.sum(axis=1), c.sum(axis=0)
+        fixed = sum(special.gammaln(m + 1.0).sum() for m in margins) - special.gammaln(c.sum() + 1.0)
+
+        def probability(tables):
+            return _nm.exp(fixed - special.gammaln(tables + 1.0).sum(axis=(-2, -1)))
+
+        found = _by_tables("fisher_exact", c, method, probability, "less")
+        return SignificanceResult(_nm.clip(found.statistic, None, 1.0), found.pvalue)
     number = code("two-sided" if alternative is None else alternative)
     if _nm.max(c) > 10**15:
         raise MemoryError("the counts are too large to sum over")

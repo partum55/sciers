@@ -92,12 +92,23 @@ pub(crate) fn mann_whitney(m: usize, n: usize) -> Option<Symmetric> {
 /// The sum of the ranks, among `1..=n`, that a fair coin each makes positive.
 pub(crate) fn signed_rank(n: usize) -> Option<Symmetric> {
     let max = n.checked_mul(n + 1)? / 2;
-    let mut p = half_of(max as f64, n)?;
+    // The polynomial of the first `i` ranks ends at `i (i + 1) / 2`, so about half of the
+    // operations of a full table are taken.
+    let mut p = half_of(max as f64, n / 2)?;
+    let mut top = 0;
     for i in 1..=n {
-        for k in (i..p.len()).rev() {
-            p[k] += p[k - i];
+        top = (top + i).min(p.len() - 1);
+        // Halves of `p + p q^i`, from the top down, in blocks that do not overlap their source.
+        let mut end = top + 1;
+        while end > i {
+            let start = end.saturating_sub(i).max(i);
+            let (low, high) = p.split_at_mut(start);
+            for (v, &w) in high[..end - start].iter_mut().zip(&low[start - i..]) {
+                *v = 0.5 * (*v + w);
+            }
+            end = start;
         }
-        p.iter_mut().for_each(|v| *v *= 0.5);
+        p[..end].iter_mut().for_each(|v| *v *= 0.5);
     }
     Some(Symmetric { half: p, max })
 }
