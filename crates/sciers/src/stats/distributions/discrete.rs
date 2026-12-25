@@ -4,6 +4,9 @@
 //! THIRD_PARTY.md). The noncentral hypergeometric distributions are computed from their
 //! definitions.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::discrete_kernel::Kernel;
 use crate::special::{
     beta, beta_prefix, betainc, betaincc, betaln, chi_square, gamma_prefix, gammainc, gammaincc,
@@ -23,6 +26,11 @@ pub(super) fn least((a, b): (f64, f64), test: impl Fn(f64) -> Option<bool>) -> f
     } else {
         0.0
     };
+    least_from(start, (a, b), test)
+}
+
+/// [`least`], searched for outwards from `start`, a whole number from `a` to `b`.
+fn least_from(start: f64, (a, b): (f64, f64), test: impl Fn(f64) -> Option<bool>) -> f64 {
     let Some(passed) = test(start) else {
         return f64::NAN;
     };
@@ -293,6 +301,17 @@ impl Kernel for Geom {
     }
     fn log_above(&self, k: f64) -> f64 {
         k * (-self.p).ln_1p()
+    }
+    // The quantiles are searched for from their closed forms, which rounding may miss by one.
+    fn quantile(&self, q: f64) -> f64 {
+        let q = q * (1.0 - f64::EPSILON);
+        let guess = ((-q).ln_1p() / (-self.p).ln_1p()).ceil().max(1.0);
+        least_from(guess, self.bounds(), |k| Some(self.below(k) >= q))
+    }
+    fn upper_quantile(&self, q: f64) -> f64 {
+        let q = q * (1.0 + f64::EPSILON);
+        let guess = (q.ln() / (-self.p).ln_1p()).ceil().max(1.0);
+        least_from(guess, self.bounds(), |k| Some(self.above(k) <= q))
     }
     fn summary(&self) -> [f64; 4] {
         let p = self.p;
@@ -1198,10 +1217,24 @@ distribution!(
 );
 
 impl NcHypergeomWallenius {
+    /// [`Self::draw`] of the parameters last asked for on this thread, which are usually the
+    /// next ones too: a quantile and samples ask many times.
+    fn table(&self) -> Option<Rc<(f64, Vec<f64>)>> {
+        type Last = Option<(NcHypergeomWallenius, Option<Rc<(f64, Vec<f64>)>>)>;
+        thread_local!(static LAST: RefCell<Last> = const { RefCell::new(None) });
+        LAST.with_borrow_mut(|last| match last {
+            Some((of, table)) if of == self => table.clone(),
+            _ => {
+                let table = self.draw().map(Rc::new);
+                *last = Some((*self, table.clone()));
+                table
+            }
+        })
+    }
+
     /// The probabilities from the value given on, by following the draws. Those below 1e-100 at
     /// the ends are dropped. None if that would take too long.
-    // ponytail: every value asked for runs the draws again; keep the last table if that is slow.
-    fn table(&self) -> Option<(f64, Vec<f64>)> {
+    fn draw(&self) -> Option<(f64, Vec<f64>)> {
         let (bad, w) = (self.total - self.good, self.odds);
         if self.draws > TERMS {
             return None;
@@ -1232,9 +1265,10 @@ impl NcHypergeomWallenius {
     }
 
     fn part(&self, keep: impl Fn(f64) -> bool) -> f64 {
-        let Some((first, p)) = self.table() else {
+        let Some(table) = self.table() else {
             return f64::NAN;
         };
+        let (first, p) = (table.0, &table.1);
         let kept = p
             .iter()
             .enumerate()
@@ -1260,9 +1294,10 @@ impl Kernel for NcHypergeomWallenius {
         self.part(|j| j > k)
     }
     fn summary(&self) -> [f64; 4] {
-        let Some((first, p)) = self.table() else {
+        let Some(table) = self.table() else {
             return [f64::NAN; 4];
         };
+        let (first, p) = (table.0, &table.1);
         let total: f64 = p.iter().sum();
         let moment = |f: &dyn Fn(f64) -> f64| {
             let terms = p.iter().enumerate().map(|(i, p)| p * f(first + i as f64));

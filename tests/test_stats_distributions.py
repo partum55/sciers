@@ -298,3 +298,22 @@ def test_what_scipys_tests_found():
     assert float(st.skellam.cdf(0, 1, 4820232647677555.0)) == 1 and float(st.norm.moment(4)) == 3
     with pytest.raises(NotImplementedError):
         st.norm.logcdf(1 + 1e-10j)
+
+
+@pytest.mark.parametrize("p", [1e-9, 0.001, 0.3, 0.999])
+def test_geom_quantiles(p):
+    k = np.arange(1.0, 30.0)
+    cdf, sf = np.array(st.geom.cdf(nm.asarray(k), p).tolist()), st.geom.sf(nm.asarray(k), p)
+    # Where ``cdf`` tells a number from the one before it, and from 1, the quantiles give it back.
+    apart = (np.diff(cdf, prepend=0.0) > 1e-15) & (cdf < 1.0)
+    np.testing.assert_array_equal(np.array(st.geom.ppf(nm.asarray(cdf), p).tolist())[apart], k[apart])
+    np.testing.assert_array_equal(np.array(st.geom.isf(sf, p).tolist())[apart], k[apart])
+    assert st.geom.ppf(0.5, 1.0) == st.geom.isf(0.5, 1.0) == 1.0
+
+
+def test_wallenius_parameters_that_change():
+    # The last table is kept; it must not serve other parameters.
+    odds = nm.asarray([0.5, 2.0, 0.5, 2.0])
+    got = st.nchypergeom_wallenius.pmf(7, 30, 12, 15, odds).tolist()
+    ref = sp.nchypergeom_wallenius.pmf(7, 30, 12, 15, np.array(odds.tolist()))
+    np.testing.assert_allclose(got, ref, rtol=1e-9)
