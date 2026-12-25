@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `special`: the hypergeometric functions, `wright_bessel`, `wrightomega`, the orthogonal polynomials and fractional
+  degrees, Legendre functions and spherical harmonics, parabolic cylinder, Mathieu, spheroidal and ellipsoidal
+  functions. With them, all of `scipy.special`.
 - `optimize`: all the methods of `minimize` (`dogleg`, the `trust-` ones, `trust-constr`, `TNC`, `COBYLA`, `COBYQA`),
   `HessianUpdateStrategy`, `BFGS`, `SR1`, `fmin_cobyla`, `fmin_tnc`, `method="dogbox"` in least squares and the
   complex step `"cs"`.

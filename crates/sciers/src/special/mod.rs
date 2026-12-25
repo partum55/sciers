@@ -27,21 +27,29 @@ mod cbessel;
 mod cgamma;
 mod combinatorics;
 mod elementary;
+mod ellipsoidal;
 mod elliptic;
 mod erf;
 mod errors;
 mod faddeeva;
 mod gamma;
+mod hypergeometric;
 mod incomplete;
 mod integrals;
 mod integrals_complex;
 mod inverse;
 mod kelvin;
 mod kolmogorov;
+mod legendre;
+mod mathieu;
 mod noncentral;
 mod orthogonal;
+mod parabolic;
 mod reduce;
+mod spheroidal;
 mod struve;
+mod tridiagonal;
+mod wright;
 mod zeros;
 
 use faer::{c32, c64};
@@ -68,6 +76,7 @@ pub use elementary::{
     expit, expm1, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div, log_expit, log1p, logit, powm1,
     pseudo_huber, radian, rel_entr, round, sindg, softplus, tandg, xlog1py, xlogy,
 };
+pub use ellipsoidal::{ellip_harm, ellip_harm_2, ellip_normal};
 pub use elliptic::{
     celliprc, celliprd, celliprf, celliprg, celliprj, ellipeinc, ellipj, ellipkinc, elliprc,
     elliprd, elliprf, elliprg, elliprj,
@@ -79,6 +88,7 @@ pub use gamma::{
     beta, betaln, binom, digamma, gamma, gammaln, gammasgn, loggamma, poch, polygamma, rgamma,
     riemann_zeta, zeta, zetac,
 };
+pub use hypergeometric::{chyp0f1, chyp1f1, chyp2f1, hyp0f1, hyp1f1, hyp2f1, hyperu};
 pub use incomplete::{
     bdtr, bdtrc, bdtri, betainc, betaincc, betainccinv, betaincinv, chdtr, chdtrc, chdtri, fdtr,
     fdtrc, fdtri, gammainc, gammaincc, gammainccinv, gammaincinv, gdtr, gdtrc, nbdtr, nbdtrc,
@@ -95,14 +105,28 @@ pub use inverse::{
 };
 pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
+pub use legendre::{
+    Jet, Number, assoc_legendre_p, legendre_p, legendre_q, lpmv, lqmn, sph_legendre_p,
+};
+pub use mathieu::{
+    mathieu_a, mathieu_b, mathieu_cem, mathieu_coef, mathieu_modcem1, mathieu_modcem2,
+    mathieu_modsem1, mathieu_modsem2, mathieu_sem,
+};
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
-    Family, eval_chebyc, eval_chebys, eval_chebyt, eval_chebyu, eval_gegenbauer, eval_genlaguerre,
-    eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_chebyt,
-    eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
+    Family, ceval_chebyt, ceval_chebyu, ceval_gegenbauer, ceval_genlaguerre, ceval_jacobi,
+    ceval_legendre, eval_chebyc, eval_chebys, eval_chebyt, eval_chebyu, eval_gegenbauer,
+    eval_genlaguerre, eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre,
+    eval_sh_chebyt, eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
 };
+pub use parabolic::{cpbdn, pbdn_arrays, pbdv, pbvv, pbwa};
 pub use reduce::{log_softmax, logsumexp, softmax};
+pub use spheroidal::{
+    obl_ang1, obl_ang1_cv, obl_cv, obl_rad1, obl_rad1_cv, obl_rad2, obl_rad2_cv, pro_ang1,
+    pro_ang1_cv, pro_cv, pro_rad1, pro_rad1_cv, pro_rad2, pro_rad2_cv, spheroidal_cv_seq,
+};
 pub use struve::{besselpoly, modstruve, struve};
+pub use wright::{cwrightomega, log_wright_bessel, wright_bessel, wrightomega};
 pub use zeros::{
     BesselZeros, airy_zeros, bessel_zeros, complex_y_zeros, erf_zeros, fresnel_zeros, jnjnp_zeros,
     kelvin_zeros,
@@ -315,7 +339,28 @@ impl Function {
                 }
             };
         }
+        // The functions of Legendre with their derivatives, of whole numbers and a complex one.
+        macro_rules! jet {
+            ($args:expr, $f:expr) => {
+                Function::Complex {
+                    args: $args,
+                    results: 3,
+                    f: |x, y| {
+                        let jet: Jet<c64> = $f(x);
+                        (y[0], y[1], y[2]) = (jet.0, jet.1, jet.2);
+                    },
+                }
+            };
+        }
         Some(match name {
+            "legendre_p" => jet!(2, |x: &[c64]| legendre_p(x[0].re as i64, x[1])),
+            "assoc_legendre_p" => jet!(5, |x: &[c64]| assoc_legendre_p(
+                x[0].re as i64,
+                x[1].re as i64,
+                x[2],
+                x[3].re as i64,
+                x[4].re != 0.0
+            )),
             "jv" => order!(cjv),
             "yv" => order!(cyv),
             "iv" => order!(civ),
@@ -329,6 +374,33 @@ impl Function {
             "hankel2" => order!(hankel2),
             "hankel2e" => order!(hankel2e),
             "airy" => four!(cairy),
+            "hyp0f1" => complex(2, |x, y| y[0] = chyp0f1(x[0].re, x[1])),
+            "hyp1f1" => complex(3, |x, y| y[0] = chyp1f1(x[0].re, x[1].re, x[2])),
+            "hyp2f1" => complex(4, |x, y| y[0] = chyp2f1(x[0].re, x[1].re, x[2].re, x[3])),
+            "wrightomega" => one(|x, y| y[0] = cwrightomega(x[0])),
+            "eval_legendre" => complex(2, |x, y| y[0] = ceval_legendre(x[0].re, x[1])),
+            "eval_chebyt" => complex(2, |x, y| y[0] = ceval_chebyt(x[0].re, x[1])),
+            "eval_chebyu" => complex(2, |x, y| y[0] = ceval_chebyu(x[0].re, x[1])),
+            "eval_chebyc" => complex(2, |x, y| y[0] = ceval_chebyt(x[0].re, x[1] * 0.5) * 2.0),
+            "eval_chebys" => complex(2, |x, y| y[0] = ceval_chebyu(x[0].re, x[1] * 0.5)),
+            "eval_sh_legendre" => {
+                complex(2, |x, y| y[0] = ceval_legendre(x[0].re, x[1] * 2.0 - 1.0))
+            }
+            "eval_sh_chebyt" => complex(2, |x, y| y[0] = ceval_chebyt(x[0].re, x[1] * 2.0 - 1.0)),
+            "eval_sh_chebyu" => complex(2, |x, y| y[0] = ceval_chebyu(x[0].re, x[1] * 2.0 - 1.0)),
+            "eval_laguerre" => complex(2, |x, y| y[0] = ceval_genlaguerre(x[0].re, 0.0, x[1])),
+            "eval_genlaguerre" => {
+                complex(3, |x, y| y[0] = ceval_genlaguerre(x[0].re, x[1].re, x[2]))
+            }
+            "eval_gegenbauer" => complex(3, |x, y| y[0] = ceval_gegenbauer(x[0].re, x[1].re, x[2])),
+            "eval_jacobi" => complex(4, |x, y| {
+                y[0] = ceval_jacobi(x[0].re, x[1].re, x[2].re, x[3])
+            }),
+            "eval_sh_jacobi" => complex(4, |x, y| {
+                let (n, p, q) = (x[0].re, x[1].re, x[2].re);
+                let top = ceval_jacobi(n, p - q, q - 1.0, x[3] * 2.0 - 1.0);
+                y[0] = top / binom(2.0 * n + p - 1.0, n)
+            }),
             "gamma" => one(|x, y| y[0] = cgamma(x[0])),
             "loggamma" => one(|x, y| y[0] = cloggamma(x[0])),
             "rgamma" => one(|x, y| y[0] = crgamma(x[0])),
@@ -389,6 +461,34 @@ impl Function {
                 Two(|n, x| $f(n as i64, x))
             };
         }
+        // A function of an order, `q` and `x`, with its derivative.
+        macro_rules! wave {
+            ($f:ident) => {
+                Function::Real {
+                    args: 3,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0], x[1], x[2]),
+                }
+            };
+        }
+        macro_rules! spheroid {
+            ($f:ident) => {
+                Function::Real {
+                    args: 4,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0], x[1], x[2], x[3]),
+                }
+            };
+        }
+        macro_rules! spheroid_cv {
+            ($f:ident) => {
+                Function::Real {
+                    args: 5,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0], x[1], x[2], x[3], x[4]),
+                }
+            };
+        }
         macro_rules! two {
             ($f:ident) => {
                 Function::Real {
@@ -398,7 +498,85 @@ impl Function {
                 }
             };
         }
+        macro_rules! jet {
+            ($args:expr, $f:expr) => {
+                Function::Real {
+                    args: $args,
+                    results: 3,
+                    f: |x, y| {
+                        let jet: Jet<f64> = $f(x);
+                        (y[0], y[1], y[2]) = (jet.0, jet.1, jet.2);
+                    },
+                }
+            };
+        }
         Some(match name {
+            "legendre_p" => jet!(2, |x: &[f64]| legendre_p(x[0] as i64, x[1])),
+            "assoc_legendre_p" => jet!(5, |x: &[f64]| assoc_legendre_p(
+                x[0] as i64,
+                x[1] as i64,
+                x[2],
+                x[3] as i64,
+                x[4] != 0.0
+            )),
+            "sph_legendre_p" => jet!(3, |x: &[f64]| sph_legendre_p(
+                x[0] as i64,
+                x[1] as i64,
+                x[2]
+            )),
+            "lpmv" => Three(lpmv),
+            "mathieu_a" => Two(mathieu_a),
+            "mathieu_b" => Two(mathieu_b),
+            "mathieu_cem" => wave!(mathieu_cem),
+            "mathieu_sem" => wave!(mathieu_sem),
+            "mathieu_modcem1" => wave!(mathieu_modcem1),
+            "mathieu_modcem2" => wave!(mathieu_modcem2),
+            "mathieu_modsem1" => wave!(mathieu_modsem1),
+            "mathieu_modsem2" => wave!(mathieu_modsem2),
+            "pro_cv" => Three(pro_cv),
+            "obl_cv" => Three(obl_cv),
+            "pro_ang1" => spheroid!(pro_ang1),
+            "pro_ang1_cv" => spheroid_cv!(pro_ang1_cv),
+            "pro_rad1" => spheroid!(pro_rad1),
+            "pro_rad1_cv" => spheroid_cv!(pro_rad1_cv),
+            "pro_rad2" => spheroid!(pro_rad2),
+            "pro_rad2_cv" => spheroid_cv!(pro_rad2_cv),
+            "obl_ang1" => spheroid!(obl_ang1),
+            "obl_ang1_cv" => spheroid_cv!(obl_ang1_cv),
+            "obl_rad1" => spheroid!(obl_rad1),
+            "obl_rad1_cv" => spheroid_cv!(obl_rad1_cv),
+            "obl_rad2" => spheroid!(obl_rad2),
+            "obl_rad2_cv" => spheroid_cv!(obl_rad2_cv),
+            "ellip_harm" => Function::Real {
+                args: 7,
+                results: 1,
+                f: |x, y| y[0] = ellip_harm(x[0], x[1], x[2], x[3], x[4], x[5], x[6]),
+            },
+            "ellip_harm_2" => Function::Real {
+                args: 5,
+                results: 1,
+                f: |x, y| y[0] = ellip_harm_2(x[0], x[1], x[2], x[3], x[4]),
+            },
+            "ellip_normal" => Function::Real {
+                args: 4,
+                results: 1,
+                f: |x, y| y[0] = ellip_normal(x[0], x[1], x[2], x[3]),
+            },
+            "pbdv" => Function::Real {
+                args: 2,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = pbdv(x[0], x[1]),
+            },
+            "pbvv" => Function::Real {
+                args: 2,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = pbvv(x[0], x[1]),
+            },
+            "pbwa" => Function::Real {
+                args: 2,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = pbwa(x[0], x[1]),
+            },
             "jve" => Two(jve),
             "yve" => Two(yve),
             // Complex also of real arguments.
@@ -435,6 +613,13 @@ impl Function {
                 results: 4,
                 f: |x, y| y.copy_from_slice(&itairy(x[0])),
             },
+            "hyp0f1" => Two(hyp0f1),
+            "hyp1f1" => Three(hyp1f1),
+            "hyp2f1" => Four(hyp2f1),
+            "hyperu" => Three(hyperu),
+            "wright_bessel" => Three(wright_bessel),
+            "log_wright_bessel" => Three(log_wright_bessel),
+            "wrightomega" => One(wrightomega),
             "struve" => Two(struve),
             "modstruve" => Two(modstruve),
             "besselpoly" => Three(besselpoly),
