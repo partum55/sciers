@@ -153,7 +153,7 @@ def solver(ours):
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
-           "sparse.csgraph", "stats", "stats.contingency", "stats.qmc")
+           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1330,7 +1330,11 @@ out_of_values = out
 
 
 def out(x):
-    """Named tuples of results, which ``out`` leaves as they are."""
+    """Named tuples of results, which ``out`` leaves as they are, and the masked constant, which SciPy's tests of
+    ``mstats`` compare by identity.
+    """
+    if x is numers.ma.masked:
+        return np.ma.masked
     if isinstance(x, tuple) and hasattr(x, "_fields"):
         items = [out(v) for v in x]
         if all(a is b for a, b in zip(items, x, strict=True)):
