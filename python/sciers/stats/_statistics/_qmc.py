@@ -1,6 +1,7 @@
 """Quasi-Monte Carlo engines and the discrepancy of samples."""
 
 import copy
+import functools
 import math
 import numbers
 import os
@@ -217,8 +218,7 @@ class QMCEngine(ABC):
                 raise ValueError(f"{optimization!r} is not a valid optimization method. It must be one of "
                                  "{'random-cd', 'lloyd'}")
             # As in SciPy, the optimizer keeps this generator after `reset` too.
-            generator = self.rng
-            self.optimization_method = lambda sample: _random_cd(sample, generator)
+            self.optimization_method = functools.partial(_random_cd, rng=self.rng)  # picklable, unlike a lambda
 
     @abstractmethod
     def _random(self, n=1, *, workers=1):
@@ -379,6 +379,13 @@ class Sobol(QMCEngine):
         super().reset()
         self._engine.reset()
         return self
+
+    def __getstate__(self):
+        return {**self.__dict__, "_engine": self._engine.parts()}
+
+    def __setstate__(self, state):
+        engine = _rs.Sobol.restore(int(state["d"]), state["bits"], *state.pop("_engine"))
+        self.__dict__.update(state, _engine=engine)
 
     def fast_forward(self, n):
         self._engine.skip(int(n))

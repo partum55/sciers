@@ -1,5 +1,7 @@
 """``sciers.stats.qmc`` against ``scipy.stats.qmc``: the same points for the same seed."""
 
+import copy
+import pickle
 import warnings
 
 import numers as nm
@@ -85,3 +87,18 @@ def test_other_measures():
 def test_more_points_than_the_sequence_has():
     with pytest.raises(ValueError, match="At most"):
         O.Sobol(2).random_base2(10**18)
+
+
+@pytest.mark.parametrize("make", [
+    lambda: O.Sobol(3, rng=1), lambda: O.Sobol(3, bits=64, rng=1), lambda: O.Halton(3, rng=1),
+    lambda: O.LatinHypercube(3, rng=1), lambda: O.LatinHypercube(3, rng=1, optimization="random-cd"),
+    lambda: O.PoissonDisk(2, rng=1), lambda: O.MultivariateNormalQMC([0, 0], rng=1),
+    lambda: O.MultinomialQMC([0.5, 0.5], 4, rng=1)])
+def test_engines_pickle_and_copy(make):
+    """A copy of an engine goes on with the same points."""
+    engine = make()
+    engine.random(4)
+    pickled, copied = pickle.loads(pickle.dumps(engine)), copy.deepcopy(engine)
+    expected = engine.random(8).tolist()
+    assert pickled.random(8).tolist() == expected
+    assert copied.random(8).tolist() == expected

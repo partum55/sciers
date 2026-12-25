@@ -86,6 +86,40 @@ impl Sobol {
         })
     }
 
+    /// The direction numbers, the digital shift and the number of points drawn: what
+    /// [`Sobol::restore`] takes to go on from here.
+    #[must_use]
+    pub fn parts(&self) -> (&[u64], &[u64], u64) {
+        (&self.directions, &self.shift, self.generated)
+    }
+
+    /// The sequence of [`Sobol::parts`]; `None` if they do not fit `dim` and `bits`.
+    #[must_use]
+    pub fn restore(
+        dim: usize,
+        bits: usize,
+        directions: Vec<u64>,
+        shift: Vec<u64>,
+        generated: u64,
+    ) -> Option<Self> {
+        let fits = dim <= SOBOL_DIMENSIONS
+            && (1..=64).contains(&bits)
+            && directions.len() == dim * bits
+            && shift.len() == dim;
+        fits.then(|| {
+            let mut out = Self {
+                dim,
+                bits,
+                directions,
+                state: shift.clone(),
+                shift,
+                generated: 0,
+            };
+            out.skip(generated);
+            out
+        })
+    }
+
     /// The number of dimensions.
     #[must_use]
     pub fn dim(&self) -> usize {

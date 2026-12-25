@@ -62,6 +62,24 @@ impl Sobol {
         shaped(py, out, &[n, d])
     }
 
+    fn parts(&self) -> (Vec<u64>, Vec<u64>, u64) {
+        let (directions, shift, generated) = self.0.parts();
+        (directions.to_vec(), shift.to_vec(), generated)
+    }
+
+    #[staticmethod]
+    fn restore(
+        dim: usize,
+        bits: usize,
+        directions: Vec<u64>,
+        shift: Vec<u64>,
+        generated: u64,
+    ) -> PyResult<Self> {
+        stats::Sobol::restore(dim, bits, directions, shift, generated)
+            .map(Self)
+            .ok_or_else(|| PyValueError::new_err("not the state of a Sobol' engine"))
+    }
+
     fn skip(&mut self, n: u64) {
         self.0.skip(n);
     }

@@ -1469,22 +1469,34 @@ for name in sciers.stats.qmc.__all__:
     for method_name in ("__init__", "random", "random_base2", "integers", "fill_space"):
         if method_name in vars(cls):
             setattr(cls, method_name, outermost(vars(cls)[method_name]))
+    original = getattr(scipy.stats._qmc, name)
+    if isinstance(original, abc.ABCMeta):
+        original.register(cls)  # SciPy's modules that imported theirs before take ours for it
     setattr(scipy.stats.qmc, name, cls)
     setattr(scipy.stats._qmc, name, cls)
 for name in ("van_der_corput", "n_primes", "primes_from_2_to"):
     setattr(scipy.stats._qmc, name, swapped(getattr(sciers.stats._statistics._qmc, name), getattr(scipy.stats._qmc, name)))
 scipy.stats._qmc.update_discrepancy = scipy.stats.qmc.update_discrepancy
+infrastructure = importlib.import_module("scipy.stats._distribution_infrastructure")
+
+
+def spawn_either(rng, n, _spawn=infrastructure._rng_spawn):
+    """SciPy's code spawns from an engine's generator by NumPy's private names."""
+    return rng.spawn(n) if isinstance(rng, numers.random.Generator) else _spawn(rng, n)
+
+
+infrastructure._rng_spawn = spawn_either
 
 
 def into(x, _into=into):
     if isinstance(x, scipy.stats.CensoredData):
         return sciers.stats.CensoredData(x._uncensored, left=x._left, right=x._right, interval=x._interval)
-    if isinstance(x, DISTRIBUTIONS):
+    if isinstance(x, SCIPY_DISTRIBUTIONS):
         return our_distribution(x)
     return _into(x)
 
 
-DISTRIBUTIONS = (scipy.stats.rv_continuous, scipy.stats.rv_discrete, type(scipy.stats.norm()))
+SCIPY_DISTRIBUTIONS = (scipy.stats.rv_continuous, scipy.stats.rv_discrete, type(scipy.stats.norm()))
 
 
 def our_distribution(x):
