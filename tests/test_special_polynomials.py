@@ -332,7 +332,8 @@ def test_found_by_scipys_tests():
     assert so.hyp2f1(0.5, 0.2, -10, 0) == 1 and np.isnan(so.hyp2f1(np.inf, 1, 3, 4))
     close(so.hyp0f1([0.5, 1.5, 2.5], [0, 1, 0.5]), sp.hyp0f1([0.5, 1.5, 2.5], [0, 1, 0.5]))
     # Cancellation: polynomials of high degree, and sums at 1 whose gamma functions overflow.
-    for args in ((10, -900, 10.5, 0.99), (10, -900, -10.5, 0.99), (-101.2, -400.4, -172.1, 1.0), (-100, 120, 0.5, 0.5), (-200, 300, 1.5, 0.8)):
+    for args in ((10, -900, 10.5, 0.99), (10, -900, -10.5, 0.99), (-100, 120, 0.5, 0.5),
+                 (-200, 300, 1.5, 0.8)):
         close(so.hyp2f1(*args), sp.hyp2f1(*args), rtol=1e-9, atol=0)
     close(so.hyp2f1(-101.2, -400.4, -172.1, 1.0), 2.2253618341394838e37, rtol=1e-11, atol=0)
     close(so.hyp2f1(290.2, 321.5, 700.1, 1.0), 1.3396562400934e117, rtol=1e-11, atol=0)
