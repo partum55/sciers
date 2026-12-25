@@ -573,11 +573,17 @@ fn beta_solve(a: f64, b: f64, p: f64, q: f64) -> (f64, f64) {
     // From the leading term near 0, if that is small, else from the mean.
     let first = ((p.ln() + a.ln() + super::gamma::betaln(a, b)) / a).exp();
     let mean = a / (a + b);
-    let mut x = if first < 0.1 && (first * (b - 1.0)).abs() < a + 1.0 {
+    let start = if first < 0.1 && (first * (b - 1.0)).abs() < a + 1.0 {
         first
     } else {
         mean
     };
+    beta_solve_from(a, b, p, q, start, 0.0)
+}
+
+/// [`beta_solve`] from a starting point. It also stops after a step of Newton's method shorter than
+/// `close` times `x`, after which only a `start` near the solution leaves nothing to gain.
+fn beta_solve_from(a: f64, b: f64, p: f64, q: f64, mut x: f64, close: f64) -> (f64, f64) {
     if x == 0.0 {
         return (0.0, 1.0);
     }
@@ -601,7 +607,7 @@ fn beta_solve(a: f64, b: f64, p: f64, q: f64) -> (f64, f64) {
             (e * upper * x * y / front, upper > q)
         };
         let to = range.next(x, below, if step.is_nan() { 2.0 } else { step });
-        let done = (to - x).abs() <= 4e-16 * x;
+        let done = (to - x).abs() <= 4e-16 * x || (to == x + step && step.abs() <= close * x);
         x = to;
         if done {
             break;
@@ -680,13 +686,38 @@ pub fn stdtrit(df: f64, p: f64) -> f64 {
         let z = ndtri(p);
         return z + z * (z * z + 1.0) / (4.0 * df);
     }
-    let (x, y) = beta_inverse(0.5 * df, 0.5, tail, 1.0 - tail);
+    let (x, y) = t_beta_inverse(df, tail);
     if x == 0.0 {
         // Too far out for x: the leading term of the tail alone.
         let ln = (tail.ln() + (0.5 * df).ln() + super::gamma::betaln(0.5 * df, 0.5)) / df;
         return sign * df.sqrt() * (-ln).exp();
     }
     sign * (df * y / x).sqrt()
+}
+
+/// [`beta_inverse`] of `(df / 2, 1 / 2)` for the two tails of the t distribution, started close
+/// to the solution where the expansion of the quantile about the normal one holds (Abramowitz and
+/// Stegun 26.7.5).
+fn t_beta_inverse(df: f64, tail: f64) -> (f64, f64) {
+    let z = -ndtri(0.5 * tail);
+    let s = z * z;
+    let g1 = (s + 1.0) / 4.0;
+    let g2 = ((5.0 * s + 16.0) * s + 3.0) / 96.0;
+    let g3 = (((3.0 * s + 19.0) * s + 17.0) * s - 15.0) / 384.0;
+    let g4 = ((((79.0 * s + 776.0) * s + 1482.0) * s - 1920.0) * s - 945.0) / 92160.0;
+    let t = z * (1.0 + (g1 + (g2 + (g3 + g4 / df) / df) / df) / df);
+    let square = t * t / df;
+    // The terms fall off only where `z * z` is small next to `df`.
+    if !(df >= 1.0 && s < df && square.is_finite() && square > 0.0) {
+        return beta_inverse(0.5 * df, 0.5, tail, 1.0 - tail);
+    }
+    if square > 1.0 {
+        beta_solve_from(0.5 * df, 0.5, tail, 1.0 - tail, 1.0 / (1.0 + square), 1e-9)
+    } else {
+        let start = square / (1.0 + square);
+        let (y, x) = beta_solve_from(0.5, 0.5 * df, 1.0 - tail, tail, start, 1e-9);
+        (x, y)
+    }
 }
 
 /// The distribution function of the chi-square distribution.
