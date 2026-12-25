@@ -268,20 +268,27 @@ or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `
 
 ## `special`
 
-199 functions, the numerical ones in Rust as plain functions of `f64` and, over arrays, as `Function`:
+274 functions, the numerical ones in Rust as plain functions of `f64` and, over arrays, as `Function`:
 
 - **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `multigammaln`, `digamma`, `psi`,
   `polygamma`, `poch`, `beta`, `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `zeta`,
   `zetac`
 - **Combinatorics**: `binom`, `comb`, `perm`, `factorial`, `factorial2`, `factorialk`, `stirling2`, `bernoulli`, `euler`
-- **Error functions**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`
-- **Bessel functions**: `jv`, `yv`, `iv`, `kv`, `ive`, `kve`, and those of the orders 0 and 1
+- **Error functions and their relatives**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`, `wofz`,
+  `voigt_profile`, `fresnel`, `modfresnelp`, `modfresnelm`, `erf_zeros` and the zeros of the Fresnel integrals
+- **Bessel functions**: `jv`, `yv`, `iv`, `kv`, their scaled forms, `jn`, `yn`, `kn`, the Hankel functions, those of
+  the orders 0 and 1, the spherical ones, the functions of Riccati, `lmbda`, their derivatives `jvp` to `h2vp`, and
+  their zeros
+- **Airy, Kelvin and Struve functions**: `airy`, `airye`, `ber` to `keip` and `kelvin`, `struve`, `modstruve`, with
+  the zeros of the first two families
+- **Integrals of these**: `itj0y0`, `it2j0y0`, `iti0k0`, `it2i0k0`, `itairy`, `itstruve0`, `it2struve0`,
+  `itmodstruve0`, `besselpoly`
 - **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
   `stdtr` families, the noncentral `chndtr`, `ncfdtr` and `nctdtr` families, all their inverses, `kolmogorov`,
   `smirnov` and theirs, `owens_t` and `tklmbda`
 - **Elliptic**: `ellipk`, `ellipkm1`, `ellipe`, `ellipkinc`, `ellipeinc`, `ellipj`, `elliprc`, `elliprd`, `elliprf`,
   `elliprg`, `elliprj`
-- **Integrals**: `expi`, `exp1`, `expn`, `sici`; and `lambertw`
+- **Integrals**: `expi`, `exp1`, `expn`, `sici`, `shichi`, `spence`; and `lambertw`
 - **Orthogonal polynomials**: the `eval_` and `roots_` functions
 - **Elementary**: `cbrt`, `exp2`, `exp10`, `expm1`, `log1p`, `cosm1`, `powm1`, `sindg`, `cosdg`, `tandg`, `cotdg`,
   `radian`, `round`, `sinc`, `diric`, `agm`, `softplus`, `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`,
@@ -290,6 +297,12 @@ or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `
 - **Errors**: `errstate`, `seterr`, `geterr`, `SpecialFunctionError`, `SpecialFunctionWarning`
 
 Most agree with SciPy to about 1e-14, relative to the value or, near a root, to the size of the function around it.
+Those of Bessel and Airy functions of complex arguments agree to about 1e-12.
+
+Complex arguments are taken by the gamma function, `loggamma`, `rgamma`, `digamma`, the error functions, `wofz`,
+`ndtr`, `log_ndtr`, `exp1`, `expi`, `sici`, `shichi`, `spence`, `fresnel`, `xlogy`, `xlog1py`, `airy`, the Bessel and
+Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`, `log1p`, `sinc` and `elliprc` to
+`elliprj`.
 
 ### Differences
 
@@ -312,16 +325,31 @@ Most agree with SciPy to about 1e-14, relative to the value or, near a root, to 
 - **`errstate` works out its reports** from the arguments and results, for real functions only. The reports of SciPy
   that come from the flags of the processor ("floating point ...") are missing, as are some of loss of precision and of
   underflow inside the older functions, and at NaN, infinite or all zero arguments the two do not always agree.
-- **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN.
+- **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN; so are the integrals and Struve functions
+  at infinity.
+- **Where SciPy is wrong or inexact**, the values here are those of higher precision:
+  - `yve`, `kve`, `hankel1e` and `hankel2e` of orders above 86 far from the origin, where SciPy gives 0 and worse.
+  - `fresnel` of complex numbers away from the origin, and the imaginary part of `modfresnelp` and `modfresnelm` of
+    negative numbers.
+  - `itairy` beyond 5, `itstruve0` beyond 30, `it2i0k0` of large arguments, and the other integrals, which SciPy has
+    to 5 to 9 digits. The Kelvin functions near 10 and `keip` near 0, likewise.
+  - The zeros of the Bessel and Kelvin functions, which SciPy has to about 11 digits.
+  - `spherical_in` of tiny arguments, `riccati_jn` and `riccati_yn` of tiny and negative ones, and `lmbda` at 0 and
+    of negative arguments.
+- **`wofz` and `voigt_profile`** can differ in the last digits, about 2e-15.
+- **`erfcinv(5e-324)`** is finite and `spence(inf)` is `-inf`.
+- **Bessel and Hankel functions of orders above 86 at arguments of 1e10** are NaN.
+- **`jnjnp_zeros`** puts the zero of `J_1` before the equal one of `J_0'`; SciPy does not keep an order.
+- **`log_ndtr` of complex numbers near its zeros** loses digits to cancellation, as SciPy's does.
 - **`tol` of `lambertw`** changes nothing.
 - **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
 
 ### Not yet implemented
 
-Complex arguments, but for `lambertw`, `expm1`, `log1p` and `elliprc` to `elliprj`; `extend='complex'` of the
-factorials; polynomials of fractional degree; and the other functions: Airy, hypergeometric, spherical Bessel, Struve,
-Kelvin, Fresnel, Mathieu, parabolic cylinder and spheroidal ones, the functions of Legendre, the orthogonal polynomials
-as objects, the zeros of Bessel functions and the rest.
+`extend='complex'` of the factorials; polynomials of fractional degree; complex arguments of `zeta`, `expn` and the
+other functions not named above that take them in SciPy; and the other functions: hypergeometric, Mathieu, parabolic
+cylinder, spheroidal and ellipsoidal ones, the functions of Legendre and the spherical harmonics, `wright_bessel`,
+`wrightomega`, the orthogonal polynomials as objects, `assoc_laguerre` and the old names of the `roots_` functions.
 
 ## `fft`
 

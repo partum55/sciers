@@ -354,3 +354,36 @@ CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE 
 PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+
+The Bessel and Airy functions of complex arguments, `special/amos.rs` and `amos_tables.rs`, are a translation of
+`xsf/amos/amos.h`, SciPy's C++ translation of D. E. Amos's package for Bessel functions of a complex argument (TOMS
+algorithm 644, issued by Sandia Laboratories, a contractor to the United States Department of Energy, which makes no
+warranty and assumes no liability for it). It is under xsf's terms, BSD 3-Clause, copyright (c) 2024 SciPy. Where the
+C++ is evidently mistaken, such as in writing before the start of an array, the Rust does not follow it. `special/cbessel.rs` follows `xsf/bessel.h`,
+`xsf/sph_bessel.h` and `xsf/airy.h`; `special/cgamma.rs` follows `xsf/loggamma.h`, `digamma.h`, `zlog1.h` and
+`scipy/special/_spence.pxd`; the complex `sici` and `shichi` follow `xsf/sici.h`; `jvp` and its fellows follow
+`scipy/special/_basic.py`. The same terms cover these.
+
+The real Fresnel integrals, `spence` of a real number, `struve`, `modstruve`, `besselpoly`, `ndtri`, `erfinv` and
+`erfcinv` follow `fresnl.h`, `spence.h`, `struve.h`, `besselpoly.h` and `ndtri.h` of xsf's Cephes, under the Cephes
+notice above (copyright 1984, 1987, 1989, 2000 by Stephen L. Moshier).
+
+The integrals, zeros and Kelvin functions, and `exp1` and `expi` of complex numbers, are written from the formulas of
+the NIST Digital Library of Mathematical Functions and do not follow `specfun`.
+
+`special/faddeeva.rs` is a translation of the Faddeeva package of Steven G. Johnson (`xsf/faddeeva.h`):
+
+Copyright (c) 2012 Massachusetts Institute of Technology
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
