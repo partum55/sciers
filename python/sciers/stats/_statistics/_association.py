@@ -125,8 +125,10 @@ def pearsonr(x, y, *, alternative="two-sided", method=None, axis=0):
     if method is not None:
         arguments = method._asdict()
         if isinstance(method, PermutationMethod):
-            def of_y(y, axis, x=_nm.moveaxis(x, axis, -1)):  # the test moves the observations of ``y`` last
-                return pearsonr(x, y, axis=axis, alternative=alternative).statistic
+            moved = _nm.moveaxis(x, axis, -1)  # as the test moves the observations of ``y``
+
+            def of_y(y, axis):
+                return pearsonr(moved, y, axis=axis, alternative=alternative).statistic
 
             found = permutation_test((y,), of_y, permutation_type="pairings", axis=axis, alternative=alternative,
                                      **arguments)
@@ -281,8 +283,10 @@ def chatterjeexi(x, y, *, axis=0, y_continuous=False, method="asymptotic", nan_p
             x, y = samples
             fixed = x.reshape((1,) * (y.ndim - x.ndim) + x.shape)
 
-            def statistic(y, axis, x=_nm.moveaxis(fixed, axis, -1)):  # the test moves the observations of ``y`` last
-                return chatterjeexi(x, y, axis=axis, y_continuous=y_continuous).statistic
+            moved = _nm.moveaxis(fixed, axis, -1)  # as the test moves the observations of ``y``
+
+            def statistic(y, axis):
+                return chatterjeexi(moved, y, axis=axis, y_continuous=y_continuous).statistic
 
             found = permutation_test((y,), statistic, permutation_type="pairings", axis=axis, alternative="greater",
                                      **method._asdict())
