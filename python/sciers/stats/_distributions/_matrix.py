@@ -30,14 +30,14 @@ def _matrices_quantiles(x, dims, message):
     return x
 
 
-def _row_and_column(mean, row, column, names):
+def _row_and_column(mean, row, column, names, flat="two dimensional"):
     """The mean and the two matrices of a distribution of matrices, ``names`` theirs in messages."""
     if mean is not None:
         mean = _nm.asarray(mean, dtype=float)
-        if mean.ndim != 2:
-            raise ValueError("Array `mean` must be two dimensional.")
         if 0 in mean.shape:
             raise ValueError("Array `mean` has invalid shape.")
+        if mean.ndim != 2:
+            raise ValueError(f"Array `mean` must be {flat}.")
     matrices = []
     for axis, (given, name) in enumerate(zip((row, column), names, strict=True)):
         m = _nm.asarray(given, dtype=float)
@@ -45,8 +45,11 @@ def _row_and_column(mean, row, column, names):
             m = m * _nm.eye(1 if mean is None else mean.shape[axis])
         elif m.ndim == 1:
             m = _nm.diag(m)
+        # The t distribution has its own order and words of these checks.
+        if flat == "2D" and 0 in m.shape:
+            raise ValueError(f"Array `{name}` has invalid shape.")
         if m.ndim != 2:
-            raise ValueError(f"`{name}` must be a scalar or a 2D array.")
+            raise ValueError(f"{'Array ' if flat == '2D' else ''}`{name}` must be a scalar or a 2D array.")
         if m.shape[0] != m.shape[1]:
             raise ValueError(f"Array `{name}` must be square.")
         if m.shape[0] == 0:
@@ -153,7 +156,7 @@ class matrix_t_gen(multi_rv_generic):
 
     def _process_parameters(self, mean, row_spread, col_spread, df):
         dims, mean, row_spread, col_spread = _row_and_column(mean, row_spread, col_spread,
-                                                             ("row_spread", "col_spread"))
+                                                             ("row_spread", "col_spread"), "2D")
         if df is None:
             df = 1
         elif not _nm.isscalar(df):
@@ -571,7 +574,7 @@ class random_correlation_gen(multi_rv_generic):
         return random_correlation_frozen(eigs, seed=seed, tol=tol, diag_tol=diag_tol)
 
     def _process_parameters(self, eigs, tol):
-        eigs = _nm.asarray(eigs, dtype=float)
+        eigs = _nm.asarray(_nm.nan if eigs is None else eigs, dtype=float)
         dim = eigs.size
         if eigs.ndim != 1 or dim <= 1:
             raise ValueError("Array 'eigs' must be a vector of length greater than 1.")

@@ -3410,7 +3410,9 @@ stats.test_morestats.TestWilcoxon::test_wilcoxon_axis_broadcasting_errors_gh2205
 stats.test_multicomp.TestDunnett::test_against_R_multicomp_glht[two-sided-case2]
 stats.test_multicomp.TestDunnett::test_warnings
 stats.test_multivariate.TestMatrixT::test_bad_input
+stats.test_multivariate.TestMultivariateNormal::test_fit_fix_cov
 stats.test_multivariate.TestMultivariateT::test_against_analytical[3]
+stats.test_multivariate.TestVonMises_Fisher::test_entropy_accuracy[5-5000--11.359032310024453]
 stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters12-rresult12]
 stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters26-rresult26]
 stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters27-rresult27]

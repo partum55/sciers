@@ -236,7 +236,8 @@ class multivariate_normal_gen(multi_rv_generic):
 
     def _logpdf(self, x, mean, cov_object):
         maha = _nm.sum(_nm.square(cov_object.whiten(x - mean)), axis=-1)
-        return -0.5 * (cov_object.rank * _LOG_2PI + cov_object.log_pdet + maha)
+        # Arithmetic on the scalars of numers costs more than on floats.
+        return -0.5 * (float(cov_object.rank) * _LOG_2PI + float(cov_object.log_pdet) + maha)
 
     def _log_density(self, x, dim, mean, cov_object):
         """The logarithm of the density, ``-inf`` outside the support of a singular covariance."""
