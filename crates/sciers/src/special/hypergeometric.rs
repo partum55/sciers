@@ -68,6 +68,13 @@ fn series(num: &[f64], den: &[f64], z: c64) -> Value {
     let (mut sum_re, mut sum_im) = (re, im);
     let (mut big, mut before, mut exp2) = (1.0f64, 1.0f64, 0.0);
     let complex = z.im != 0.0;
+    // Terms that have become small can grow again until `k` is past the negative parameters.
+    let past = num
+        .iter()
+        .chain(den)
+        .map(|&v| -v)
+        .filter(|&v| v <= 1e4)
+        .fold(0.0, f64::max);
     for k in 0..TERMS {
         let k = k as f64;
         let mut up = Dd(1.0, 0.0);
@@ -103,7 +110,7 @@ fn series(num: &[f64], den: &[f64], z: c64) -> Value {
                 err: f64::INFINITY,
             };
         }
-        if m <= before && (m <= 1e-19 * size || m <= 1e-35 * big) {
+        if k > past && m <= before && (m <= 1e-19 * size || m <= 1e-35 * big) {
             break;
         }
         before = m;
@@ -125,7 +132,13 @@ fn series(num: &[f64], den: &[f64], z: c64) -> Value {
         }
     }
     let v = c64::new(sum_re.0, sum_im.0);
-    let err = big * 1e-31 / (v.re.abs() + v.im.abs()) + 2e-16;
+    // A sum of small terms that is 0 is so to the last digit of the larger numbers.
+    let size = v.re.abs() + v.im.abs();
+    let err = if size == 0.0 && big <= 1e10 {
+        2e-16
+    } else {
+        big * 1e-31 / size + 2e-16
+    };
     Value {
         v,
         ln: exp2 * LN_2,
@@ -280,13 +293,32 @@ fn hyp1f1_large(a: f64, b: f64, z: c64) -> Value {
 }
 
 /// `1F1` by the best of its series, Kummer's transformation of it and its asymptotic expansion.
+/// A polynomial `M(-m, b, z) exp(shift)` by the recurrence on the degree, DLMF 13.3.1.
+fn hyp1f1_recurrence(m: f64, b: f64, z: c64, shift: f64) -> c64 {
+    // `M(-k + 1)`, `M(-k)` and the logarithm taken off both.
+    let (mut before, mut now, mut ln) = (real(1.0), real(1.0) - z / b, shift);
+    for k in 1..m as usize {
+        let k = k as f64;
+        let next = -(now * (z - (2.0 * k + b)) + before * k) / (b + k);
+        (before, now) = (now, next);
+        if now.norm() > 1e200 {
+            before *= 1e-200;
+            now *= 1e-200;
+            ln += 200.0 * std::f64::consts::LN_10;
+        }
+    }
+    scaled(now, real(ln))
+}
+
 fn hyp1f1_value(a: f64, b: f64, z: c64, shift: f64) -> c64 {
     let value = |v: Value, extra: c64| scaled(v.v, extra + real(v.ln + shift));
     if whole(a) && (-1e4..=0.0).contains(&a) {
         let s = series(&[a], &[b], z);
-        if s.err < 1e-13 || z.im != 0.0 || z.re <= 0.0 {
+        if s.err < 1e-13 || z.re <= 0.0 {
             return value(s, real(0.0));
         }
+        // The terms cancel: by the recurrence on the degree instead.
+        return hyp1f1_recurrence(-a, b, z, shift);
     }
     let ba = b - a;
     if whole(ba) && (-1e4..=0.0).contains(&ba) && z.re < 0.0 {
@@ -353,12 +385,14 @@ pub fn chyp1f1(a: f64, b: f64, z: c64) -> c64 {
         return nan();
     }
     if b <= 0.0 && whole(b) {
-        // As SciPy has it at the poles.
-        if b != 0.0 && a == b {
-            return scaled(real(1.0), z);
-        }
+        // As SciPy has it at the poles: a polynomial if it ends before the pole, also for
+        // `a = b`.
         if !(a < 0.0 && whole(a) && a >= b) {
             return real(f64::INFINITY);
+        }
+        if a >= -1e4 {
+            let s = series(&[a], &[b], z);
+            return scaled(s.v, real(s.ln));
         }
     }
     if a == 0.0 || z == real(0.0) {
@@ -392,6 +426,59 @@ pub fn hyp1f1(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// `2F1` and its derivative at `z` by the series, `|z| < 1`.
+/// A polynomial `F(-m, b; c; z)` as `(c - b)_m / (c)_m F(-m, b; b - c - m + 1; 1 - z)`,
+/// DLMF 15.8.7, whose terms can cancel less.
+fn hyp2f1_reflected(a: f64, b: f64, c: f64, z: c64) -> (c64, f64) {
+    let none = (nan(), f64::INFINITY);
+    let ends = |x: f64| x <= 0.0 && whole(x);
+    let (m, b) = if ends(a) && !(ends(b) && b > a) {
+        (-a, b)
+    } else {
+        (-b, a)
+    };
+    let third = b - c - m + 1.0;
+    if ends(third) && -third < m {
+        return none;
+    }
+    let (mut ln, mut sign) = (0.0, 1.0);
+    for k in 0..m as usize {
+        let factor = (c - b + k as f64) / (c + k as f64);
+        ln += factor.abs().ln();
+        sign *= factor.signum();
+    }
+    if !ln.is_finite() {
+        return none;
+    }
+    let s = series(&[-m, b], &[third], real(1.0) - z);
+    (
+        scaled(s.v * sign, real(s.ln + ln)),
+        s.err + 1e-15 * m.sqrt(),
+    )
+}
+
+/// A polynomial `F(-m, b; c; z)` by the recurrence on the degree, DLMF 15.5.11.
+fn hyp2f1_recurrence(a: f64, b: f64, c: f64, z: c64) -> c64 {
+    let ends = |x: f64| x <= 0.0 && whole(x);
+    let (m, b) = if ends(a) && !(ends(b) && b > a) {
+        (-a, b)
+    } else {
+        (-b, a)
+    };
+    // `F(-k + 1)`, `F(-k)` and the logarithm taken off both.
+    let (mut before, mut now, mut ln) = (real(1.0), real(1.0) - z * (b / c), 0.0);
+    for k in 1..m as usize {
+        let k = k as f64;
+        let next = -(now * (real(-2.0 * k - c) + z * (b + k)) - before * (z - 1.0) * k) / (c + k);
+        (before, now) = (now, next);
+        if now.norm() > 1e200 {
+            before *= 1e-200;
+            now *= 1e-200;
+            ln += 200.0 * std::f64::consts::LN_10;
+        }
+    }
+    scaled(now, real(ln))
+}
+
 fn hyp2f1_series(a: f64, b: f64, c: f64, z: c64) -> (c64, f64) {
     let s = series(&[a, b], &[c], z);
     (scaled(s.v, real(s.ln)), s.err)
@@ -529,7 +616,7 @@ fn hyp2f1_path(a: f64, b: f64, c: f64, z: c64) -> c64 {
 
 /// `scipy.special.hyp2f1` of a complex `z`: the function `F(a, b; c; z)` of Gauss.
 pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
-    if a.is_nan() || b.is_nan() || c.is_nan() || z.re.is_nan() || z.im.is_nan() {
+    if !(a.is_finite() && b.is_finite() && c.is_finite()) || z.re.is_nan() || z.im.is_nan() {
         return nan();
     }
     // The degree, where the series ends.
@@ -541,14 +628,26 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
         }
     };
     let degree = ends(a).min(ends(b));
+    // At a pole `c` too, as SciPy.
+    if a == 0.0 || b == 0.0 {
+        return real(1.0);
+    }
+    if z == real(0.0) {
+        return real(if c == 0.0 { f64::NAN } else { 1.0 });
+    }
     if c <= 0.0 && whole(c) && !(degree <= -c) {
         return real(f64::INFINITY);
     }
-    if a == 0.0 || b == 0.0 || z == real(0.0) {
-        return real(1.0);
-    }
     if degree <= 1e4 {
-        return hyp2f1_series(a, b, c, z).0;
+        let (value, err) = hyp2f1_series(a, b, c, z);
+        if err <= 1e-12 {
+            return value;
+        }
+        let (other, other_err) = hyp2f1_reflected(a, b, c, z);
+        if other_err <= 1e-12 {
+            return other;
+        }
+        return hyp2f1_recurrence(a, b, c, z);
     }
     if !(a.abs() <= 1e4 && b.abs() <= 1e4 && c.abs() <= 1e4) || !(z.norm() <= 1e100) {
         return nan();
@@ -559,11 +658,15 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
             return real(f64::INFINITY);
         }
         // Gauss's sum, DLMF 15.4.20.
-        let ln = gammaln(c) + gammaln(d) - gammaln(c - a) - gammaln(c - b);
-        let sign = gammasgn(c) * gammasgn(d) * gammasgn(c - a) * gammasgn(c - b);
-        if rgamma(c - a) == 0.0 || rgamma(c - b) == 0.0 {
+        let pole = |v: f64| v <= 0.0 && whole(v);
+        if pole(c - a) || pole(c - b) {
             return real(0.0);
         }
+        if [c, d, c - a, c - b].iter().all(|v| v.abs() < 170.0) {
+            return real(gamma(c) * rgamma(c - a) * (gamma(d) * rgamma(c - b)));
+        }
+        let ln = gammaln(c) + gammaln(d) - gammaln(c - a) - gammaln(c - b);
+        let sign = gammasgn(c) * gammasgn(d) * gammasgn(c - a) * gammasgn(c - b);
         return real(sign * ln.exp());
     }
     if c == a {
@@ -618,10 +721,17 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
 /// `scipy.special.hyp2f1` of real numbers. Beyond 1 it is infinite, unless it is a polynomial.
 pub fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     let polynomial = (a <= 0.0 && whole(a)) || (b <= 0.0 && whole(b));
-    if x > 1.0 && !polynomial && !a.is_nan() && !b.is_nan() && !c.is_nan() {
+    if x > 1.0 && !polynomial && a.is_finite() && b.is_finite() && c.is_finite() {
         return f64::INFINITY;
     }
-    chyp2f1(a, b, c, real(x)).re
+    let value = chyp2f1(a, b, c, real(x)).re;
+    // Next to 1 the value can be beyond the range of numbers, about
+    // `gamma(c) gamma(-d) / (gamma(a) gamma(b)) (1 - x)^d` with `d = c - a - b < 0`.
+    let d = c - a - b;
+    if value.is_nan() && x < 1.0 && d < 0.0 && d * (1.0 - x).ln() > 720.0 {
+        return f64::INFINITY * gammasgn(c) * gammasgn(a) * gammasgn(b) * gammasgn(-d);
+    }
+    value
 }
 
 /// `U(a, b, x) * gamma(a)` for `a >= 1` as `(v, ln)`: the integral of DLMF 13.4.4 over

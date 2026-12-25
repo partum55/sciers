@@ -1035,3 +1035,36 @@ def seterr(**kwargs):
 
 our_errors.seterr = seterr
 scipy.special.seterr = scipy.special._ufuncs.seterr = swapped(seterr, their_seterr)
+
+
+# -- scipy.special: orthogonal polynomials -----------------------------------------------------------------------------
+
+class OrthogonalPolynomial(np.poly1d):
+    """An ``orthopoly1d`` of sciers as NumPy's ``poly1d``, which the tests compare with."""
+
+    def __init__(self, ours):
+        super().__init__(np.asarray(ours.coeffs))
+        for name in ("weights", "weight_func", "limits", "normcoef"):
+            self.__dict__[name] = out(getattr(ours, name))
+        self.__dict__["_ours"] = ours
+
+    def __call__(self, v):
+        if isinstance(v, np.poly1d):
+            return super().__call__(v)
+        return out(self._ours(into(v)))
+
+
+def polynomial(name):
+    family = getattr(scipy.special, name)
+
+    def f(*args, **kwargs):
+        return OrthogonalPolynomial(family(*args, **kwargs))
+
+    f.from_sciers = True
+    setattr(scipy.special, name, f)
+    setattr(sys.modules["scipy.special._orthogonal"], name, f)
+
+
+for name in ("legendre", "chebyt", "chebyu", "chebyc", "chebys", "jacobi", "laguerre", "genlaguerre", "hermite",
+             "hermitenorm", "gegenbauer", "sh_legendre", "sh_chebyt", "sh_chebyu", "sh_jacobi"):
+    polynomial(name)

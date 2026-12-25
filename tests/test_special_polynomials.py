@@ -325,3 +325,16 @@ def test_ellipsoidal():
     close(so.ellip_harm(5, 8, 2, 1, nm.asarray([1.0, 2.5])), sp.ellip_harm(5, 8, 2, 1, [1.0, 2.5]), rtol=1e-10)
     assert np.isnan(so.ellip_harm(5, 8, 2, 9, 2.5))
     assert np.isnan(so.ellip_harm(8, 5, 3, 2, 2.5))
+
+
+def test_found_by_scipys_tests():
+    assert so.hyp1f1(-2, -2, 1) == 2.5 and so.hyp1f1(-1, 1, 1) == 0
+    assert so.hyp2f1(0.5, 0.2, -10, 0) == 1 and np.isnan(so.hyp2f1(np.inf, 1, 3, 4))
+    close(so.hyp0f1([0.5, 1.5, 2.5], [0, 1, 0.5]), sp.hyp0f1([0.5, 1.5, 2.5], [0, 1, 0.5]))
+    # Cancellation: polynomials of high degree, and sums at 1 whose gamma functions overflow.
+    for args in ((10, -900, 10.5, 0.99), (10, -900, -10.5, 0.99), (-101.2, -400.4, -172.1, 1.0), (-100, 120, 0.5, 0.5), (-200, 300, 1.5, 0.8)):
+        close(so.hyp2f1(*args), sp.hyp2f1(*args), rtol=1e-9, atol=0)
+    close(so.hyp2f1(-101.2, -400.4, -172.1, 1.0), 2.2253618341394838e37, rtol=1e-11, atol=0)
+    close(so.hyp2f1(290.2, 321.5, 700.1, 1.0), 1.3396562400934e117, rtol=1e-11, atol=0)
+    close(so.hyp2f1(-102.1, -20.3, -80.8, -2.0), 1.6856616151203115e35, rtol=1e-9, atol=0)
+    close(so.hyp1f1(-300, 0.5, 100.0), sp.hyp1f1(-300, 0.5, 100.0), rtol=1e-9, atol=0)

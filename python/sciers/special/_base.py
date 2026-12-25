@@ -82,7 +82,7 @@ def _elementwise(name, args, doc, has_complex=False, takes_complex=False, result
             *values, out = values
         if len(values) != len(args):
             raise TypeError(f"{name}() takes {len(args)} positional arguments but {len(values)} were given")
-        if order and any(_nm.result_type(v).kind == "c" for v in values[:int(order)]):
+        if order and any(_nm.asarray(v).dtype.kind == "c" for v in values[:int(order)]):
             raise TypeError(f"{name}() takes a real order")
         return _call(name, *values, has_complex=has_complex, takes_complex=takes_complex, out=out)
 

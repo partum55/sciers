@@ -95,12 +95,18 @@ pub fn obl_cv(m: f64, n: f64, c: f64) -> f64 {
     characteristic(false, m, n, c)
 }
 
-/// The characteristic values of the degrees `m` to `n`; none where [`pro_cv`] is NaN.
+/// The characteristic values of the degrees `m` to `n`, `n - m <= 199` as SciPy; none outside
+/// what [`pro_cv`] takes.
 pub fn spheroidal_cv_seq(prolate: bool, m: f64, n: f64, c: f64) -> Vec<f64> {
-    let Some(last) = Recurrence::new(prolate, m, n, c) else {
+    if !(n == n.floor() && n - m <= 199.0) {
+        return Vec::new();
+    }
+    // The matrices of the two parities, which hold one degree more than `pro_cv` takes.
+    let top = n.min(m + 198.0);
+    let Some(last) = Recurrence::new(prolate, m, top, c) else {
         return Vec::new();
     };
-    let other = Recurrence::new(prolate, m, (n - 1.0).max(m), c);
+    let other = Recurrence::new(prolate, m, (top - 1.0).max(m), c);
     (0..=(n - m) as usize)
         .map(|k| match &other {
             Some(other) if k % 2 != last.parity => other.value(k / 2),

@@ -182,6 +182,9 @@ pub fn error(name: &str, args: &[f64], result: f64) -> Option<SfError> {
             _ => domain.then_some(SfError::Domain),
         };
     }
+    if name == "wrightomega" && result == 0.0 && args[0].is_finite() {
+        return Some(SfError::Underflow);
+    }
     // `kv` is infinite at 0 without an error.
     let exact = matches!(name, "kv" | "kve") && args[1] == 0.0;
     if !result.is_infinite() || exact || args.iter().any(|a| a.is_infinite()) {

@@ -143,7 +143,7 @@ fn angular(even: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
     if !even && m == 0.0 {
         return (0.0, 0.0);
     }
-    if !(m >= 0.0 && m == m.floor() && m <= SIZE && x.is_finite()) {
+    if !(m >= 0.0 && m == m.floor() && m <= 1000.0 && x.is_finite()) {
         return nan;
     }
     let m = m as usize;

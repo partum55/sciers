@@ -353,22 +353,28 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **`tol` of `lambertw`** changes nothing.
 - **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
 - **The hypergeometric functions** are more accurate than SciPy's where those lose digits. Of a few large parameters
-  `hyp2f1` has only about 7 digits. At infinite and NaN arguments the two do not always agree.
-- **`wright_bessel` and `log_wright_bessel`** are finite for huge `a` or `b`, where SciPy gives NaN.
+  `hyp2f1` has only about 7 digits, and some of SciPy's tests of its last digits fail. At a pole `c` with `a = c` or
+  `b = c` the series ends at that degree also for real `x`, where SciPy gives `(1 - x)^-b`. At infinite and NaN
+  arguments the two do not always agree.
+- **`wright_bessel` and `log_wright_bessel`** have values where SciPy gives NaN, at large `b` and `x` and at huge `a`
+  or `b`.
 - **The Legendre functions**: `legendre_p` of a negative degree `n` is `P_{-n-1}`, where SciPy gives `z`. `lqn` and
   `lqmn` are infinite at 1 and -1, where SciPy gives 1e300, and keep their digits below -1 and on `|z| = 1`, where
   SciPy's recurrence does not. Where a value of `assoc_legendre_p` is NaN, so are its derivatives, not 0.
 - **Parabolic cylinder functions**: `pbdv` and `pbvv` have their digits where SciPy loses them. `pbdn_seq` of a complex
   number is right where SciPy's values are not, and of a negative `n` it gives all `1 - n` of them, not three.
   `pbdv_seq` and `pbvv_seq` give the derivatives that SciPy leaves 0 for some negative orders.
+- **`pro_cv` and `obl_cv` of a negative `c`** are those of `-c`, where SciPy gives `n (n + 1)`.
+- **The modified Mathieu functions of the second kind and `pbvv` at large negative `x`** are right where SciPy's are
+  wrong by many orders of magnitude.
 - **Mathieu functions**: for a few orders and `q` SciPy gives the characteristic value of another order, and functions
   of that one; here they are the right ones.
 - **`pro_rad2`, `obl_rad2` and their `_cv` forms** satisfy the Wronskian with the first kind to about 1e-11 (1e-5 at
   `c = 30`). SciPy's often do not, those of the oblate functions in most of the cases tried.
-- **`errstate` reports nothing** of the hypergeometric, Wright, Legendre, parabolic cylinder, Mathieu, spheroidal and
-  ellipsoidal functions.
+- **`errstate` reports** of the hypergeometric, Wright, Legendre, parabolic cylinder, Mathieu, spheroidal and
+  ellipsoidal functions only the underflow of `wrightomega`.
 - **Some sizes are bounded**: the results are NaN beyond 1000 for the spheroidal `m` and `c` and the `m` of the
-  modified Mathieu functions, 1e5 for the orders of the parabolic cylinder functions.
+  Mathieu functions of an angle, 1e5 for the orders of the parabolic cylinder functions.
 - **The polynomials as objects** are subclasses of `numers.poly1d`.
 
 ### Not yet implemented
