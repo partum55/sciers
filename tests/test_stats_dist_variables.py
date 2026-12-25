@@ -128,3 +128,10 @@ def test_errors():
         ours.make_distribution(object())
     invalid = ours.Normal(mu=0.0, sigma=-1.0)
     assert np.isnan(invalid.pdf(0.0)) and np.isnan(invalid.mean())
+
+
+def test_pmf_of_a_transformed_variable():
+    # SciPy raises RecursionError.
+    for variable in (ours.truncate(ours.Normal(), -1, 1), ours.abs(ours.Normal()), ours.log(ours.Uniform(a=1.0, b=2.0))):
+        assert variable.pmf(0.5) == 0
+        assert variable.logpmf(0.5) == -np.inf

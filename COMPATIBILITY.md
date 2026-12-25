@@ -1093,6 +1093,7 @@ and `log` are in Python only; they compute what no formula gives with `tanhsinh`
 
 - **`repr`** shows numers' numbers, `numers.float64(1.0)` where SciPy shows `np.float64(1.0)`.
 - **`Binomial.cdf` between the integers** is that of the integer below; SciPy interpolates.
+- **`pmf` of a truncated or transformed continuous variable** is 0; SciPy raises `RecursionError`.
 - **Docstrings** of the classes that `make_distribution` makes are short, without examples.
 - **SciPy's tests that fail** check the `repr` above, or that a quadrature differs from a formula in the last bit.
 

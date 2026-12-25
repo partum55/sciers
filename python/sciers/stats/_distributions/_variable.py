@@ -1191,7 +1191,8 @@ class UnivariateDistribution(ABC):
 
     @_dispatch
     def _logpmf_dispatch(self, x, *, method=None, **params):
-        if self._overrides("_logpmf_formula"):
+        # SciPy's transformations of a continuous variable recurse here without end.
+        if self._overrides("_logpmf_formula") or isinstance(self, ContinuousDistribution):
             method = self._logpmf_formula
         elif _isnull(self.tol):  # ensure that developers override _logpmf
             method = self._logpmf_logexp
@@ -1212,7 +1213,7 @@ class UnivariateDistribution(ABC):
 
     @_dispatch
     def _pmf_dispatch(self, x, *, method=None, **params):
-        if self._overrides("_pmf_formula"):
+        if self._overrides("_pmf_formula") or isinstance(self, ContinuousDistribution):
             method = self._pmf_formula
         else:
             method = self._pmf_logexp

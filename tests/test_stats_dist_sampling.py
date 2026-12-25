@@ -137,6 +137,16 @@ def test_errors_of_the_callbacks_pass_through():
             getattr(sampling, method)(NotAGoodDensity())
 
 
+def test_a_density_that_fails_while_drawing():
+    class Bad(Normal):
+        def pdf(self, x):
+            return super().pdf(x) if abs(x) < 1 else -np.inf
+
+    gen = sampling.SimpleRatioUniforms(Bad(), mode=0, random_state=1)
+    with pytest.raises(sampling.UNURANError, match="negative, infinite or NaN"):
+        gen.rvs(100)
+
+
 def test_fast_generator_inversion():
     gen = sampling.FastGeneratorInversion(stats.gamma(2.5, loc=1, scale=3), random_state=1)
     assert np.max(np.abs(theirs.gamma.cdf(np.asarray(gen.ppf(U)), 2.5, loc=1, scale=3) - U)) < 1e-9

@@ -158,7 +158,7 @@ class _Rejection(_Method):
         while have < n:
             m = min(int((n - have) / self._rate() * 1.05) + 8, _CHUNK)
             u = rng.uniform(size=(m, 2))
-            values = self._gen.draw(self._pdf, u[:, 0], u[:, 1])
+            values = _setup(self._gen.draw, self._pdf, u[:, 0], u[:, 1])
             found.append(values)
             have += values.size
             empty = 0 if values.size else empty + 1
