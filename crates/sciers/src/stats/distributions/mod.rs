@@ -17,9 +17,31 @@
 //! Every method takes and gives single numbers. Parameters outside their domain give NaN, and so
 //! does a NaN argument. [`function`] finds a method by the names SciPy uses, to call on arrays.
 
+/// A distribution as a structure of its shape parameters.
+macro_rules! distribution {
+    ($(#[$doc:meta])* $name:ident { $($field:ident),* }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct $name { $(pub $field: f64),* }
+    };
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct $name;
+    };
+}
+
+mod closed;
 mod continuous;
 mod discrete;
+mod elementary;
 
+pub use closed::{
+    InvGauss, InvWeibull, JohnsonSb, JohnsonSu, Kappa3, Kappa4, LaplaceAsymmetric, Levy, LevyL,
+    LogGamma, LogLaplace, Lomax, Maxwell, Mielke, Moyal, Nakagami, PowerLaw, PowerLogNorm,
+    PowerNorm, RDist, RecipInvGauss, Reciprocal, Semicircular, SkewCauchy, Trapezoid, Triang,
+    TruncExpon, TruncPareto, TruncWeibullMin, TukeyLambda, Wald, WrapCauchy,
+};
 pub use continuous::{
     Beta, Cauchy, Chi, Chi2, Expon, F, Gamma, GumbelL, GumbelR, HalfNorm, InvGamma, Laplace,
     LogNorm, Logistic, Norm, Pareto, Rayleigh, T, TruncNorm, Uniform, WeibullMax, WeibullMin,
@@ -28,6 +50,12 @@ pub use discrete::{
     BetaBinom, BetaNBinom, Binom, Boltzmann, DLaplace, Geom, HyperGeom, LogSer, NBinom, NHyperGeom,
     NcHypergeomFisher, NcHypergeomWallenius, Planck, Poisson, RandInt, Skellam, YuleSimon, Zipf,
     Zipfian, poisson_binomial,
+};
+pub use elementary::{
+    Alpha, Anglit, Arcsine, BetaPrime, Bradford, Burr, Burr12, Cosine, DGamma, DParetoLognorm,
+    DWeibull, ExponNorm, ExponPow, ExponWeib, FatigueLife, Fisk, FoldCauchy, FoldNorm, GenExpon,
+    GenExtreme, GenGamma, GenHalfLogistic, GenLogistic, GenNorm, GenPareto, Gibrat, Gompertz,
+    HalfCauchy, HalfGenNorm, HalfLogistic, HypSecant,
 };
 
 use crate::special::Function;
@@ -66,13 +94,28 @@ mod continuous_kernel {
                 (-self.below(x)).ln_1p()
             }
         }
-        fn quantile(&self, q: f64) -> f64;
-        fn upper_quantile(&self, q: f64) -> f64 {
-            self.quantile(1.0 - q)
+        /// The `x` with `below(x) = q`, inside the support, by a search unless there is a formula.
+        fn quantile(&self, q: f64) -> f64 {
+            super::invert(
+                |x| self.below(x),
+                |x| self.above(x),
+                self.bounds(),
+                q,
+                false,
+            )
         }
-        /// Mean, variance, skewness and excess kurtosis.
-        fn summary(&self) -> [f64; 4];
-        fn differential_entropy(&self) -> f64;
+        /// The `x` with `above(x) = q`.
+        fn upper_quantile(&self, q: f64) -> f64 {
+            super::invert(|x| self.below(x), |x| self.above(x), self.bounds(), q, true)
+        }
+        /// Mean, variance, skewness and excess kurtosis. NaN where there is no closed form.
+        fn summary(&self) -> [f64; 4] {
+            [f64::NAN; 4]
+        }
+        /// NaN where there is no closed form.
+        fn differential_entropy(&self) -> f64 {
+            f64::NAN
+        }
     }
 }
 
@@ -241,6 +284,46 @@ pub trait Continuous: continuous_kernel::Kernel {
 }
 
 impl<T: continuous_kernel::Kernel> Continuous for T {}
+
+/// The `x` from `a` to `b` where the distribution function `below` is `q`, or where its
+/// complement `above` is, if `upper`. The smaller of the two probabilities is matched.
+fn invert(
+    below: impl Fn(f64) -> f64,
+    above: impl Fn(f64) -> f64,
+    (a, b): (f64, f64),
+    q: f64,
+    upper: bool,
+) -> f64 {
+    let (q, upper) = if q > 0.5 {
+        (1.0 - q, !upper)
+    } else {
+        (q, upper)
+    };
+    // Increasing in `x` either way, and the limits of the probabilities at the ends.
+    let short = |x: f64| {
+        if x <= a {
+            if upper { q - 1.0 } else { -q }
+        } else if x >= b {
+            if upper { q } else { 1.0 - q }
+        } else if upper {
+            q - above(x)
+        } else {
+            below(x) - q
+        }
+    };
+    let start = if a.is_finite() && b.is_finite() {
+        0.5 * a + 0.5 * b
+    } else {
+        1.0_f64.clamp(a, b)
+    };
+    match crate::special::solve(short, a, b, start) {
+        crate::special::Solved::At(x) => x,
+        // The quantile is past the largest number, or closer to the end than any number.
+        crate::special::Solved::Above => b,
+        crate::special::Solved::Below => a,
+        crate::special::Solved::Failed => f64::NAN,
+    }
+}
 
 fn inside((a, b): (f64, f64), x: f64, under: f64, over: f64, f: impl Fn(f64) -> f64) -> f64 {
     if x.is_nan() || a.is_nan() {
@@ -483,6 +566,73 @@ pub fn function(distribution: &str, method: &str) -> Option<Function> {
         }),
         "truncnorm" => continuous!(method, 2, p => TruncNorm { a: p[0], b: p[1] }),
 
+        "alpha" => continuous!(method, 1, p => Alpha { a: p[0] }),
+        "anglit" => continuous!(method, 0, p => Anglit),
+        "arcsine" => continuous!(method, 0, p => Arcsine),
+        "betaprime" => continuous!(method, 2, p => BetaPrime { a: p[0], b: p[1] }),
+        "bradford" => continuous!(method, 1, p => Bradford { c: p[0] }),
+        "burr" => continuous!(method, 2, p => Burr { c: p[0], d: p[1] }),
+        "burr12" => continuous!(method, 2, p => Burr12 { c: p[0], d: p[1] }),
+        "fisk" => continuous!(method, 1, p => Fisk { c: p[0] }),
+        "cosine" => continuous!(method, 0, p => Cosine),
+        "dgamma" => continuous!(method, 1, p => DGamma { a: p[0] }),
+        "dpareto_lognorm" => {
+            continuous!(method, 4, p => DParetoLognorm { u: p[0], s: p[1], a: p[2], b: p[3] })
+        }
+        "dweibull" => continuous!(method, 1, p => DWeibull { c: p[0] }),
+        "exponnorm" => continuous!(method, 1, p => ExponNorm { k: p[0] }),
+        "exponpow" => continuous!(method, 1, p => ExponPow { b: p[0] }),
+        "exponweib" => continuous!(method, 2, p => ExponWeib { a: p[0], c: p[1] }),
+        "fatiguelife" => continuous!(method, 1, p => FatigueLife { c: p[0] }),
+        "foldcauchy" => continuous!(method, 1, p => FoldCauchy { c: p[0] }),
+        "foldnorm" => continuous!(method, 1, p => FoldNorm { c: p[0] }),
+        "genlogistic" => continuous!(method, 1, p => GenLogistic { c: p[0] }),
+        "genpareto" => continuous!(method, 1, p => GenPareto { c: p[0] }),
+        "genexpon" => continuous!(method, 3, p => GenExpon { a: p[0], b: p[1], c: p[2] }),
+        "genextreme" => continuous!(method, 1, p => GenExtreme { c: p[0] }),
+        "gengamma" => continuous!(method, 2, p => GenGamma { a: p[0], c: p[1] }),
+        "genhalflogistic" => continuous!(method, 1, p => GenHalfLogistic { c: p[0] }),
+        "gennorm" => continuous!(method, 1, p => GenNorm { beta: p[0] }),
+        "halfgennorm" => continuous!(method, 1, p => HalfGenNorm { beta: p[0] }),
+        "gompertz" => continuous!(method, 1, p => Gompertz { c: p[0] }),
+        "halfcauchy" => continuous!(method, 0, p => HalfCauchy),
+        "halflogistic" => continuous!(method, 0, p => HalfLogistic),
+        "hypsecant" => continuous!(method, 0, p => HypSecant),
+        "gibrat" => continuous!(method, 0, p => Gibrat),
+        "invgauss" => continuous!(method, 1, p => InvGauss { mu: p[0] }),
+        "wald" => continuous!(method, 0, p => Wald),
+        "recipinvgauss" => continuous!(method, 1, p => RecipInvGauss { mu: p[0] }),
+        "invweibull" => continuous!(method, 1, p => InvWeibull { c: p[0] }),
+        "johnsonsb" => continuous!(method, 2, p => JohnsonSb { a: p[0], b: p[1] }),
+        "johnsonsu" => continuous!(method, 2, p => JohnsonSu { a: p[0], b: p[1] }),
+        "kappa3" => continuous!(method, 1, p => Kappa3 { a: p[0] }),
+        "kappa4" => continuous!(method, 2, p => Kappa4 { h: p[0], k: p[1] }),
+        "laplace_asymmetric" => continuous!(method, 1, p => LaplaceAsymmetric { kappa: p[0] }),
+        "levy" => continuous!(method, 0, p => Levy),
+        "levy_l" => continuous!(method, 0, p => LevyL),
+        "loggamma" => continuous!(method, 1, p => LogGamma { c: p[0] }),
+        "loglaplace" => continuous!(method, 1, p => LogLaplace { c: p[0] }),
+        "lomax" => continuous!(method, 1, p => Lomax { c: p[0] }),
+        "maxwell" => continuous!(method, 0, p => Maxwell),
+        "mielke" => continuous!(method, 2, p => Mielke { k: p[0], s: p[1] }),
+        "moyal" => continuous!(method, 0, p => Moyal),
+        "nakagami" => continuous!(method, 1, p => Nakagami { nu: p[0] }),
+        "powerlaw" => continuous!(method, 1, p => PowerLaw { a: p[0] }),
+        "powerlognorm" => continuous!(method, 2, p => PowerLogNorm { c: p[0], s: p[1] }),
+        "powernorm" => continuous!(method, 1, p => PowerNorm { c: p[0] }),
+        "rdist" => continuous!(method, 1, p => RDist { c: p[0] }),
+        "semicircular" => continuous!(method, 0, p => Semicircular),
+        "skewcauchy" => continuous!(method, 1, p => SkewCauchy { a: p[0] }),
+        "wrapcauchy" => continuous!(method, 1, p => WrapCauchy { c: p[0] }),
+        "truncexpon" => continuous!(method, 1, p => TruncExpon { b: p[0] }),
+        "truncpareto" => continuous!(method, 2, p => TruncPareto { b: p[0], c: p[1] }),
+        "truncweibull_min" => {
+            continuous!(method, 3, p => TruncWeibullMin { c: p[0], a: p[1], b: p[2] })
+        }
+        "triang" => continuous!(method, 1, p => Triang { c: p[0] }),
+        "trapezoid" => continuous!(method, 2, p => Trapezoid { c: p[0], d: p[1] }),
+        "tukeylambda" => continuous!(method, 1, p => TukeyLambda { lam: p[0] }),
+        "reciprocal" => continuous!(method, 2, p => Reciprocal { a: p[0], b: p[1] }),
         "binom" => discrete!(method, 2, p => Binom { n: p[0], p: p[1] }),
         "bernoulli" => discrete!(method, 1, p => Binom { n: 1.0, p: p[0] }),
         "betabinom" => discrete!(method, 3, p => BetaBinom { n: p[0], a: p[1], b: p[2] }),

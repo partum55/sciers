@@ -16,14 +16,14 @@ use crate::special::{
     xlogy,
 };
 
-const EULER: f64 = 0.577_215_664_901_532_9;
+pub(super) const EULER: f64 = 0.577_215_664_901_532_9;
 /// `zeta(3)`
-const APERY: f64 = 1.202_056_903_159_594_2;
+pub(super) const APERY: f64 = 1.202_056_903_159_594_2;
 /// `ln(sqrt(2 pi))`
-const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
+pub(super) const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 
 /// `direct`, unless it has lost digits or is not a number: then the exponential of `log`.
-fn or_exp(direct: f64, log: impl Fn() -> f64) -> f64 {
+pub(super) fn or_exp(direct: f64, log: impl Fn() -> f64) -> f64 {
     if direct.is_finite() && direct > 1e-290 {
         direct
     } else {
@@ -32,7 +32,7 @@ fn or_exp(direct: f64, log: impl Fn() -> f64) -> f64 {
 }
 
 /// The logarithm of `density`, unless that is out of range: then `log`.
-fn or_ln(density: f64, log: impl Fn() -> f64) -> f64 {
+pub(super) fn or_ln(density: f64, log: impl Fn() -> f64) -> f64 {
     if density.is_finite() && density > 1e-290 {
         density.ln()
     } else {
@@ -41,7 +41,7 @@ fn or_ln(density: f64, log: impl Fn() -> f64) -> f64 {
 }
 
 /// Mean, variance, skewness and excess kurtosis from the first four raw moments.
-fn from_raw(m: [f64; 4]) -> [f64; 4] {
+pub(super) fn from_raw(m: [f64; 4]) -> [f64; 4] {
     let [mu, m2, m3, m4] = m;
     let var = m2 - mu * mu;
     let mu3 = (-mu * mu - 3.0 * var) * mu + m3;
@@ -49,25 +49,12 @@ fn from_raw(m: [f64; 4]) -> [f64; 4] {
     [mu, var, mu3 / var.powf(1.5), mu4 / (var * var) - 3.0]
 }
 
-macro_rules! distribution {
-    ($(#[$doc:meta])* $name:ident { $($field:ident),* }) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        pub struct $name { $(pub $field: f64),* }
-    };
-    ($(#[$doc:meta])* $name:ident) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        pub struct $name;
-    };
-}
-
 distribution!(
     /// The standard normal distribution.
     Norm
 );
 
-fn norm_log_density(x: f64) -> f64 {
+pub(super) fn norm_log_density(x: f64) -> f64 {
     -x * x / 2.0 - LN_SQRT_2PI
 }
 
@@ -159,6 +146,9 @@ impl Kernel for Uniform {
     }
     fn quantile(&self, q: f64) -> f64 {
         q
+    }
+    fn upper_quantile(&self, q: f64) -> f64 {
+        1.0 - q
     }
     fn summary(&self) -> [f64; 4] {
         [0.5, 1.0 / 12.0, 0.0, -1.2]
@@ -1160,7 +1150,7 @@ distribution!(
 );
 
 /// The logarithm of the probability that a standard normal variable is between `a` and `b`.
-fn log_mass(a: f64, b: f64) -> f64 {
+pub(super) fn log_mass(a: f64, b: f64) -> f64 {
     let left = |a: f64, b: f64| {
         let (la, lb) = (log_ndtr(a), log_ndtr(b));
         lb + (-(la - lb).exp_m1()).ln()
@@ -1187,7 +1177,7 @@ fn log_mass(a: f64, b: f64) -> f64 {
 }
 
 /// `ln(exp(p) + exp(q))`
-fn log_sum(p: f64, q: f64) -> f64 {
+pub(super) fn log_sum(p: f64, q: f64) -> f64 {
     let (low, high) = if p < q { (p, q) } else { (q, p) };
     if high == f64::NEG_INFINITY {
         return high;

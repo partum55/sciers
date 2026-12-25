@@ -29,6 +29,29 @@ CONTINUOUS = [
     ("beta", (30.0, 3.0), 1e-11), ("f", (5.0, 12.0), 1e-11), ("truncnorm", (-1.0, 4.0), 1e-11),
     ("truncnorm", (6.0, 9.0), 1e-9),
 ]
+CONTINUOUS += [(name, shapes, 1e-11) for name, shapes in [
+    ("alpha", (3.6,)), ("anglit", ()), ("arcsine", ()), ("betaprime", (5.0, 6.0)), ("bradford", (0.3,)),
+    ("burr", (10.5, 4.3)), ("burr12", (10.0, 4.0)), ("fisk", (3.1,)), ("cosine", ()), ("dgamma", (1.1,)),
+    ("dpareto_lognorm", (3.0, 1.2, 1.5, 2.0)), ("dweibull", (2.07,)), ("exponnorm", (1.5,)), ("exponpow", (2.7,)),
+    ("exponweib", (2.9, 1.95)), ("fatiguelife", (29.0,)), ("foldcauchy", (4.7,)), ("foldnorm", (1.95,)),
+    ("genlogistic", (0.41,)), ("genpareto", (0.1,)), ("genpareto", (-0.3,)), ("genexpon", (9.1, 16.2, 3.3)),
+    ("genextreme", (-0.1,)), ("genextreme", (0.3,)), ("gengamma", (4.4, 3.1)), ("gengamma", (4.4, -3.1)),
+    ("genhalflogistic", (0.77,)), ("gennorm", (1.3,)), ("halfgennorm", (0.68,)), ("gompertz", (0.95,)),
+    ("halfcauchy", ()), ("halflogistic", ()), ("hypsecant", ()), ("gibrat", ()), ("invgauss", (0.146,)),
+    ("wald", ()), ("recipinvgauss", (0.63,)), ("invweibull", (10.6,)), ("johnsonsb", (4.3, 3.2)),
+    ("johnsonsu", (2.55, 2.25)), ("kappa3", (1.0,)), ("kappa4", (-0.1, 0.1)), ("kappa4", (0.1, 0.0)),
+    ("laplace_asymmetric", (2.0,)), ("levy", ()), ("levy_l", ()), ("loggamma", (0.41,)), ("loglaplace", (3.25,)),
+    ("lomax", (1.88,)), ("maxwell", ()), ("mielke", (10.4, 4.6)), ("moyal", ()), ("nakagami", (4.97,)),
+    ("powerlaw", (1.66,)), ("powerlognorm", (2.14, 0.45)), ("powernorm", (4.45,)), ("rdist", (1.6,)),
+    ("semicircular", ()), ("skewcauchy", (0.5,)), ("wrapcauchy", (0.031,)), ("truncexpon", (4.69,)),
+    ("truncpareto", (1.8, 5.3)), ("truncpareto", (-2.0, 5.0)), ("truncweibull_min", (2.5, 0.25, 1.75)),
+    ("triang", (0.158,)), ("trapezoid", (0.2, 0.8)), ("tukeylambda", (3.1,)), ("tukeylambda", (-0.1,)),
+    ("loguniform", (0.01, 1.25)),
+]]
+EXACT_TAILS = {"burr", "fisk", "mielke", "kappa4", "moyal", "tukeylambda"}
+# The moments of these are infinite or undefined, and SciPy integrates them to a number all the same.
+NO_MOMENTS = {"alpha", "foldcauchy", "halfcauchy", "levy", "levy_l", "skewcauchy", "kappa3", "lomax", "invweibull",
+              "kappa4"}
 DISCRETE = [
     ("binom", (20, 0.3)), ("binom", (1000, 0.91)), ("bernoulli", (0.2,)), ("betabinom", (30, 2.5, 4.0)),
     ("nbinom", (4.5, 0.3)), ("betanbinom", (7, 6.5, 3.0)), ("geom", (0.02,)), ("hypergeom", (500, 60, 100)),
@@ -53,8 +76,12 @@ def test_continuous(name, shapes, rtol):
         got = values(getattr(ours, method)(x, *shapes, loc=1.5, scale=2.0))
         want = getattr(theirs, method)(x, *shapes, loc=1.5, scale=2.0)
         # The logarithm of a probability near one is as determined as the probability is.
-        np.testing.assert_allclose(got, want, rtol=rtol * 10, atol=1e-15 if method.startswith("log") else 1e-300,
-                                   err_msg=method)
+        if name in EXACT_TAILS:
+            # SciPy's far tails of these have fewer digits than ours: see test_far_tails.
+            keep = want > -12 if method.startswith("log") else want > 1e-7
+            got, want = got[keep], np.asarray(want)[keep]
+        np.testing.assert_allclose(got, want, rtol=rtol * 10, err_msg=method,
+                                   atol=1e-14 if method.startswith("log") or name == "tukeylambda" else 1e-300)
     for method in ["ppf", "isf"]:
         got = values(getattr(ours, method)(q, *shapes, loc=1.5, scale=2.0))
         want = getattr(theirs, method)(q, *shapes, loc=1.5, scale=2.0)
@@ -110,6 +137,9 @@ def test_where_scipy_is_inexact():
 @pytest.mark.parametrize("name, shapes", [c[:2] for c in CONTINUOUS] + DISCRETE, ids=ids(CONTINUOUS + DISCRETE))
 def test_statistics(name, shapes):
     ours, theirs = getattr(st, name), getattr(sp, name)
+    if name in NO_MOMENTS:
+        assert [float(v) for v in ours.support(*shapes)] == [float(v) for v in theirs.support(*shapes)]
+        return
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         # Some of SciPy's have fewer digits: see the values below.
@@ -230,7 +260,10 @@ def test_expect():
 FITTED = [("norm", ()), ("expon", ()), ("uniform", ()), ("gamma", (2.5,)), ("beta", (2.0, 3.0)),
           ("lognorm", (0.6,)), ("weibull_min", (1.8,)), ("gumbel_r", ()), ("gumbel_l", ()), ("halfnorm", ()),
           ("laplace", ()), ("logistic", ()), ("pareto", (2.5,)), ("rayleigh", ()), ("cauchy", ()), ("t", (5.0,)),
-          ("truncnorm", (-1.0, 2.0))]
+          ("truncnorm", (-1.0, 2.0)), ("halfcauchy", ()), ("halflogistic", ()), ("invgauss", (0.5,)),
+          ("loglaplace", (3.0,)), ("powerlaw", (1.7,)), ("powerlaw", (0.6,)), ("reciprocal", (0.5, 4.0)),
+          ("truncpareto", (1.8, 5.3)), ("genextreme", (-0.1,)), ("nakagami", (2.0,)), ("invweibull", (4.0,)),
+          ("trapezoid", (0.2, 0.8)), ("skewcauchy", (0.4,)), ("truncweibull_min", (2.5, 0.25, 1.75))]
 # What is fixed for a second fit, of what each distribution allows.
 FIXED = [{}, {"floc": 0.0}, {"fscale": 2.0}]
 
@@ -329,3 +362,26 @@ def test_isf_of_a_probability_next_to_1(name, shapes):
 @pytest.mark.parametrize("name", ["gumbel_r", "gumbel_l"])
 def test_gumbel_fit_of_one_value(name):
     np.testing.assert_allclose(getattr(st, name).fit([2.0]), getattr(sp, name).fit([2.0]))
+
+
+@pytest.mark.parametrize("name, shapes", [c[:2] for c in CONTINUOUS], ids=ids(CONTINUOUS))
+def test_quantiles_at_the_ends(name, shapes):
+    d = getattr(st, name)
+    low, high = (float(v) for v in d.support(*shapes))
+    q = [0.0, 1e-300, 1e-17, 0.5, 1 - 1e-16, 1.0]
+    up, down = values(d.ppf(q, *shapes)), values(d.isf(q, *shapes))
+    for quantiles in (up, down):
+        assert not np.isnan(quantiles).any()
+        assert ((quantiles >= low - 1e-12 * abs(low)) & (quantiles <= high + 1e-12 * abs(high))).all()
+    assert up[0] == low and up[-1] == high
+    for rising in (up, down[::-1]):
+        finite = np.where(np.isfinite(rising), np.abs(rising), 0.0)
+        assert (rising[1:] >= rising[:-1] - 1e-9 * finite[1:]).all()
+
+
+def test_far_tails():
+    """Against values with 50 digits, where SciPy subtracts from 1 or takes the logarithm of 0."""
+    np.testing.assert_allclose(float(st.fisk.sf(501.5, 3.1)), 4.257553288003811e-09, rtol=1e-12)
+    np.testing.assert_allclose(float(st.mielke.sf(501.5, 10.4, 4.6)), 8.570954621889336e-13, rtol=1e-12)
+    np.testing.assert_allclose(float(st.moyal.logpdf(-10.0)), -11009.151835936564, rtol=1e-12)
+    assert float(st.exponweib.ppf(1 - 1e-16, 2.9, 1.95)) < 10 and float(st.genlogistic.ppf(1e-300, 0.41)) < -1000

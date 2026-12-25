@@ -95,10 +95,12 @@ pub use incomplete::{
     nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
 };
 pub(crate) use incomplete::{beta_prefix, gamma_prefix};
+pub(crate) use integrals::lambertw as lambertw_value;
 pub use integrals::{ellipe, ellipk, ellipkm1, exp1, expi, expn, sici};
 pub use integrals_complex::{
     cexp1, cexpi, cfresnel, cshichi, csici, fresnel, modfresnelm, modfresnelp, shichi,
 };
+pub(crate) use inverse::{Solved, solve};
 pub use inverse::{
     bdtrik, bdtrin, btdtria, btdtrib, chdtriv, chndtridf, chndtrinc, chndtrix, fdtridfd, gdtria,
     gdtrib, gdtrix, nbdtrik, nbdtrin, ncfdtri, ncfdtridfd, ncfdtridfn, ncfdtrinc, nctdtridf,
