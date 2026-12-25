@@ -2,7 +2,8 @@
 
 Most functions work on every element of their arguments, which are broadcast together. They compute in double
 precision, and give ``float32`` if the arguments are ``float32`` together, else ``float64``: integers count as
-``float64``, and Python numbers do not count next to an array. All are for real numbers except ``lambertw``.
+``float64``, and Python numbers do not count next to an array. Which take
+complex numbers is said by their ``scipy.special`` namesakes: those of SciPy's that do, mostly do here.
 """
 
 import inspect as _inspect
@@ -70,9 +71,9 @@ def _call(name, *args, has_complex=False, takes_complex=False, out=None):
     return _into(result, out)
 
 
-def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex=False, results=1):
+def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex=False, results=1, order=False):
     """A function of every element, with positional arguments and ``out``. ``degree`` refuses fractions in the first.
-    With several ``results``, ``out`` is a tuple of arrays.
+    With several ``results``, ``out`` is a tuple of arrays. ``order`` says that the first is a real order.
     """
     args = args.split()
 
@@ -85,6 +86,8 @@ def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex
             n = _nm.asarray(values[0])
             if n.dtype.kind == "f" and (_nm.isfinite(n) & (n != _nm.floor(n))).any():
                 raise NotImplementedError(f"{name} is not implemented for degrees that are not integers")
+        if order and _nm.result_type(values[0]).kind == "c":
+            raise TypeError(f"{name}() takes a real order")
         return _call(name, *values, has_complex=has_complex, takes_complex=takes_complex, out=out)
 
     kind = _inspect.Parameter
@@ -95,13 +98,13 @@ def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex
     return f
 
 
-gamma = _elementwise("gamma", "z", "The gamma function, ``(z - 1)!`` for integers.", True)
+gamma = _elementwise("gamma", "z", "The gamma function, ``(z - 1)!`` for integers.", True, takes_complex=True)
 gammaln = _elementwise("gammaln", "x", "The logarithm of the magnitude of the gamma function.")
 gammasgn = _elementwise("gammasgn", "x", "The sign of the gamma function.")
-loggamma = _elementwise("loggamma", "z", "The principal logarithm of the gamma function, NaN for ``z < 0``.", True)
-rgamma = _elementwise("rgamma", "z", "The reciprocal of the gamma function.", True)
-digamma = _elementwise("digamma", "z", "The digamma function, the derivative of ``gammaln``.", True)
-psi = _elementwise("psi", "z", "The digamma function, the derivative of ``gammaln``.", True)
+loggamma = _elementwise("loggamma", "z", "The principal logarithm of the gamma function, NaN for ``z < 0``.", True, takes_complex=True)
+rgamma = _elementwise("rgamma", "z", "The reciprocal of the gamma function.", True, takes_complex=True)
+digamma = _elementwise("digamma", "z", "The digamma function, the derivative of ``gammaln``.", True, takes_complex=True)
+psi = _elementwise("psi", "z", "The digamma function, the derivative of ``gammaln``.", True, takes_complex=True)
 zetac = _elementwise("zetac", "x", "The zeta function of Riemann minus 1.")
 beta = _elementwise("beta", "a b", "The beta function, ``gamma(a) * gamma(b) / gamma(a + b)``.")
 betaln = _elementwise("betaln", "a b", "The logarithm of the magnitude of the beta function.")
@@ -117,23 +120,23 @@ betaincc = _elementwise("betaincc", "a b x", "``1 - betainc(a, b, x)``, exact wh
 betaincinv = _elementwise("betaincinv", "a b y", "The ``x`` with ``betainc(a, b, x) = y``.")
 betainccinv = _elementwise("betainccinv", "a b y", "The ``x`` with ``betaincc(a, b, x) = y``.")
 
-erf = _elementwise("erf", "z", "The error function.", True)
-erfc = _elementwise("erfc", "x", "``1 - erf(x)``, exact where that is small.", True)
-erfcx = _elementwise("erfcx", "x", "``exp(x**2) * erfc(x)``.", True)
-erfi = _elementwise("erfi", "z", "The imaginary error function, ``-i * erf(i * z)``.", True)
+erf = _elementwise("erf", "z", "The error function.", True, takes_complex=True)
+erfc = _elementwise("erfc", "x", "``1 - erf(x)``, exact where that is small.", True, takes_complex=True)
+erfcx = _elementwise("erfcx", "x", "``exp(x**2) * erfc(x)``.", True, takes_complex=True)
+erfi = _elementwise("erfi", "z", "The imaginary error function, ``-i * erf(i * z)``.", True, takes_complex=True)
 erfinv = _elementwise("erfinv", "y", "The inverse of ``erf``.")
 erfcinv = _elementwise("erfcinv", "y", "The inverse of ``erfc``.")
-dawsn = _elementwise("dawsn", "x", "The integral of Dawson, ``sqrt(pi) / 2 * exp(-x**2) * erfi(x)``.", True)
-ndtr = _elementwise("ndtr", "x", "The distribution function of the normal distribution.", True)
-log_ndtr = _elementwise("log_ndtr", "x", "The logarithm of ``ndtr``.", True)
+dawsn = _elementwise("dawsn", "x", "The integral of Dawson, ``sqrt(pi) / 2 * exp(-x**2) * erfi(x)``.", True, takes_complex=True)
+ndtr = _elementwise("ndtr", "x", "The distribution function of the normal distribution.", True, takes_complex=True)
+log_ndtr = _elementwise("log_ndtr", "x", "The logarithm of ``ndtr``.", True, takes_complex=True)
 ndtri = _elementwise("ndtri", "y", "The inverse of ``ndtr``.")
 ndtri_exp = _elementwise("ndtri_exp", "y", "The inverse of ``log_ndtr``.")
 
 expit = _elementwise("expit", "x", "The logistic function, ``1 / (1 + exp(-x))``.")
 logit = _elementwise("logit", "x", "The inverse of ``expit``, ``log(x / (1 - x))``.")
 log_expit = _elementwise("log_expit", "x", "The logarithm of ``expit``.")
-xlogy = _elementwise("xlogy", "x y", "``x * log(y)``, and 0 where ``x`` is 0.", True)
-xlog1py = _elementwise("xlog1py", "x y", "``x * log1p(y)``, and 0 where ``x`` is 0.", True)
+xlogy = _elementwise("xlogy", "x y", "``x * log(y)``, and 0 where ``x`` is 0.", True, takes_complex=True)
+xlog1py = _elementwise("xlog1py", "x y", "``x * log1p(y)``, and 0 where ``x`` is 0.", True, takes_complex=True)
 entr = _elementwise("entr", "x", "The entropy ``-x * log(x)``.")
 rel_entr = _elementwise("rel_entr", "x y", "The relative entropy ``x * log(x / y)``.")
 kl_div = _elementwise("kl_div", "x y", "The divergence of Kullback and Leibler, ``x * log(x / y) - x + y``.")
@@ -174,19 +177,19 @@ k0 = _elementwise("k0", "x", "The modified Bessel function of the second kind of
 k0e = _elementwise("k0e", "x", "``exp(x) * k0(x)``.")
 k1 = _elementwise("k1", "x", "The modified Bessel function of the second kind of order 1.")
 k1e = _elementwise("k1e", "x", "``exp(x) * k1(x)``.")
-jv = _elementwise("jv", "v z", "The Bessel function of the first kind of real order.", True)
-yv = _elementwise("yv", "v z", "The Bessel function of the second kind of real order.", True)
-iv = _elementwise("iv", "v z", "The modified Bessel function of the first kind of real order.", True)
-ive = _elementwise("ive", "v z", "``exp(-abs(z)) * iv(v, z)``.", True)
-kv = _elementwise("kv", "v z", "The modified Bessel function of the second kind of real order.", True)
-kve = _elementwise("kve", "v z", "``exp(z) * kv(v, z)``.", True)
+jv = _elementwise("jv", "v z", "The Bessel function of the first kind of real order.", True, takes_complex=True, order=True)
+yv = _elementwise("yv", "v z", "The Bessel function of the second kind of real order.", True, takes_complex=True, order=True)
+iv = _elementwise("iv", "v z", "The modified Bessel function of the first kind of real order.", True, takes_complex=True, order=True)
+ive = _elementwise("ive", "v z", "``exp(-abs(z)) * iv(v, z)``.", True, takes_complex=True, order=True)
+kv = _elementwise("kv", "v z", "The modified Bessel function of the second kind of real order.", True, takes_complex=True, order=True)
+kve = _elementwise("kve", "v z", "``exp(z) * kv(v, z)``.", True, takes_complex=True, order=True)
 
 ellipk = _elementwise("ellipk", "m", "The complete elliptic integral of the first kind, of ``m = k**2``.")
 ellipkm1 = _elementwise("ellipkm1", "p", "``ellipk(1 - p)``, exact for small ``p``.")
 ellipe = _elementwise("ellipe", "m", "The complete elliptic integral of the second kind, of ``m = k**2``.")
 expn = _elementwise("expn", "n x", "The generalized exponential integral of integer order ``n``.")
-exp1 = _elementwise("exp1", "z", "The exponential integral of the first kind, for ``z >= 0``.", True)
-expi = _elementwise("expi", "x", "The exponential integral.", True)
+exp1 = _elementwise("exp1", "z", "The exponential integral of the first kind.", True, takes_complex=True)
+expi = _elementwise("expi", "x", "The exponential integral.", True, takes_complex=True)
 
 eval_legendre = _elementwise("eval_legendre", "n x", "The polynomial of Legendre of integer degree.", True, True)
 eval_chebyt = _elementwise("eval_chebyt", "n x", "The polynomial of Chebyshev of the first kind.", True, True)
@@ -223,7 +226,7 @@ def polygamma(n, x):
 
 def sici(x, out=None):
     """The sine integral and the cosine integral of every element."""
-    return _call("sici", x, has_complex=True, out=out)
+    return _call("sici", x, takes_complex=True, out=out)
 
 
 def lambertw(z, k=0, tol=1e-8):

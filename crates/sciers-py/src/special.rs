@@ -1,9 +1,9 @@
 //! `sciers._sciers._special`: what `sciers/special.py` calls.
 
-use numers::{Array, Error};
+use numers::{Array, Complex, Error, Item};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
-use sciers::special::{self, Family, Function};
+use sciers::special::{self, BesselZeros, Family, Function};
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
@@ -115,9 +115,74 @@ fn gauss_points<'py>(
     Ok((to_python(py, x)?, to_python(py, w)?, total))
 }
 
+fn array<T: Item>(py: Python<'_>, values: Vec<T>) -> Out<'_> {
+    let len = values.len();
+    let array = Array::from_vec(values, &[len]).map_err(|e| to_py(py, e))?;
+    to_python(py, array)
+}
+
+/// The first `n` positive zeros of `J_v`, `Y_v` or a derivative, or of a Kelvin function.
+#[pyfunction]
+fn real_zeros<'py>(py: Python<'py>, kind: &str, v: f64, n: usize) -> Out<'py> {
+    let of_order = |which| py.detach(|| special::bessel_zeros(which, v, n));
+    let kelvin = |f| py.detach(|| special::kelvin_zeros(f, n));
+    let values = match kind {
+        "j" => of_order(BesselZeros::J),
+        "jp" => of_order(BesselZeros::Jp),
+        "y" => of_order(BesselZeros::Y),
+        "yp" => of_order(BesselZeros::Yp),
+        "ber" => kelvin(special::ber),
+        "bei" => kelvin(special::bei),
+        "ker" => kelvin(special::ker),
+        "kei" => kelvin(special::kei),
+        "berp" => kelvin(special::berp),
+        "beip" => kelvin(special::beip),
+        "kerp" => kelvin(special::kerp),
+        _ => kelvin(special::keip),
+    };
+    array(py, values)
+}
+
+/// The first `n` complex zeros of `Y_0`, `Y_1`, `Y_1'`, `erf`, or a Fresnel integral.
+#[pyfunction]
+fn complex_zeros<'py>(py: Python<'py>, kind: &str, n: usize) -> Out<'py> {
+    let values = py.detach(|| match kind {
+        "y0" => special::complex_y_zeros(0, n),
+        "y1" => special::complex_y_zeros(1, n),
+        "y1p" => special::complex_y_zeros(2, n),
+        "erf" => special::erf_zeros(n),
+        "fresnels" => special::fresnel_zeros(false, n),
+        _ => special::fresnel_zeros(true, n),
+    });
+    let values = values.into_iter().map(|z| Complex { re: z.re, im: z.im });
+    array(py, values.collect())
+}
+
+/// The zeros of `Ai`, `Ai'`, `Bi` or `Bi'`, and the derivative or function there.
+#[pyfunction]
+fn airy_zeros(py: Python<'_>, kind: usize, n: usize) -> Pair<'_> {
+    let (zeros, values) = py.detach(|| special::airy_zeros(kind, n));
+    Ok((array(py, zeros)?, array(py, values)?))
+}
+
+/// The first zeros of all `J_n` and `J_n'`: the zeros, orders, numbers and kinds.
+#[pyfunction]
+fn jnjnp_zeros(py: Python<'_>, count: usize) -> PyResult<Bound<'_, PyTuple>> {
+    let found = py.detach(|| special::jnjnp_zeros(count));
+    let zeros = array(py, found.iter().map(|f| f.0).collect())?;
+    let orders = array(py, found.iter().map(|f| f.1 as i32).collect())?;
+    let numbers = array(py, found.iter().map(|f| f.2 as i32).collect())?;
+    let kinds = array(py, found.iter().map(|f| f.3 as i32).collect())?;
+    PyTuple::new(py, [zeros, orders, numbers, kinds])
+}
+
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_special")?;
     m.add_function(wrap_pyfunction!(call, &m)?)?;
+    m.add_function(wrap_pyfunction!(real_zeros, &m)?)?;
+    m.add_function(wrap_pyfunction!(complex_zeros, &m)?)?;
+    m.add_function(wrap_pyfunction!(airy_zeros, &m)?)?;
+    m.add_function(wrap_pyfunction!(jnjnp_zeros, &m)?)?;
     m.add_function(wrap_pyfunction!(lambertw, &m)?)?;
     m.add_function(wrap_pyfunction!(errors, &m)?)?;
     m.add_function(wrap_pyfunction!(numbers, &m)?)?;

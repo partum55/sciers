@@ -1,5 +1,6 @@
 """``sciers.special`` against ``scipy.special``."""
 
+import cmath
 import math
 
 import numers as nm
@@ -172,7 +173,7 @@ def test_special_arguments(name):
 @pytest.mark.parametrize("name", [n for n in so.__all__ if isinstance(getattr(sp, n), np.ufunc)])
 def test_nan(name):
     y = getattr(so, name)(*[np.nan] * getattr(sp, name).nin)
-    assert all(math.isnan(v) for v in (y if isinstance(y, tuple) else [y]))
+    assert all(cmath.isnan(v) for v in (y if isinstance(y, tuple) else [y]))
 
 
 def test_infinities():
@@ -205,7 +206,7 @@ def test_dtypes_and_shapes():
 
 
 def test_complex_arguments():
-    for f in (so.gamma, so.erf, so.exp1, so.logsumexp, so.sici):
+    for f in (so.logsumexp, so.zeta):
         with pytest.raises(NotImplementedError, match="complex"):
             f([1j])
     with pytest.raises(TypeError, match="complex"):

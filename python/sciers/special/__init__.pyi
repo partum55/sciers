@@ -1,8 +1,10 @@
 from ._base import *
+from ._bessel import *
 from ._combinatorics import *
 from ._distributions import *
 from ._elementary import *
 from ._errors import *
+from ._integrals import *
 
 __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv", "betaincinv", "betaln", "binom",
            "boxcox", "chdtr", "chdtrc", "chdtri", "comb", "dawsn", "digamma", "ellipe", "ellipk", "ellipkm1", "entr",
@@ -28,3 +30,12 @@ __all__ += ["agm", "boxcox1p", "cbrt", "cosdg", "cosm1", "cotdg", "diric", "elli
             "elliprc", "elliprd", "elliprf", "elliprg", "elliprj", "exp2", "exp10", "expm1", "inv_boxcox1p",
             "log1p", "powm1", "pseudo_huber", "radian", "round", "sinc", "sindg", "softplus", "tandg"]
 __all__ += ["SpecialFunctionError", "SpecialFunctionWarning", "errstate", "geterr", "seterr"]
+__all__ += ["ai_zeros", "airy", "airye", "bei", "bei_zeros", "beip", "beip_zeros", "ber", "ber_zeros", "berp",
+            "berp_zeros", "besselpoly", "bi_zeros", "h1vp", "h2vp", "hankel1", "hankel1e", "hankel2", "hankel2e",
+            "it2i0k0", "it2j0y0", "it2struve0", "itairy", "iti0k0", "itj0y0", "itmodstruve0", "itstruve0", "ivp",
+            "jn", "jn_zeros", "jnjnp_zeros", "jnp_zeros", "jnyn_zeros", "jve", "jvp", "kei", "kei_zeros", "keip",
+            "keip_zeros", "kelvin", "kelvin_zeros", "ker", "ker_zeros", "kerp", "kerp_zeros", "kn", "kvp", "lmbda",
+            "modstruve", "riccati_jn", "riccati_yn", "spherical_in", "spherical_jn", "spherical_kn", "spherical_yn",
+            "struve", "y0_zeros", "y1_zeros", "y1p_zeros", "yn", "yn_zeros", "ynp_zeros", "yve", "yvp"]
+__all__ += ["erf_zeros", "fresnel", "fresnel_zeros", "fresnelc_zeros", "fresnels_zeros", "modfresnelm",
+            "modfresnelp", "shichi", "spence", "voigt_profile", "wofz"]

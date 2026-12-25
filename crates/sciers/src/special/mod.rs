@@ -19,20 +19,30 @@
 //! its simplest ones, the error is small next to the size of the function around, not next to
 //! the result.
 
+mod amos;
+mod amos_tables;
 mod bessel;
+mod bessel_integrals;
+mod cbessel;
+mod cgamma;
 mod combinatorics;
 mod elementary;
 mod elliptic;
 mod erf;
 mod errors;
+mod faddeeva;
 mod gamma;
 mod incomplete;
 mod integrals;
+mod integrals_complex;
 mod inverse;
+mod kelvin;
 mod kolmogorov;
 mod noncentral;
 mod orthogonal;
 mod reduce;
+mod struve;
+mod zeros;
 
 use faer::{c32, c64};
 use numers::{Array, DType, Error, Result, broadcast_many};
@@ -42,6 +52,16 @@ use crate::field::{Field, load, store, work_dtype};
 use crate::par;
 
 pub use bessel::{i0, i0e, i1, i1e, iv, ive, j0, j1, jv, k0, k0e, k1, k1e, kv, kve, y0, y1, yv};
+pub use bessel_integrals::{
+    it2i0k0, it2j0y0, it2struve0, itairy, iti0k0, itj0y0, itmodstruve0, itstruve0,
+};
+pub use cbessel::{
+    airy, airye, cairy, cairye, civ, cive, cjv, cjve, ckv, ckve, cspherical_in, cspherical_in_d,
+    cspherical_jn, cspherical_jn_d, cspherical_kn, cspherical_kn_d, cspherical_yn, cspherical_yn_d,
+    cyv, cyve, hankel1, hankel1e, hankel2, hankel2e, jve, spherical_in, spherical_in_d,
+    spherical_jn, spherical_jn_d, spherical_kn, spherical_kn_d, spherical_yn, spherical_yn_d, yve,
+};
+pub use cgamma::{cdigamma, cgamma, cloggamma, crgamma, cspence, cxlog1py, cxlogy, spence};
 pub use combinatorics::{bernoulli, euler, stirling2};
 pub use elementary::{
     agm, boxcox, boxcox1p, cbrt, cexpm1, clog1p, cosdg, cosm1, cotdg, diric, entr, exp2, exp10,
@@ -54,6 +74,7 @@ pub use elliptic::{
 };
 pub use erf::{dawsn, erf, erfc, erfcinv, erfcx, erfi, erfinv, log_ndtr, ndtr, ndtri, ndtri_exp};
 pub use errors::{SfError, error, errors};
+pub use faddeeva::{cdawsn, cerf, cerfc, cerfcx, cerfi, clog_ndtr, cndtr, voigt_profile, wofz};
 pub use gamma::{
     beta, betaln, binom, digamma, gamma, gammaln, gammasgn, loggamma, poch, polygamma, rgamma,
     riemann_zeta, zeta, zetac,
@@ -64,11 +85,15 @@ pub use incomplete::{
     nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
 };
 pub use integrals::{ellipe, ellipk, ellipkm1, exp1, expi, expn, sici};
+pub use integrals_complex::{
+    cexp1, cexpi, cfresnel, cshichi, csici, fresnel, modfresnelm, modfresnelp, shichi,
+};
 pub use inverse::{
     bdtrik, bdtrin, btdtria, btdtrib, chdtriv, chndtridf, chndtrinc, chndtrix, fdtridfd, gdtria,
     gdtrib, gdtrix, nbdtrik, nbdtrin, ncfdtri, ncfdtridfd, ncfdtridfn, ncfdtrinc, nctdtridf,
     nctdtrinc, nctdtrit, nrdtrimn, nrdtrisd, pdtrik, stdtridf,
 };
+pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
@@ -77,6 +102,11 @@ pub use orthogonal::{
     eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
 };
 pub use reduce::{log_softmax, logsumexp, softmax};
+pub use struve::{besselpoly, modstruve, struve};
+pub use zeros::{
+    BesselZeros, airy_zeros, bessel_zeros, complex_y_zeros, erf_zeros, fresnel_zeros, jnjnp_zeros,
+    kelvin_zeros,
+};
 
 /// The most arguments of a [`Function::Real`] or a [`Function::Complex`].
 pub const MAX_ARGS: usize = 8;
@@ -265,7 +295,81 @@ impl Function {
             results: 1,
             f,
         };
+        // A function of an order and a complex argument, and the spherical ones of a whole order.
+        macro_rules! order {
+            ($f:ident) => {
+                complex(2, |x, y| y[0] = $f(x[0].re, x[1]))
+            };
+        }
+        macro_rules! spherical {
+            ($f:ident) => {
+                complex(2, |x, y| y[0] = $f(x[0].re as i64, x[1]))
+            };
+        }
+        macro_rules! four {
+            ($f:ident) => {
+                Function::Complex {
+                    args: 1,
+                    results: 4,
+                    f: |x, y| y.copy_from_slice(&$f(x[0])),
+                }
+            };
+        }
         Some(match name {
+            "jv" => order!(cjv),
+            "yv" => order!(cyv),
+            "iv" => order!(civ),
+            "kv" => order!(ckv),
+            "jve" => order!(cjve),
+            "yve" => order!(cyve),
+            "ive" => order!(cive),
+            "kve" => order!(ckve),
+            "hankel1" => order!(hankel1),
+            "hankel1e" => order!(hankel1e),
+            "hankel2" => order!(hankel2),
+            "hankel2e" => order!(hankel2e),
+            "airy" => four!(cairy),
+            "gamma" => one(|x, y| y[0] = cgamma(x[0])),
+            "loggamma" => one(|x, y| y[0] = cloggamma(x[0])),
+            "rgamma" => one(|x, y| y[0] = crgamma(x[0])),
+            "digamma" | "psi" => one(|x, y| y[0] = cdigamma(x[0])),
+            "spence" => one(|x, y| y[0] = cspence(x[0])),
+            "erf" => one(|x, y| y[0] = cerf(x[0])),
+            "erfc" => one(|x, y| y[0] = cerfc(x[0])),
+            "erfcx" => one(|x, y| y[0] = cerfcx(x[0])),
+            "erfi" => one(|x, y| y[0] = cerfi(x[0])),
+            "dawsn" => one(|x, y| y[0] = cdawsn(x[0])),
+            "wofz" => one(|x, y| y[0] = wofz(x[0])),
+            "ndtr" => one(|x, y| y[0] = cndtr(x[0])),
+            "log_ndtr" => one(|x, y| y[0] = clog_ndtr(x[0])),
+            "exp1" => one(|x, y| y[0] = cexp1(x[0])),
+            "expi" => one(|x, y| y[0] = cexpi(x[0])),
+            "xlogy" => complex(2, |x, y| y[0] = cxlogy(x[0], x[1])),
+            "xlog1py" => complex(2, |x, y| y[0] = cxlog1py(x[0], x[1])),
+            "sici" => Function::Complex {
+                args: 1,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = csici(x[0]),
+            },
+            "shichi" => Function::Complex {
+                args: 1,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = cshichi(x[0]),
+            },
+            "fresnel" => Function::Complex {
+                args: 1,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = cfresnel(x[0]),
+            },
+            "airye" => four!(cairye),
+            "spherical_jn" => spherical!(cspherical_jn),
+            "spherical_yn" => spherical!(cspherical_yn),
+            "spherical_in" => spherical!(cspherical_in),
+            "spherical_kn" => spherical!(cspherical_kn),
+            "spherical_jn_d" => spherical!(cspherical_jn_d),
+            "spherical_yn_d" => spherical!(cspherical_yn_d),
+            "spherical_in_d" => spherical!(cspherical_in_d),
+            "spherical_kn_d" => spherical!(cspherical_kn_d),
             "expm1" => one(|x, y| y[0] = cexpm1(x[0])),
             "log1p" => one(|x, y| y[0] = clog1p(x[0])),
             "elliprc" => complex(2, |x, y| y[0] = celliprc(x[0], x[1])),
@@ -280,7 +384,87 @@ impl Function {
     /// The function of this name in `scipy.special`, of real numbers.
     pub fn named(name: &str) -> Option<Self> {
         use Function::{Four, One, Three, Two};
+        macro_rules! spherical {
+            ($f:ident) => {
+                Two(|n, x| $f(n as i64, x))
+            };
+        }
+        macro_rules! two {
+            ($f:ident) => {
+                Function::Real {
+                    args: 1,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0]),
+                }
+            };
+        }
         Some(match name {
+            "jve" => Two(jve),
+            "yve" => Two(yve),
+            // Complex also of real arguments.
+            "hankel1" | "hankel1e" | "hankel2" | "hankel2e" | "wofz" => {
+                return Self::named_complex(name);
+            }
+            "spence" => One(spence),
+            "fresnel" => two!(fresnel),
+            "shichi" => two!(shichi),
+            "itj0y0" => two!(itj0y0),
+            "it2j0y0" => two!(it2j0y0),
+            "iti0k0" => two!(iti0k0),
+            "it2i0k0" => two!(it2i0k0),
+            "itstruve0" => One(itstruve0),
+            "it2struve0" => One(it2struve0),
+            "itmodstruve0" => One(itmodstruve0),
+            "kelvin" => Function::Complex {
+                args: 1,
+                results: 4,
+                f: |x, y| y.copy_from_slice(&kelvin(x[0].re)),
+            },
+            "modfresnelp" => Function::Complex {
+                args: 1,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = modfresnelp(x[0].re),
+            },
+            "modfresnelm" => Function::Complex {
+                args: 1,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = modfresnelm(x[0].re),
+            },
+            "itairy" => Function::Real {
+                args: 1,
+                results: 4,
+                f: |x, y| y.copy_from_slice(&itairy(x[0])),
+            },
+            "struve" => Two(struve),
+            "modstruve" => Two(modstruve),
+            "besselpoly" => Three(besselpoly),
+            "voigt_profile" => Three(voigt_profile),
+            "ber" => One(ber),
+            "bei" => One(bei),
+            "ker" => One(ker),
+            "kei" => One(kei),
+            "berp" => One(berp),
+            "beip" => One(beip),
+            "kerp" => One(kerp),
+            "keip" => One(keip),
+            "airy" => Function::Real {
+                args: 1,
+                results: 4,
+                f: |x, y| y.copy_from_slice(&airy(x[0])),
+            },
+            "airye" => Function::Real {
+                args: 1,
+                results: 4,
+                f: |x, y| y.copy_from_slice(&airye(x[0])),
+            },
+            "spherical_jn" => spherical!(spherical_jn),
+            "spherical_yn" => spherical!(spherical_yn),
+            "spherical_in" => spherical!(spherical_in),
+            "spherical_kn" => spherical!(spherical_kn),
+            "spherical_jn_d" => spherical!(spherical_jn_d),
+            "spherical_yn_d" => spherical!(spherical_yn_d),
+            "spherical_in_d" => spherical!(spherical_in_d),
+            "spherical_kn_d" => spherical!(spherical_kn_d),
             "gamma" => One(gamma),
             "gammaln" => One(gammaln),
             "gammasgn" => One(gammasgn),

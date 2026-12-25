@@ -2,16 +2,17 @@
 
 Most functions work on every element of their arguments, which are broadcast together. They compute in double
 precision, and give ``float32`` if the arguments are ``float32`` together, else ``float64``: integers count as
-``float64``, and Python numbers do not count next to an array. All are for real numbers, except ``lambertw``, ``expm1``,
-``log1p``, ``sinc`` and Carlson's elliptic integrals.
+``float64``, and Python numbers do not count next to an array.
 """
 
-from . import _base, _combinatorics, _distributions, _elementary, _errors
+from . import _base, _bessel, _combinatorics, _distributions, _elementary, _errors, _integrals
 from ._base import *
+from ._bessel import *
 from ._combinatorics import *
 from ._distributions import *
 from ._elementary import *
 from ._errors import *
+from ._integrals import *
 
 __all__: list[str] = []
 __all__ += _base.__all__
@@ -19,3 +20,5 @@ __all__ += _combinatorics.__all__
 __all__ += _distributions.__all__
 __all__ += _elementary.__all__
 __all__ += _errors.__all__
+__all__ += _bessel.__all__
+__all__ += _integrals.__all__
