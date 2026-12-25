@@ -1054,6 +1054,9 @@ generator of `numers.random` gives the samples that SciPy's gives with that of N
 - **The `cdf` of two variables** is taken from the side of the box where its terms are small, so it keeps more of its
   accuracy in the lower tail than SciPy's.
 - **The density of `multivariate_t` of huge `df`** keeps its digits; SciPy's loses them, all from about `df = 1e15`.
+- **Parameters at the edges** that SciPy answers with NaN or infinity raise `LinAlgError`: `Covariance.from_precision`
+  of a matrix with NaN or infinity, and `matrix_t.rvs` of NaN or nearly 0 degrees of freedom. `matrix_t.logpdf` of a
+  mean of `1e300` is NaN, SciPy's `-inf`.
 - **`multivariate_t` with infinite `df`** is the normal distribution in `pdf` and `cdf` too; SciPy's `pdf` fails and its
   `cdf` gives 0.
 - **Huge concentrations of `vonmises_fisher`** have their density and entropy, and give points close to `mu`; a
