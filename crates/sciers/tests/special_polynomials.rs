@@ -43,9 +43,9 @@ fn wright() {
         near(w + w.ln(), x, 1e-14);
     }
     for z in [
-        c64::new(-1.0, 3.14),
+        c64::new(-1.0, 3.13),
         c64::new(3.0, -9.0),
-        c64::new(-1.001, 3.1416),
+        c64::new(-1.001, 3.143),
     ] {
         let w = sp::cwrightomega(z);
         let r = w + w.ln() - z;

@@ -4,6 +4,9 @@
 //! series of spherical Bessel functions (30.11), and where that of the second kind converges
 //! badly it is continued by Taylor series of the differential equation.
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use super::cbessel::{spherical_jn, spherical_yn};
 use super::tridiagonal::{eigenvalue, eigenvector};
 
@@ -181,7 +184,11 @@ fn series(r: &Recurrence, d: &[f64], prolate: bool, second: bool, c: f64, x: f64
     for (j, &coefficient) in d.iter().enumerate() {
         let k = r.parity + 2 * j;
         let l = r.m + k;
-        let sign = if (j + r.index) % 2 == 0 { 1.0 } else { -1.0 };
+        let sign = if (j + r.index).is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
         let a = coefficient * weight;
         normal += a;
         weight *= (2.0 * m + k as f64 + 1.0) * (2.0 * m + k as f64 + 2.0)

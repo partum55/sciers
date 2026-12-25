@@ -4,6 +4,9 @@
 //! asymptotic expansion of `xsf/wright_bessel.h` (of SciPy, after Paris, with the first three
 //! corrections). `wrightomega` iterates `w + ln w = z` by Newton's method.
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::PI;
 
 use faer::c64;

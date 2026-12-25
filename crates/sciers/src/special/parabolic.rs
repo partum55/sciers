@@ -1,6 +1,9 @@
 //! Parabolic cylinder functions, written from chapter 12 of the DLMF: `D_v` by `U` of Tricomi
 //! and by `M` of Kummer, `V_v` and `W(a, x)` by their series about 0.
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::{PI, SQRT_2};
 
 use faer::c64;

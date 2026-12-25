@@ -2,6 +2,9 @@
 //! spherical ones, their normalization and their values at `+-1` follow `xsf/legendre.h` of
 //! SciPy; the functions of the second kind are written from DLMF.
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::PI;
 use std::ops::{Add, Mul, Sub};
 
@@ -205,7 +208,7 @@ pub fn assoc_legendre_p<T: Number>(n: i64, m: i64, z: T, branch_cut: i64, norm: 
         let nan = T::real(f64::NAN);
         return Jet(nan, nan, nan);
     }
-    let corner = if am % 2 == 0 {
+    let corner = if am.is_multiple_of(2) {
         // Without square roots, so real also where those are not.
         let start = if norm { 0.5f64.sqrt() } else { 1.0 };
         let mut p = Jet::constant(start);
@@ -280,14 +283,14 @@ pub fn sph_legendre_p(n: i64, m: i64, theta: f64) -> Jet<f64> {
     let cos = Jet(c, -s, -c);
     let sin = Jet(s, c, -s);
     let square = sin.mul(sin);
-    let mut corner = if am % 2 == 0 {
+    let mut corner = if am.is_multiple_of(2) {
         Jet::constant(0.5 / PI.sqrt())
     } else {
         let side = if s < 0.0 { -1.0 } else { 1.0 };
         let turn = if m < 0 { -1.0 } else { 1.0 };
         sin.times(-side * turn * (3.0 / (8.0 * PI)).sqrt())
     };
-    let mut k = if am % 2 == 0 { 2 } else { 3 };
+    let mut k = if am.is_multiple_of(2) { 2 } else { 3 };
     while k <= am {
         let kf = k as f64;
         let factor = ((2.0 * kf + 1.0) * (2.0 * kf - 1.0) / (4.0 * kf * (kf - 1.0))).sqrt();

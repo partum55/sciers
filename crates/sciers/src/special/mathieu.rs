@@ -2,6 +2,9 @@
 //! eigenvalues of the recurrences of the Fourier coefficients (28.4), the modified functions are
 //! series of products of Bessel functions (28.24).
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use super::bessel::{jv, yv};
 use super::gamma::{cos_pi, sin_pi};
 use super::tridiagonal::{eigenvalue, eigenvector};
@@ -9,9 +12,12 @@ use super::tridiagonal::{eigenvalue, eigenvector};
 /// The largest recurrence solved.
 const SIZE: f64 = 20000.0;
 
+/// The diagonal, the elements above and below it, and a place among the eigenvalues.
+type Matrix = (Vec<f64>, Vec<f64>, Vec<f64>, usize);
+
 /// The diagonal and the elements beside it, for `ce` (`even`) or `se` of order `m`, and the
 /// place of the order among the eigenvalues.
-fn matrix(even: bool, m: f64, q: f64) -> Option<(Vec<f64>, Vec<f64>, Vec<f64>, usize)> {
+fn matrix(even: bool, m: f64, q: f64) -> Option<Matrix> {
     let size = (0.5 * m + 3.0 * q.abs().sqrt() + 30.0).ceil();
     if !(size <= SIZE) {
         return None;
@@ -168,7 +174,12 @@ pub fn mathieu_sem(m: f64, q: f64, x: f64) -> (f64, f64) {
 fn radial(even: bool, second: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
     let nan = (f64::NAN, f64::NAN);
     let least = if even { 0.0 } else { 1.0 };
-    if !(m >= least && m == m.floor() && m <= 1000.0 && q >= 0.0 && q <= 1e6 && x.abs() <= 100.0) {
+    if !(m >= least
+        && m == m.floor()
+        && m <= 1000.0
+        && (0.0..=1e6).contains(&q)
+        && x.abs() <= 100.0)
+    {
         return nan;
     }
     let m = m as usize;
@@ -235,7 +246,7 @@ fn radial(even: bool, second: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
         let sign = if even { 1.0 } else { -1.0 };
         let mut term = j1 * z2 + sign * j2 * z1;
         let mut d = -u1 * dj1 * z2 + u2 * j1 * dz2 + sign * (-u1 * dj2 * z1 + u2 * j2 * dz1);
-        let weight = if l % 2 == 0 {
+        let weight = if l.is_multiple_of(2) {
             coefficient
         } else {
             -coefficient
@@ -254,12 +265,12 @@ fn radial(even: bool, second: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
         }
     }
     // `epsilon_s` is 2 for the constant term of an even function, and there both products are one.
-    let epsilon = if even && m % 2 == 0 && s == 0 {
+    let epsilon = if even && m.is_multiple_of(2) && s == 0 {
         2.0
     } else {
         1.0
     };
-    let sign = if (m - usize::from(!even)) / 2 % 2 == 0 {
+    let sign = if ((m - usize::from(!even)) / 2).is_multiple_of(2) {
         1.0
     } else {
         -1.0

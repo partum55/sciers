@@ -2,6 +2,9 @@
 //! `_ellip_harm.pxd` (BSD, see THIRD_PARTY.md); the integrals are by the tanh-sinh rule after
 //! substitutions that take their singularities away.
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::tridiagonal::{eigenvalue, eigenvector};

@@ -5,6 +5,9 @@
 //! costs no digits of the result until it passes about `1e16`, and each sum gives an estimate of
 //! its error, by which the way to compute a value is picked.
 
+// A negated comparison is how NaN takes the branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::LN_2;
 
 use faer::c64;
@@ -279,14 +282,14 @@ fn hyp1f1_large(a: f64, b: f64, z: c64) -> Value {
 /// `1F1` by the best of its series, Kummer's transformation of it and its asymptotic expansion.
 fn hyp1f1_value(a: f64, b: f64, z: c64, shift: f64) -> c64 {
     let value = |v: Value, extra: c64| scaled(v.v, extra + real(v.ln + shift));
-    if whole(a) && a <= 0.0 && a >= -1e4 {
+    if whole(a) && (-1e4..=0.0).contains(&a) {
         let s = series(&[a], &[b], z);
         if s.err < 1e-13 || z.im != 0.0 || z.re <= 0.0 {
             return value(s, real(0.0));
         }
     }
     let ba = b - a;
-    if whole(ba) && ba <= 0.0 && ba >= -1e4 && z.re < 0.0 {
+    if whole(ba) && (-1e4..=0.0).contains(&ba) && z.re < 0.0 {
         return value(series(&[ba], &[b], -z), z);
     }
     if z.norm() >= 30.0 {
@@ -311,7 +314,7 @@ fn hyp1f1_value(a: f64, b: f64, z: c64, shift: f64) -> c64 {
         } else {
             (ba, -z.re, z.re)
         };
-        if a < -1.0 && a >= -1e6 {
+        if (-1e6..-1.0).contains(&a) {
             return recur_a(a, b, x, extra + shift);
         }
     }

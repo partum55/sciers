@@ -2,6 +2,9 @@
 //! for the series of the Mathieu, spheroidal and ellipsoidal functions. The products of the
 //! elements beside the diagonal, `upper[i] * lower[i]`, must not be negative.
 
+// The loops read several arrays, and `i - 1` of some.
+#![allow(clippy::needless_range_loop)]
+
 /// The eigenvalue `index`, counted from the smallest, by bisection (Sturm sequences).
 pub(super) fn eigenvalue(diagonal: &[f64], upper: &[f64], lower: &[f64], index: usize) -> f64 {
     let n = diagonal.len();
