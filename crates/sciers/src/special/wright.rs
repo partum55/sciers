@@ -69,6 +69,14 @@ fn ln_wright(a: f64, b: f64, x: f64) -> f64 {
     if a == 0.0 {
         return x - gammaln(b);
     }
+    // For a huge `b`, `gamma(a k + b)` is `gamma(b) b^(a k)`, and the sum is an exponential.
+    // The logarithms of the terms would all round to the same number.
+    if b > 1e6 {
+        let y = x * b.powf(-a);
+        if (a * y.max(1.0)).powi(2) < 1e-12 * b {
+            return y - gammaln(b);
+        }
+    }
     // The largest term is near `k (a k + b)^a = x`; for small `k` found by looking.
     let peak = (x * a.powf(-a)).powf(1.0 / (1.0 + a));
     if peak > FAR {
@@ -103,6 +111,9 @@ fn ln_wright(a: f64, b: f64, x: f64) -> f64 {
         }
     }
     let highest = term(top);
+    if b > 1e15 || !highest.is_finite() {
+        return f64::NAN;
+    }
     let mut sum = 1.0;
     for way in [1.0, -1.0] {
         let mut k = top + way;
@@ -112,6 +123,9 @@ fn ln_wright(a: f64, b: f64, x: f64) -> f64 {
             // The first term can be 0, where `b` is, with larger ones after it.
             if t <= 1e-18 * sum && k > 0.0 {
                 break;
+            }
+            if (k - top).abs() > 1e7 {
+                return f64::NAN;
             }
             k += way;
         }

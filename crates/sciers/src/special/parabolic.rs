@@ -80,6 +80,10 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
 
 /// `V_v(x)` for `x >= 0` and its derivative. DLMF 12.2.
 fn v_right(v: f64, x: f64) -> (f64, f64) {
+    // Far out `V_v(x)` is about `x^(-v - 1) e^{x^2 / 4}`, beyond the range of numbers.
+    if x * x > 16.0 * (v.abs() + 1.0) && 0.25 * x * x - (v + 1.0) * x.ln() > 720.0 {
+        return (f64::INFINITY, f64::INFINITY);
+    }
     let even = -(-0.5 * v).exp2() * sin_pi(0.5 * v) * rgamma(1.0 + 0.5 * v);
     let odd = (0.5 * (1.0 - v)).exp2() * cos_pi(0.5 * v) * rgamma(0.5 * (1.0 + v));
     about_zero(x, even, -0.5 * v, odd, 0.5 * (1.0 - v))
@@ -97,7 +101,12 @@ pub fn pbvv(v: f64, x: f64) -> (f64, f64) {
     let (value, slope) = v_right(v, -x);
     let (c, s) = (cos_pi(v), sin_pi(v) * rgamma(v + 1.0));
     let (d, d_slope) = if s == 0.0 { (0.0, 0.0) } else { pbdv(v, -x) };
-    (-c * value - s * d, c * slope + s * d_slope)
+    // 0 times an infinite value is 0 here.
+    let times = |a: f64, b: f64| if a == 0.0 { 0.0 } else { a * b };
+    (
+        -times(c, value) - times(s, d),
+        times(c, slope) + times(s, d_slope),
+    )
 }
 
 /// `scipy.special.pbwa`: `W(a, x)` and its derivative, for `|a|` and `|x|` up to 5, else NaN as
