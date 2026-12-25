@@ -63,3 +63,19 @@ fn fractional_degrees() {
     near(sp::eval_legendre(0.5, 1.0), 1.0, 1e-15);
     near(sp::eval_chebyt(0.5, 0.3f64.cos()), 0.15f64.cos(), 1e-14);
 }
+
+#[test]
+fn legendre() {
+    // `P_2`, the addition theorem of the spherical harmonics and the Wronskian of `P` and `Q`.
+    let p = sp::legendre_p(2, 0.5);
+    assert_eq!((p.0, p.1, p.2), (-0.125, 1.5, 3.0));
+    let sum: f64 = (-6..=6)
+        .map(|m| sp::sph_legendre_p(6, m, 0.7).0.powi(2))
+        .sum();
+    near(sum, 13.0 / (4.0 * std::f64::consts::PI), 1e-13);
+    let x = 0.4;
+    let (q, dq) = sp::legendre_q(0, 3, c64::new(x, 0.0), true);
+    let p = sp::legendre_p(3, x);
+    near(p.0 * dq[3].re - p.1 * q[3].re, 1.0 / (1.0 - x * x), 1e-13);
+    near(sp::lpmv(1.0, 1.0, x), -(1.0 - x * x).sqrt(), 1e-15);
+}

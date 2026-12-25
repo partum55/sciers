@@ -115,6 +115,13 @@ fn gauss_points<'py>(
     Ok((to_python(py, x)?, to_python(py, w)?, total))
 }
 
+/// The functions of Legendre of the second kind, and their derivatives.
+#[pyfunction]
+fn lqmn(py: Python<'_>, m: usize, n: usize, z: Arg) -> Pair<'_> {
+    let r = py.detach(|| special::lqmn(m, n, &z.0));
+    pair(py, r)
+}
+
 fn array<T: Item>(py: Python<'_>, values: Vec<T>) -> Out<'_> {
     let len = values.len();
     let array = Array::from_vec(values, &[len]).map_err(|e| to_py(py, e))?;
@@ -189,5 +196,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(logsumexp, &m)?)?;
     m.add_function(wrap_pyfunction!(softmax, &m)?)?;
     m.add_function(wrap_pyfunction!(gauss_points, &m)?)?;
+    m.add_function(wrap_pyfunction!(lqmn, &m)?)?;
     Ok(m)
 }

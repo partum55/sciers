@@ -113,3 +113,91 @@ def test_large_quadrature_takes_little_memory():
     close(x, sp.roots_legendre(3000)[0])
     with pytest.raises(MemoryError):
         so.roots_legendre(10**15)
+
+
+def same(name, *args, rtol=1e-10, **options):
+    """Every array of the result, and its shape and dtype."""
+    ours = getattr(so, name)(*args, **options)
+    theirs = getattr(sp, name)(*args, **options)
+    if not isinstance(theirs, tuple):
+        ours, theirs = (ours,), (theirs,)
+    assert len(ours) == len(theirs)
+    for a, b in zip(ours, theirs):
+        a, b = np.asarray(a), np.asarray(b)
+        assert (a.shape, a.dtype) == (b.shape, b.dtype)
+        np.testing.assert_allclose(a, b, rtol=rtol, atol=1e-10, equal_nan=True)
+
+
+INSIDE = np.array([-1, -0.9999, -0.5, 0, 0.3, 0.99999, 1.0])
+PLANE = np.concatenate([Z[:8], [1j, -1j, 0j, 1.5 + 0j]])
+THETA = np.array([0.0, 0.3, 2.0, np.pi, -1.2, 4.5])
+
+
+@pytest.mark.parametrize("diff_n", [0, 1, 2])
+def test_legendre_polynomials(diff_n):
+    theta = nm.asarray(THETA)
+    for theirs_q in (INSIDE, PLANE):
+        q = nm.asarray(theirs_q)
+        for n in (0, 1, 2, 7):
+            # SciPy's `legendre_p` takes no complex numbers; its `legendre_p_all` does.
+            ours, theirs = so.legendre_p(n, q, diff_n=diff_n), sp.legendre_p_all(n, theirs_q, diff_n=diff_n)[:, n]
+            close(ours, theirs, rtol=1e-10, atol=1e-10)
+        close(so.legendre_p_all(5, q, diff_n=diff_n), sp.legendre_p_all(5, theirs_q, diff_n=diff_n), 1e-10, 1e-10)
+        for branch_cut in (2, 3):
+            # The real numbers of the cut's own interval; outside it both give NaN, for other derivatives.
+            part = theirs_q if theirs_q.dtype.kind == "c" or branch_cut == 2 else np.array([-3.0, -1.0, 1.0, 1.5])
+            for norm in (False, True):
+                close(so.assoc_legendre_p_all(4, 3, nm.asarray(part), branch_cut=branch_cut, norm=norm, diff_n=diff_n),
+                      sp.assoc_legendre_p_all(4, 3, part, branch_cut=branch_cut, norm=norm,
+                                              diff_n=diff_n), 1e-10, 1e-10)
+    close(so.sph_legendre_p_all(4, 3, theta, diff_n=diff_n), sp.sph_legendre_p_all(4, 3, THETA, diff_n=diff_n),
+          1e-10, 1e-10)
+    for name, args in [("sph_harm_y", (3, -2)), ("sph_harm_y_all", (4, 3))]:
+        ours = getattr(so, name)(*args, theta, 0.7, diff_n=diff_n)
+        theirs = getattr(sp, name)(*args, THETA, 0.7, diff_n=diff_n)
+        for a, b in zip(*[(r,) if diff_n == 0 else r for r in (ours, theirs)]):
+            close(a, b, 1e-10, 1e-10)
+            assert a.shape == b.shape
+
+
+def test_second_kind():
+    # Not below -1, where SciPy recurs forwards and loses digits, and not on the unit circle, where its `lqmn` of
+    # complex numbers is infinite.
+    plane = np.array([v for v in PLANE[:-1] if abs(abs(v) - 1) > 1e-9])
+    for q in (np.array([-0.5, 0.3, 0.99999, 1.00005, 1.05, 1.5, 10.0]), plane, np.array(0.5), np.array(2j)):
+        for n in (0, 1, 5, 10):
+            for a, b in zip(so.lqn(n, nm.asarray(q)), sp.lqn(n, q)):
+                close(a, b, rtol=1e-8, atol=1e-10)
+            for m in (0, 2, 4):
+                for a, b in zip(so.lqmn(m, n, nm.asarray(q)), sp.lqmn(m, n, q)):
+                    assert a.shape == b.shape
+                    close(a, b, rtol=1e-8, atol=1e-10)
+
+
+def test_second_kind_below_minus_one():
+    # `Q_n(-x) = (-1)^(n+1) Q_n(x)`.
+    q, d = so.lqn(10, 3.0)
+    mirrored = so.lqn(10, -3.0)
+    sign = (-1.0) ** np.arange(11)
+    close(mirrored[0], -sign * np.asarray(q), rtol=1e-13, atol=0)
+    close(mirrored[1], sign * np.asarray(d), rtol=1e-13, atol=0)
+
+
+def test_ferrers():
+    x = np.array([-0.99, -0.5, 0, 0.3, 0.9, 0.9999, 1.0, 1.5])
+    for m in range(-4, 5):
+        for v in (0, 1, 5, 0.5, -0.3, -2.7, 3.3, 12.25, 30.5):
+            close(so.lpmv(m, v, nm.asarray(x)), sp.lpmv(m, v, x), rtol=1e-8, atol=1e-10)
+
+
+def test_legendre_errors():
+    with pytest.raises(ValueError, match="diff_n"):
+        so.legendre_p(2, 0.5, diff_n=3)
+    with pytest.raises(ValueError):
+        so.lqn(-1, 0.5)
+    for call in (lambda: so.legendre_p_all(10**15, 0.5), lambda: so.lqmn(10**9, 10**9, 0.5),
+                 lambda: so.sph_harm_y_all(10**9, 10**9, 0.5, 0.5)):
+        with pytest.raises((MemoryError, ValueError)):
+            call()
+    assert np.isnan(so.legendre_p(10**12, 0.5))
+    assert np.isnan(so.lpmv(1, 1e12, 0.5))

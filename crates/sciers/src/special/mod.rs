@@ -39,6 +39,7 @@ mod integrals_complex;
 mod inverse;
 mod kelvin;
 mod kolmogorov;
+mod legendre;
 mod noncentral;
 mod orthogonal;
 mod reduce;
@@ -98,6 +99,9 @@ pub use inverse::{
 };
 pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
+pub use legendre::{
+    Jet, Number, assoc_legendre_p, legendre_p, legendre_q, lpmv, lqmn, sph_legendre_p,
+};
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
     Family, ceval_chebyt, ceval_chebyu, ceval_gegenbauer, ceval_genlaguerre, ceval_jacobi,
@@ -320,7 +324,28 @@ impl Function {
                 }
             };
         }
+        // The functions of Legendre with their derivatives, of whole numbers and a complex one.
+        macro_rules! jet {
+            ($args:expr, $f:expr) => {
+                Function::Complex {
+                    args: $args,
+                    results: 3,
+                    f: |x, y| {
+                        let jet: Jet<c64> = $f(x);
+                        (y[0], y[1], y[2]) = (jet.0, jet.1, jet.2);
+                    },
+                }
+            };
+        }
         Some(match name {
+            "legendre_p" => jet!(2, |x: &[c64]| legendre_p(x[0].re as i64, x[1])),
+            "assoc_legendre_p" => jet!(5, |x: &[c64]| assoc_legendre_p(
+                x[0].re as i64,
+                x[1].re as i64,
+                x[2],
+                x[3].re as i64,
+                x[4].re != 0.0
+            )),
             "jv" => order!(cjv),
             "yv" => order!(cyv),
             "iv" => order!(civ),
@@ -430,7 +455,33 @@ impl Function {
                 }
             };
         }
+        macro_rules! jet {
+            ($args:expr, $f:expr) => {
+                Function::Real {
+                    args: $args,
+                    results: 3,
+                    f: |x, y| {
+                        let jet: Jet<f64> = $f(x);
+                        (y[0], y[1], y[2]) = (jet.0, jet.1, jet.2);
+                    },
+                }
+            };
+        }
         Some(match name {
+            "legendre_p" => jet!(2, |x: &[f64]| legendre_p(x[0] as i64, x[1])),
+            "assoc_legendre_p" => jet!(5, |x: &[f64]| assoc_legendre_p(
+                x[0] as i64,
+                x[1] as i64,
+                x[2],
+                x[3] as i64,
+                x[4] != 0.0
+            )),
+            "sph_legendre_p" => jet!(3, |x: &[f64]| sph_legendre_p(
+                x[0] as i64,
+                x[1] as i64,
+                x[2]
+            )),
+            "lpmv" => Three(lpmv),
             "jve" => Two(jve),
             "yve" => Two(yve),
             // Complex also of real arguments.

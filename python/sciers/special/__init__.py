@@ -14,6 +14,7 @@ from . import (
     _errors,
     _hypergeometric,
     _integrals,
+    _legendre,
     _orthogonal,
 )
 from ._base import *
@@ -24,6 +25,7 @@ from ._elementary import *
 from ._errors import *
 from ._hypergeometric import *
 from ._integrals import *
+from ._legendre import *
 from ._orthogonal import *
 
 __all__: list[str] = []
@@ -36,3 +38,4 @@ __all__ += _bessel.__all__
 __all__ += _integrals.__all__
 __all__ += _hypergeometric.__all__
 __all__ += _orthogonal.__all__
+__all__ += _legendre.__all__
