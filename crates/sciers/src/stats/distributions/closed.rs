@@ -3,6 +3,9 @@
 //! The formulas follow `_continuous_distns.py` of SciPy (see THIRD_PARTY.md), in forms that keep
 //! the digits of the tails where SciPy's subtract nearly equal numbers.
 
+// `!(x > 0.0)` is how a NaN is turned down here.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::{FRAC_2_SQRT_PI, LN_2, PI, SQRT_2};
 
 use super::Continuous;
@@ -54,6 +57,19 @@ impl Kernel for InvGauss {
         let (first, reflected) = self.parts(x);
         ndtr(first) + reflected
     }
+    fn log_below(&self, x: f64) -> f64 {
+        let root = x.sqrt();
+        let first = root / self.mu - 1.0 / root;
+        if first > 0.0 {
+            return (-self.above(x)).ln_1p();
+        }
+        if !(first < -1.0 && first > f64::NEG_INFINITY) {
+            return self.below(x).ln();
+        }
+        // Both terms carry `exp(-first^2 / 2)`.
+        let second = root / self.mu + 1.0 / root;
+        -0.5 * first * first + (0.5 * (erfcx(-first / SQRT_2) + erfcx(second / SQRT_2))).ln()
+    }
     fn above(&self, x: f64) -> f64 {
         let (first, reflected) = self.parts(x);
         if first > 0.0 && first < f64::INFINITY {
@@ -64,6 +80,9 @@ impl Kernel for InvGauss {
     fn log_above(&self, x: f64) -> f64 {
         let root = x.sqrt();
         let first = root / self.mu - 1.0 / root;
+        if first < 0.0 {
+            return (-self.below(x)).ln_1p();
+        }
         if !(first > 0.0 && first < f64::INFINITY) {
             return self.above(x).ln();
         }
@@ -100,6 +119,9 @@ impl Kernel for Wald {
     }
     fn below(&self, x: f64) -> f64 {
         UNIT.below(x)
+    }
+    fn log_below(&self, x: f64) -> f64 {
+        UNIT.log_below(x)
     }
     fn above(&self, x: f64) -> f64 {
         UNIT.above(x)
@@ -957,7 +979,7 @@ impl Kernel for Nakagami {
         if nu > 50000.0 {
             scale + LN_SQRT_2PI + 0.5 - 1.0 / (12.0 * nu)
         } else {
-            gammaln(nu) + nu - (nu - 0.5) * digamma(nu) + scale
+            gammaln(nu) + (nu - (nu - 0.5) * digamma(nu)) + scale
         }
     }
 }

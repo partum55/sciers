@@ -592,4 +592,14 @@ The classes of distributions, `python/sciers/stats/_distributions/`, follow `_di
 the latter two in the closed forms of the densities, distribution functions, moments and entropies. The three files are
 by Travis Oliphant, 2002-2011, with contributions from SciPy Developers, under SciPy's licence above.
 
+Further parts of `scipy/stats`, all under SciPy's licence:
+
+- `stats/distributions/kstwo.rs` follows `_ksstats.py`: the methods for Kolmogorov's two-sided statistic and the
+  choice among them, after R. Simard and P. L'Ecuyer (2011), with the matrix method of G. Marsaglia, W. W. Tsang and
+  J. Wang (2003), Pomeranz's recursion and the series of W. Pelz and I. J. Good.
+- `stats/distributions/numeric.rs` follows `_continuous_distns.py` and, for the constants of some, `_stats.pyx`.
+- The samplers and the start of a fit of `levy_stable`, with J. H. McCulloch's tables, follow
+  `_levy_stable/__init__.py`. Its density and distribution function are written from J. P. Nolan (1997).
+  `studentized_range` is written from its definition.
+
 The noncentral hypergeometric distributions are computed from their definitions and do not follow `biasedurn`.

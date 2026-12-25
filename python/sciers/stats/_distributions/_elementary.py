@@ -7,7 +7,8 @@ import numers as _nm
 
 from ... import optimize as _optimize
 from ... import special as _sc
-from ._continuous import (FitDataError, _call_super_mom, _check_fit_input_parameters, _positive, cauchy, gamma,
+from . import _continuous
+from ._continuous import (_call_super_mom, _check_fit_input_parameters, _positive, cauchy, gamma,
                           weibull_min)
 from ._core import from_core
 from ._infrastructure import _ShapeInfo, _skew, rv_continuous
@@ -93,6 +94,7 @@ class burr_gen(rv_continuous):
         return [_positive("c"), _positive("d")]
 
     def _munp(self, n, c, d):
+        n = _nm.asarray(n, dtype=_nm.float64)
         with _nm.errstate(divide="ignore", invalid="ignore"):
             nc = n / _nm.asarray(c, dtype=_nm.float64)
             return _nm.where(c > n, d * _sc.beta(1.0 - nc, d + nc), _nm.nan)
@@ -106,6 +108,7 @@ class burr12_gen(rv_continuous):
         return [_positive("c"), _positive("d")]
 
     def _munp(self, n, c, d):
+        n = _nm.asarray(n, dtype=_nm.float64)
         with _nm.errstate(divide="ignore", invalid="ignore"):
             nc = n / _nm.asarray(c, dtype=_nm.float64)
             return _nm.where(c * d > n, d * _sc.beta(1.0 + nc, d - nc), _nm.nan)
@@ -374,7 +377,7 @@ class halfcauchy_gen(_NoShapes):
         data, floc, fscale = _check_fit_input_parameters(self, data, args, kwds)
         lowest = _nm.min(data)
         if floc is not None and lowest < floc:
-            raise FitDataError("halfcauchy", lower=floc, upper=_nm.inf)
+            raise _continuous.FitDataError("halfcauchy", lower=floc, upper=_nm.inf)
         loc = lowest if floc is None else floc
         if fscale is not None:
             return loc, fscale
@@ -403,7 +406,7 @@ class halflogistic_gen(_NoShapes):
         data, floc, fscale = _check_fit_input_parameters(self, data, args, kwds)
         lowest = _nm.min(data)
         if floc is not None and lowest < floc:
-            raise FitDataError("halflogistic", lower=floc, upper=_nm.inf)
+            raise _continuous.FitDataError("halflogistic", lower=floc, upper=_nm.inf)
         loc = lowest if floc is None else floc
         if fscale is not None:
             return loc, fscale

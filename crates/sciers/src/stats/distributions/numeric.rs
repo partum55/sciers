@@ -4,6 +4,9 @@
 //! The definitions, and where noted the formulas, follow `_continuous_distns.py` and
 //! `_stats.pyx` of SciPy (see THIRD_PARTY.md).
 
+// `!(x > 0.0)` is how a NaN is turned down here.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::{FRAC_2_PI, LN_2, PI, SQRT_2};
 use std::sync::LazyLock;
 
@@ -13,9 +16,10 @@ use super::continuous_kernel::Kernel;
 use super::kstwo::{kolmogn, kolmogn_density, kolmogni};
 use crate::integrate::{QuadOptions, gauss_legendre, quad};
 use crate::special::{
-    betainc, betaincc, betainccinv, betaincinv, betaln, chi_square, chndtrix, f_pair, gammainc,
-    gammainccinv, gammaincinv, gammaln, hyp2f1, i0e, i1e, ive, k1e, kolmogi, kolmogorov_density,
-    kolmogorov_pair, kve, ncfdtri, nctdtrit, ndtr, ndtri, owens_t, smirnov, smirnovi, t_side,
+    betainc, betaincc, betainccinv, betaincinv, betaln, chi_square, chndtrix, cosm1, f_pair,
+    gammainc, gammainccinv, gammaincinv, gammaln, hyp2f1, i0e, i1e, ive, k1e, kolmogi,
+    kolmogorov_density, kolmogorov_pair, kve, ncfdtri, nctdtrit, ndtr, ndtri, owens_t, smirnov,
+    smirnovi, t_side,
 };
 
 /// The integral of `f` from `a` to `b`, either of which may be infinite.
@@ -404,7 +408,7 @@ impl Kernel for NoncentralT {
         }
         let [mean, var, skew, kurtosis] = from_raw(raw);
         [
-            if df > 1.0 { mean } else { f64::INFINITY },
+            if df > 1.0 { mean } else { f64::NAN },
             if df > 2.0 { var } else { f64::NAN },
             if df > 3.0 { skew } else { f64::NAN },
             if df > 4.0 { kurtosis } else { f64::NAN },
@@ -497,6 +501,9 @@ impl Kernel for SkewNorm {
         self.a.is_finite()
     }
     fn density(&self, x: f64) -> f64 {
+        if self.a == 0.0 {
+            return (-x * x / 2.0).exp() / (2.0 * PI).sqrt();
+        }
         self.log_density(x).exp()
     }
     fn log_density(&self, x: f64) -> f64 {
@@ -713,9 +720,10 @@ impl Kernel for Argus {
     fn log_density(&self, x: f64) -> f64 {
         let chi = self.chi;
         let y = (1.0 - x) * (1.0 + x);
-        // Where `gammainc` underflows, `phi(chi)` is `chi^3 / (3 sqrt(2 pi))`.
+        // Where `gammainc` underflows, `phi(chi)` is
+        // `chi^3 (1 - 3 chi^2 / 10) / (3 sqrt(2 pi))`.
         let log_mass = if chi < 1e-5 {
-            3.0 * chi.ln() - 3.0_f64.ln() - LN_SQRT_2PI
+            3.0 * chi.ln() - 3.0_f64.ln() - LN_SQRT_2PI + (-0.3 * chi * chi).ln_1p()
         } else {
             argus_phi(chi).ln()
         };
@@ -728,7 +736,7 @@ impl Kernel for Argus {
         let chi = self.chi;
         let y = (1.0 - x) * (1.0 + x);
         if chi < 1e-5 {
-            return y.powf(1.5);
+            return y.powf(1.5) * (1.0 + 0.3 * (chi * x).powi(2));
         }
         argus_phi(chi * y.sqrt()) / argus_phi(chi)
     }
@@ -948,6 +956,9 @@ impl Kernel for KsOne {
     fn below(&self, x: f64) -> f64 {
         if self.n * x <= 1.0 {
             x * (1.0 + x).powf(self.n - 1.0)
+        } else if self.n > 1e7 && x < 1.0 {
+            // The complement of the limit that `smirnov` takes there.
+            -(-(6.0 * self.n * x + 1.0).powi(2) / (18.0 * self.n)).exp_m1()
         } else {
             1.0 - smirnov(self.n, x)
         }
@@ -1527,10 +1538,10 @@ impl Kernel for VonMises {
         true
     }
     fn density(&self, x: f64) -> f64 {
-        self.log_density(x).exp()
+        (self.kappa * cosm1(x)).exp() / self.scale()
     }
     fn log_density(&self, x: f64) -> f64 {
-        -2.0 * self.kappa * (x / 2.0).sin().powi(2) - self.scale().ln()
+        self.kappa * cosm1(x) - self.scale().ln()
     }
     fn below(&self, x: f64) -> f64 {
         if x.is_infinite() {

@@ -699,7 +699,9 @@ class weibull_min_gen(rv_continuous):
         that they can.
         """
         if hasattr(data, "num_censored"):
-            return super().fit(data, *args, **kwds)
+            if data.num_censored() != 0:
+                return super().fit(data, *args, **kwds)
+            data = data._uncensored
         if kwds.pop("superfit", False):
             return super().fit(data, *args, **kwds)
         data, fc, floc, fscale = _check_fit_input_parameters(self, data, args, kwds)

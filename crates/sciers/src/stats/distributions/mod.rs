@@ -311,8 +311,6 @@ pub trait Continuous: continuous_kernel::Kernel {
 
 impl<T: continuous_kernel::Kernel> Continuous for T {}
 
-/// The `x` from `a` to `b` where the distribution function `below` is `q`, or where its
-/// complement `above` is, if `upper`. The smaller of the two probabilities is matched.
 /// `x` moved into `[a, b]`, to which rounding may take a quantile; NaN stays.
 fn within(x: f64, a: f64, b: f64) -> f64 {
     if x < a {
@@ -324,7 +322,8 @@ fn within(x: f64, a: f64, b: f64) -> f64 {
     }
 }
 
-/// The quantile of a distribution from its two tails, the smaller of which is inverted.
+/// The `x` from `a` to `b` where the distribution function `below` is `q`, or where its
+/// complement `above` is, if `upper`. The smaller of the two probabilities is matched.
 fn invert(
     below: impl Fn(f64) -> f64,
     above: impl Fn(f64) -> f64,
@@ -355,6 +354,8 @@ fn invert(
         1.0_f64.clamp(a, b)
     };
     match crate::special::solve(short, a, b, start) {
+        // A quantile of 0 is one that no tolerance reaches.
+        crate::special::Solved::At(x) if x.abs() < 1e-12 && short(0.0).abs() <= f64::EPSILON => 0.0,
         crate::special::Solved::At(x) => x,
         // The quantile is past the largest number, or closer to the end than any number.
         crate::special::Solved::Above => b,

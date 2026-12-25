@@ -493,3 +493,19 @@ def test_censored_fit_of_data_without_censoring():
     np.testing.assert_allclose([float(v) for v in got], sp.norm.fit(data), rtol=1e-12)
     with pytest.raises(ValueError, match="MLE"):
         st.norm.fit(CENSORED(data.tolist()), method="mm")
+
+
+def test_tails_and_special_shapes():
+    """Values that lose their digits, or their value, unless computed on their own side."""
+    np.testing.assert_allclose(st.invgauss.logcdf(0.0005, 1), sp.invgauss.logcdf(0.0005, 1), rtol=1e-12)
+    np.testing.assert_allclose(st.invgauss.logsf(0.001, 1), np.log1p(-sp.invgauss.cdf(0.001, 1)), rtol=1e-12)
+    # 1 - exp(-13^2 / 1.8e10), the limit for many points.
+    np.testing.assert_allclose(st.ksone.cdf(2e-9, 1e9), -np.expm1(-13.0**2 / 1.8e10), rtol=1e-13)
+    # The integral of the density to 30 digits; SciPy's own distribution function gives 5.81e-11.
+    np.testing.assert_allclose(st.norminvgauss.sf(1500, 0.1, 0.09), 6.354357899116774e-11, rtol=1e-10)
+    np.testing.assert_allclose(st.levy_stable.cdf([-1.0, 3.0], 1, 1), st.landau.cdf([-1.0, 3.0]), rtol=0)
+    np.testing.assert_allclose(st.levy_stable.pdf(-3.0, 1, -1), st.landau.pdf(3.0), rtol=0)
+    np.testing.assert_allclose(st.argus.sf(0.5, 1e-6), 0.75**1.5 * (1 + 0.3 * (0.5e-6)**2), rtol=1e-15)
+    assert np.isnan(st.nct.mean(0.9, 0.3))
+    assert np.array(st.skewnorm.pdf(0.3, 0)) == np.array(st.norm.pdf(0.3))
+    assert st.norminvgauss.isf(st.norminvgauss.sf(0.0, 1, 0.5), 1, 0.5) == 0.0

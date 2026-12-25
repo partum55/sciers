@@ -4,10 +4,13 @@
 //! calculation of stable densities and distribution functions", Communications in Statistics:
 //! Stochastic Models 13 (1997), in his parameterizations `S0` and `S1`.
 
+// `!(x > 0.0)` is how a NaN is turned down here.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use std::f64::consts::{FRAC_2_PI, PI};
 
 use super::continuous_kernel::Kernel;
-use crate::special::{gammaln, ndtr};
+use crate::special::{gammainc, gammaln, ndtr};
 
 /// A stable variable of scale 1 and location 0 in `S0`, of index `alpha` and skewness `beta`.
 #[derive(Clone, Copy)]
@@ -68,6 +71,22 @@ impl Nolan {
     }
 
     fn at(self, x: f64) -> Point {
+        // At index 1 and full skewness this is Landau's distribution or its mirror image,
+        // which have their own, faster and more accurate, forms.
+        if self.alpha == 1.0 && self.beta.abs() == 1.0 {
+            let y = self.beta * x;
+            let landau = super::numeric::Landau {};
+            let point = Point {
+                log_density: landau.log_density(y),
+                below: landau.below(y),
+                above: landau.above(y),
+            };
+            return if self.beta > 0.0 {
+                point
+            } else {
+                point.swapped()
+            };
+        }
         let Nolan {
             alpha,
             beta,
@@ -172,7 +191,14 @@ impl Nolan {
                     v.sin()
                 };
                 let (first, second) = if u <= v {
-                    ((alpha * u).sin(), (alpha * u - (u - theta)).cos().max(0.0))
+                    // `cos(alpha u - u + theta)`, which at `theta = pi / 2` is a sine that
+                    // keeps a small `u`.
+                    let second = if theta == PI / 2.0 {
+                        ((1.0 - alpha) * u).sin()
+                    } else {
+                        ((alpha - 1.0) * u + theta).cos()
+                    };
+                    ((alpha * u).sin(), second.max(0.0))
                 } else {
                     let first = (gap + alpha * v).sin();
                     (first, (gap + (alpha - 1.0) * v).sin().max(0.0))
@@ -181,16 +207,12 @@ impl Nolan {
             }
         };
         let rises = alpha <= 1.0;
-        // The point `p` from the end where `g` is smallest, and `ln g` there.
-        let at = |p: f64| {
-            let value = if rises {
-                log_g(p, length - p)
-            } else {
-                log_g(length - p, p)
-            };
+        // `ln g` at the distance `p` from the end where `g` is smallest, `q` from the other.
+        let at = |p: f64, q: f64| {
+            let value = if rises { log_g(p, q) } else { log_g(q, p) };
             if value.is_nan() { f64::INFINITY } else { value }
         };
-        let smallest = at(length * 1e-300).exp();
+        let smallest = at(length * 1e-300, length).exp();
         // Where `g - smallest` passes these levels: `g` grows with `p`.
         let levels = [
             -36.0_f64, -24.0, -16.0, -10.0, -6.0, -3.0, -1.0, 0.0, 1.0, 2.0, 3.0, 3.75,
@@ -199,16 +221,17 @@ impl Nolan {
         for level in levels {
             let target = (smallest + level.exp()).ln();
             // Bisection over the logarithm of the distance from either end.
-            let low_half = at(length / 2.0) > target;
+            let low_half = at(length / 2.0, length / 2.0) > target;
             let (mut a, mut b) = (-690.0_f64, (length / 2.0).ln());
             for _ in 0..60 {
                 let middle = 0.5 * (a + b);
-                let p = if low_half {
-                    middle.exp()
+                let near = middle.exp();
+                let value = if low_half {
+                    at(near, length - near)
                 } else {
-                    length - middle.exp()
+                    at(length - near, near)
                 };
-                if (at(p) > target) == low_half {
+                if (value > target) == low_half {
                     b = middle;
                 } else {
                     a = middle;
@@ -218,24 +241,51 @@ impl Nolan {
             marks.push(p.max(*marks.last().expect("not empty")));
         }
         marks.push(length);
+        // Each segment lies nearer to one end.
+        marks.push(length / 2.0);
+        marks.sort_by(f64::total_cmp);
         let rule = &super::numeric::RULE;
         // The integrals of `g exp(smallest - g)`, `exp(-g)` and `1 - exp(-g)`.
         let (mut peak, mut kept, mut lost) = (0.0, 0.0, 0.0);
+        let mut add = |p: f64, q: f64, weight: f64| {
+            let g = at(p, q).exp();
+            if g < 800.0 + smallest {
+                peak += weight * g * (smallest - g).exp();
+            }
+            kept += weight * (-g).exp();
+            lost -= weight * (-g).exp_m1();
+        };
         for pair in marks.windows(2) {
-            let half = (pair[1] - pair[0]) / 4.0;
-            if !(half > 0.0) {
+            let (from, to) = (pair[0], pair[1]);
+            if !(to > from) {
                 continue;
             }
-            for part in [1.0, 3.0] {
-                let middle = pair[0] + part * half;
+            // A segment that spans orders of magnitude of the distance to an end is integrated
+            // over the logarithm of that distance, in which the powers there are smooth.
+            let (near, far) = (length - to, length - from);
+            let lower = to <= length / 2.0;
+            let (low, high, side) = if lower && from > 0.0 && to > 2.0 * from {
+                (from.ln(), to.ln(), 1)
+            } else if !lower && near > 0.0 && far > 2.0 * near {
+                (near.ln(), far.ln(), 2)
+            } else {
+                (from, to, 0)
+            };
+            let count = if side == 0 {
+                2.0
+            } else {
+                ((high - low) / 2.0).ceil().min(60.0)
+            };
+            let half = (high - low) / (2.0 * count);
+            for part in 0..count as u32 {
+                let middle = low + half * f64::from(2 * part + 1);
                 for (z, w) in rule.0.iter().zip(&rule.1) {
-                    let g = at(middle + half * z).exp();
-                    let weight = w * half;
-                    if g < 800.0 + smallest {
-                        peak += weight * g * (smallest - g).exp();
+                    let t = middle + half * z;
+                    match side {
+                        1 => add(t.exp(), length - t.exp(), w * half * t.exp()),
+                        2 => add(length - t.exp(), t.exp(), w * half * t.exp()),
+                        _ => add(t, length - t, w * half),
                     }
-                    kept += weight * (-g).exp();
-                    lost -= weight * (-g).exp_m1();
                 }
             }
         }
@@ -337,8 +387,16 @@ distribution!(
     StudentizedRange { k, df }
 );
 
-/// The density, or the upper tail, of the range of `k` standard normal variables at `r > 0`.
-fn range(k: f64, r: f64, density: bool) -> f64 {
+/// What is wanted of the range of `k` standard normal variables, or of the studentized one.
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    Density,
+    Below,
+    Above,
+}
+
+/// The density, or one of the tails, of the range of `k` standard normal variables at `r > 0`.
+fn range(k: f64, r: f64, of: Of) -> f64 {
     let rule = &super::numeric::RULE;
     let phi = |z: f64| (-0.5 * z * z).exp() / (2.0 * PI).sqrt();
     // Over the least of the variables, `z`: the others lie in `(z, z + r)`.
@@ -350,17 +408,20 @@ fn range(k: f64, r: f64, density: bool) -> f64 {
         } else {
             above - past
         };
-        if density {
-            phi(z) * phi(z + r) * between.powf(k - 2.0) * (k - 1.0)
-        } else if above == 0.0 {
-            0.0
-        } else {
-            phi(z) * above.powf(k - 1.0) * -((k - 1.0) * (-past / above).ln_1p()).exp_m1()
+        match of {
+            Of::Density => phi(z) * phi(z + r) * between.powf(k - 2.0) * (k - 1.0),
+            Of::Below => phi(z) * between.powf(k - 1.0),
+            Of::Above if above == 0.0 => 0.0,
+            Of::Above => {
+                phi(z) * above.powf(k - 1.0) * -((k - 1.0) * (-past / above).ln_1p()).exp_m1()
+            }
         }
     };
-    // The density of the least of `k` variables is negligible beyond these.
-    let (low, high) = (-9.0 - (2.0 * k.ln()).sqrt().min(30.0) - r.min(9.0), 9.0);
-    let count = ((high - low) / 1.5).ceil();
+    // The density of the least of `k` variables is negligible beyond these, and narrows as
+    // `k` grows.
+    let spread = (2.0 * k.ln()).max(0.0).sqrt();
+    let (low, high) = (-9.0 - spread.min(30.0) - r.min(9.0), 9.0);
+    let count = ((high - low) * (1.0 + spread.min(40.0) / 2.0) / 1.5).ceil();
     let step = (high - low) / count;
     let mut sum = 0.0;
     for i in 0..count as u32 {
@@ -372,52 +433,64 @@ fn range(k: f64, r: f64, density: bool) -> f64 {
     k * sum * 0.5 * step
 }
 
-/// The integral of `f(s)` against the density of `s = sqrt(chi2(df) / df)`.
-fn over_scale(df: f64, f: impl Fn(f64) -> f64) -> f64 {
-    let rule = &super::numeric::RULE;
-    let half = df / 2.0;
-    // `ln(half^half exp(-half) / gamma(half))`, without the difference of the large terms.
-    let constant = if half < 1e4 {
-        half * half.ln() - half - gammaln(half)
-    } else {
-        0.5 * (half / (2.0 * PI)).ln() - 1.0 / (12.0 * half)
-    };
-    // In `u = ln s` the logarithm of the density is `df (u - (exp(2 u) - 1) / 2)`, which has
-    // fallen by 40 at these points.
-    let fall = |u: f64| df * (u - 0.5 * (2.0 * u).exp_m1());
-    let reach = |direction: f64| {
-        let mut step = 1.0 / (2.0 * df).sqrt();
-        while fall(direction * step) > -40.0 && step < 1e6 {
-            step *= 1.5;
-        }
-        direction * step
-    };
-    let (low, high) = (reach(-1.0), reach(1.0));
-    let mut sum = 0.0;
-    for (from, to) in [(low, 0.0), (0.0, high)] {
-        let step = (to - from) / 8.0;
-        for i in 0..8 {
-            let middle = from + step * (f64::from(i) + 0.5);
-            for (z, w) in rule.0.iter().zip(&rule.1) {
-                let u = middle + 0.5 * step * z;
-                sum += w * 0.5 * step * fall(u).exp() * f(u.exp());
-            }
-        }
-    }
-    2.0 * constant.exp() * sum
-}
-
 impl StudentizedRange {
-    /// The upper tail, or the density, at `q`.
-    fn at(&self, q: f64, density: bool) -> f64 {
+    /// The density, or one of the tails, at `q > 0`: the integral over `s`, the root of a
+    /// chi-square variable over `df`, of that of the range at `q s`.
+    fn at(&self, q: f64, of: Of) -> f64 {
         let StudentizedRange { k, df } = *self;
         if df.is_infinite() {
-            range(k, q, density)
-        } else if density {
-            over_scale(df, |s| s * range(k, q * s, true))
-        } else {
-            over_scale(df, |s| range(k, q * s, false))
+            return range(k, q, of);
         }
+        let rule = &super::numeric::RULE;
+        let half = df / 2.0;
+        // `ln(half^half exp(-half) / gamma(half))`, without the difference of the large terms.
+        let constant = if half < 1e4 {
+            half * half.ln() - half - gammaln(half)
+        } else {
+            0.5 * (half / (2.0 * PI)).ln() - 1.0 / (12.0 * half)
+        };
+        // In `u = ln s` the logarithm of the density is `df (u - (exp(2 u) - 1) / 2)`, which has
+        // fallen by 40 at these points.
+        let fall = |u: f64| df * (u - 0.5 * (2.0 * u).exp_m1());
+        let reach = |direction: f64| {
+            let mut step = 1.0 / (2.0 * df).sqrt();
+            for _ in 0..200 {
+                if !(fall(direction * step) > -40.0) || step > 1e3 {
+                    break;
+                }
+                step *= 1.5;
+            }
+            direction * step
+        };
+        // Below `q s = 1e-30` the range is surely greater; above `q s = 100` surely smaller.
+        let least = -69.0 - q.ln();
+        let low = reach(-1.0).max(least);
+        let high = reach(1.0).min((100.0 + 2.0 * (2.0 * k.ln()).sqrt()).ln() - q.ln());
+        let mut sum = 0.0;
+        if high > low {
+            let count = (high - low).ceil().clamp(16.0, 1000.0);
+            let step = (high - low) / count;
+            for i in 0..count as u32 {
+                let middle = low + step * (f64::from(i) + 0.5);
+                for (z, w) in rule.0.iter().zip(&rule.1) {
+                    let u = middle + 0.5 * step * z;
+                    let s = u.exp();
+                    let weight = w * fall(u).exp();
+                    sum += weight
+                        * if of == Of::Density {
+                            s * range(k, q * s, of)
+                        } else {
+                            range(k, q * s, of)
+                        };
+                }
+            }
+            sum *= step * constant.exp();
+        }
+        // The probability of an `s` below those of the integral.
+        if of == Of::Above && low == least {
+            sum += gammainc(half, half * (2.0 * least).exp());
+        }
+        sum
     }
 }
 
@@ -432,17 +505,26 @@ impl Kernel for StudentizedRange {
         if x == f64::INFINITY {
             0.0
         } else {
-            self.at(x, true)
+            self.at(x, Of::Density)
         }
     }
     fn below(&self, x: f64) -> f64 {
-        (1.0 - self.above(x)).clamp(0.0, 1.0)
+        // Each tail by its own integral where it is the smaller one.
+        if x == f64::INFINITY {
+            return 1.0;
+        }
+        let above = self.at(x, Of::Above);
+        if above < 0.5 {
+            (1.0 - above).clamp(0.0, 1.0)
+        } else {
+            self.at(x, Of::Below).clamp(0.0, 1.0)
+        }
     }
     fn above(&self, x: f64) -> f64 {
         if x == f64::INFINITY {
             0.0
         } else {
-            self.at(x, false).clamp(0.0, 1.0)
+            self.at(x, Of::Above).clamp(0.0, 1.0)
         }
     }
 }

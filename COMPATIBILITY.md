@@ -942,9 +942,10 @@ Not yet implemented:
 | SciPy | Rust (`sciers::stats::distributions`) | Python (`sciers.stats`) |
 | --- | --- | --- |
 | all 21 discrete distributions | yes | yes |
-| `norm`, `t`, `chi`, `chi2`, `f`, `beta`, `gamma`, `erlang`, `invgamma`, `expon`, `uniform`, `lognorm`, `truncnorm`, `cauchy`, `halfnorm`, `laplace`, `logistic`, `pareto`, `rayleigh`, `weibull_min`, `weibull_max`, `gumbel_r`, `gumbel_l` | yes | yes |
+| all 110 continuous distributions, `levy_stable`, `studentized_range` and `vonmises` among them | yes | yes |
 | `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram`, subclasses of users | no | yes |
 | `fit`, `expect`, `moment`, `stats`, `entropy`, `interval`, `support`, `rvs` | `stats`, `entropy`, `support` | yes |
+| fits of `CensoredData` | no | yes |
 
 The functions of the built-in distributions are in the Rust core, in the standard form (no `loc` and `scale`); the
 classes with their argument checks, generic methods, samplers and fits are in Python. A seed or a generator of
@@ -958,7 +959,19 @@ classes with their argument checks, generic methods, samplers and fits are in Py
 - **Values, where SciPy's are wrong or have few digits**, are those of the definitions: discrete distribution functions
   between whole numbers, far tails of `skellam`, `zipf`, the noncentral hypergeometric distributions, `binom` (`isf`),
   the quantiles of `gamma`, `chi2` and `chi` with a shape of `1e10`, `truncnorm` far out in a tail or on a narrow
-  interval, the kurtosis of `chi` with many degrees of freedom, and the density of `f` with `dfn` of `1e10`.
+  interval, the kurtosis of `chi` with many degrees of freedom, and the density of `f` with `dfn` of `1e10`. Among the
+  continuous ones also: far tails of `fisk`, `mielke`, `moyal`, `burr`, `kappa4`, `tukeylambda`, `landau`,
+  `geninvgauss`, `norminvgauss`, `gausshyper`, `studentized_range` and `levy_stable`; the whole distribution function
+  of `genhyperbolic` with `abs(b) == a`; and `kstwobign` near its mode.
+- **`levy_stable`** takes every value from Nolan's integrals. SciPy rounds an index within 0.005 of 1 to 1 and a point
+  near `zeta` to `zeta`, which changes values by about that much; sciers does so only within `1e-7` and `1e-12`. The
+  methods `'dni'`, `'quadrature'` and `'fft-simpson'` are accepted and give the same values, and their settings have no
+  effect. With an index of 1 in `S1`, `sf`, the logarithms and the quantiles make the same shift of the location as
+  `pdf` and `cdf`; SciPy's do not.
+- **`vonmises.cdf`** integrates the density; SciPy approximates it, to about `1e-12`.
+- **`irwinhall` of more than 5000 terms** is NaN: the work grows with their square.
+- **Some continuous functions are integrals**: a quantile of `studentized_range`, `levy_stable`, `genhyperbolic`,
+  `norminvgauss`, `geninvgauss` or `gausshyper` takes milliseconds to seconds, as many distribution functions.
 - **`logcdf` of a discrete distribution with shapes outside their domain** is NaN; SciPy gives 0 above the support.
 - **The entropy of a discrete distribution by summation** is NaN where the values are too large to be told apart,
   where SciPy does not return.
@@ -970,7 +983,15 @@ classes with their argument checks, generic methods, samplers and fits are in Py
   such as an infinite `N` of `boltzmann`, and the other way around.
 - **Docstrings** are short, and not made from a template for each distribution, so they do not name its shapes or
   those of a subclass.
-- **Complex arguments**, which SciPy takes for some functions such as `norm.logcdf`, raise `NotImplementedError`.
+- **Complex arguments**, which SciPy takes for some functions such as `norm.logcdf` and `wrapcauchy.cdf`, raise
+  `NotImplementedError`.
+- **`ncx2.logpdf`** is finite where the density underflows; SciPy gives `-inf` there.
+- **`studentized_range`** integrates at every `df`; SciPy takes the limit of infinite `df` from `df = 100000`, which
+  is off by about `1e-5`.
+- **The far tail of `norminvgauss`**: one of SciPy's tests expects `cdf(1500, 0.1, 0.09)` to leave a tail of
+  `5.81e-11`; the integral of the density, also to 30 digits with mpmath, gives `6.354e-11`, which sciers returns.
+- **The last bits** differ in places, where some of SciPy's tests ask for closer agreement than sciers reaches:
+  moments of `irwinhall` (2 units of the last place) and `recipinvgauss.sf` far out (`1.2e-14`).
 - **A discrete quantile** takes a probability within one rounding of `q` as reaching it.
 - **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.
   `beta` and `betabinom` share the limits of `special.betainc` with extreme shapes.
@@ -980,19 +1001,8 @@ classes with their argument checks, generic methods, samplers and fits are in Py
 
 #### Not yet implemented
 
-- 87 continuous distributions of SciPy: `alpha`, `anglit`, `arcsine`, `argus`, `betaprime`, `bradford`, `burr`,
-  `burr12`, `cosine`, `crystalball`, `dgamma`, `dpareto_lognorm`, `dweibull`, `exponnorm`, `exponpow`, `exponweib`,
-  `fatiguelife`, `fisk`, `foldcauchy`, `foldnorm`, `gausshyper`, `genexpon`, `genextreme`, `gengamma`,
-  `genhalflogistic`, `genhyperbolic`, `geninvgauss`, `genlogistic`, `gennorm`, `genpareto`, `gibrat`, `gompertz`,
-  `halfcauchy`, `halfgennorm`, `halflogistic`, `hypsecant`, `invgauss`, `invweibull`, `irwinhall`, `jf_skew_t`,
-  `johnsonsb`, `johnsonsu`, `kappa3`, `kappa4`, `ksone`, `kstwo`, `kstwobign`, `landau`, `laplace_asymmetric`, `levy`,
-  `levy_l`, `levy_stable`, `loggamma`, `loglaplace`, `loguniform`, `lomax`, `maxwell`, `mielke`, `moyal`, `nakagami`,
-  `ncf`, `nct`, `ncx2`, `norminvgauss`, `pearson3`, `powerlaw`, `powerlognorm`, `powernorm`, `rdist`,
-  `recipinvgauss`, `reciprocal`, `rel_breitwigner`, `rice`, `semicircular`, `skewcauchy`, `skewnorm`,
-  `studentized_range`, `trapezoid`, `triang`, `truncexpon`, `truncpareto`, `truncweibull_min`, `tukeylambda`,
-  `vonmises`, `vonmises_line`, `wald`, `wrapcauchy`.
-- The multivariate distributions, `CensoredData` and fits of censored data, `scipy.stats.distributions` and
-  `scipy.stats.sampling`, and the newer classes (`Normal`, `Uniform`, `Mixture`, `make_distribution`).
+- The multivariate distributions, `scipy.stats.distributions` and `scipy.stats.sampling`, and the newer classes
+  (`Normal`, `Uniform`, `Mixture`, `make_distribution`).
 
 ## Not planned
 

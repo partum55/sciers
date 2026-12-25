@@ -8,7 +8,8 @@ import numers as _nm
 from ... import integrate as _integrate
 from ... import optimize as _optimize
 from ... import special as _sc
-from ._continuous import FitDataError, _call_super_mom, _check_fit_input_parameters, _positive, chi, gamma, laplace, \
+from . import _continuous
+from ._continuous import _call_super_mom, _check_fit_input_parameters, _positive, chi, gamma, laplace, \
     pareto
 from ._core import from_core
 from ._elementary import _from_zero, _NoShapes, _OneShape, _real
@@ -40,7 +41,7 @@ class invgauss_gen(_OneShape):
         if floc is None or mu is not None:
             return super().fit(data, *args, **kwds)
         if _nm.any(data - floc < 0):
-            raise FitDataError("invgauss", lower=0, upper=_nm.inf)
+            raise _continuous.FitDataError("invgauss", lower=0, upper=_nm.inf)
         data = data - floc
         mean = _nm.mean(data)
         if scale is None:
@@ -205,7 +206,7 @@ class loglaplace_gen(_OneShape):
         if floc is None:
             return super().fit(data, *args, **kwds)
         if _nm.any(data <= floc):
-            raise FitDataError("loglaplace", lower=floc, upper=_nm.inf)
+            raise _continuous.FitDataError("loglaplace", lower=floc, upper=_nm.inf)
         a, b = laplace.fit(_nm.log(data - floc if floc != 0 else data),
                            floc=_nm.log(fscale) if fscale is not None else None,
                            fscale=1 / fc if fc is not None else None, method="mle")
@@ -298,7 +299,7 @@ class powerlaw_gen(_OneShape):
         data, fshape, floc, fscale = _check_fit_input_parameters(self, data, args, kwds)
         nllf = self._reduce_func([data, (self._fitstart(data),)], {})[1]
         if floc is not None and (not data.min() > floc or fscale is not None and not data.max() <= floc + fscale):
-            raise FitDataError("powerlaw", 0, 1)
+            raise _continuous.FitDataError("powerlaw", 0, 1)
         if fscale is not None:
             if fscale <= 0:
                 raise ValueError("Negative or zero `fscale` is outside the range allowed by the distribution.")
@@ -566,9 +567,9 @@ class truncpareto_gen(rv_continuous):
             scale = fscale or lowest - loc
             c = fc or c_at(loc, scale)
             if floc is not None and lowest - floc < 0:
-                raise FitDataError("truncpareto", lower=1, upper=c)
+                raise _continuous.FitDataError("truncpareto", lower=1, upper=c)
             if fc and floc is not None and fscale and highest > fc * fscale + floc:
-                raise FitDataError("truncpareto", lower=1, upper=c_at(loc, scale))
+                raise _continuous.FitDataError("truncpareto", lower=1, upper=c_at(loc, scale))
             b = fb
             if fb is None:
                 log = log_mean((data - loc) / scale)

@@ -1187,7 +1187,7 @@ impl GenGamma {
 
 impl Kernel for GenGamma {
     fn valid(&self) -> bool {
-        self.a > 0.0 && (self.c > 0.0 || self.c < 0.0)
+        self.a > 0.0 && self.c.abs() > 0.0
     }
     fn bounds(&self) -> (f64, f64) {
         (0.0, f64::INFINITY)
