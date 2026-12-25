@@ -159,58 +159,79 @@ pub fn dawsn(x: f64) -> f64 {
     PI.sqrt() / 2.0 * exp_neg_square(x) * erfi(x)
 }
 
+// The rational functions of Cephes' `ndtri` (BSD, Stephen L. Moshier): see `THIRD_PARTY.md`.
+#[rustfmt::skip]
+const P0: [f64; 5] = [
+    -59.963350101410789527, 98.001075418599966154, -56.676285746907029344,
+    13.931260938727967950, -1.2391658386738125802,
+];
+#[rustfmt::skip]
+const Q0: [f64; 9] = [
+    1.0, 1.9544885833814175983, 4.6762791289888153845, 86.360242139089059058,
+    -225.46268785411937053, 200.26021238006066036, -82.037225616833333991,
+    15.905622512621169551, -1.1833162112133000314,
+];
+#[rustfmt::skip]
+const P1: [f64; 9] = [
+    4.0554489230596241992, 31.525109459989389387, 57.162819224642128816,
+    44.080507389320083470, 14.684956192885802401, 2.1866330685079026754,
+    -1.4025607917135449588e-1, -3.5042462682784820342e-2, -8.5745678515468541361e-4,
+];
+#[rustfmt::skip]
+const Q1: [f64; 9] = [
+    1.0, 15.779988325646674973, 45.390763512887921058, 41.317203825467203044,
+    15.042538569290750341, 2.5046494620830941598, -1.4218292285478778857e-1,
+    -3.8080640769157827719e-2, -9.3325948089545742737e-4,
+];
+#[rustfmt::skip]
+const P2: [f64; 9] = [
+    3.2377489177694603597, 6.9152288906898421170, 3.9388102529247444341,
+    1.3330346081580754238, 2.0148538954917908154e-1, 1.2371663481782002136e-2,
+    3.0158155350823541601e-4, 2.6580697468673755083e-6, 6.2397453918498329373e-9,
+];
+#[rustfmt::skip]
+const Q2: [f64; 9] = [
+    1.0, 6.0242703936474201426, 3.6798356385616085940, 1.3770209948908133027,
+    2.1623699359449663589e-1, 1.3420400608854318904e-2, 3.2801446468212773910e-4,
+    2.8924786474538068094e-6, 6.7901940800998127443e-9,
+];
+
+/// `exp(-2)`, up to where the tails reach.
+const TAIL: f64 = 0.135_335_283_236_612_69;
+
+fn polynomial(x: f64, coefficients: &[f64]) -> f64 {
+    coefficients.iter().fold(0.0, |s, c| s * x + c)
+}
+
+/// The `x` with `ndtr(x) = 0.5 + t`, for `|t|` up to `0.5 - exp(-2)`.
+fn central(t: f64) -> f64 {
+    let t2 = t * t;
+    (t + t * (t2 * polynomial(t2, &P0) / polynomial(t2, &Q0))) * (2.0 * PI).sqrt()
+}
+
+/// The `x > 0` with `ndtr(-x) = p`, for `p` up to `exp(-2)`, from `log(p)`.
+fn tail(log: f64) -> f64 {
+    let x = (-2.0 * log).sqrt();
+    if x.is_infinite() {
+        return x;
+    }
+    let z = 1.0 / x;
+    let (p, q) = if x < 8.0 { (&P1, &Q1) } else { (&P2, &Q2) };
+    (x - x.ln() / x) - z * polynomial(z, p) / polynomial(z, q)
+}
+
 /// The inverse of [`erf`].
 pub fn erfinv(y: f64) -> f64 {
     let a = y.abs();
     if a > 1.0 || y.is_nan() {
         return f64::NAN;
     }
-    if a > 0.5 {
-        return inverse_tail(1.0 - a).copysign(y);
-    }
-    // Two terms of the inverse series, then the method of Halley.
-    let s = y / FRAC_2_SQRT_PI;
-    let mut x = s + s.powi(3) / 3.0;
-    if a < 1e-9 {
-        return s;
-    }
-    for _ in 0..4 {
-        let e = (erf_series(x) - y) / (FRAC_2_SQRT_PI * (-x * x).exp());
-        let step = e / (1.0 + x * e);
-        x -= step;
-        if step.abs() < 1e-9 * x.abs() {
-            break;
-        }
-    }
-    x
-}
-
-/// The `x > 0` with `erfc(x) = p`, for `p <= 0.5`, by the method of Newton on logarithms.
-fn inverse_tail(p: f64) -> f64 {
-    if p == 0.0 {
-        return f64::INFINITY;
-    }
-    let goal = p.ln();
-    let mut x = if p > 1e-3 {
-        // Winitzki's approximation.
-        let l = goal + (2.0 - p).ln();
-        let c = 2.0 / (PI * 0.147) + 0.5 * l;
-        ((c * c - l / 0.147).sqrt() - c).sqrt()
+    let x = if a <= 1.0 - 2.0 * TAIL {
+        central(0.5 * a)
     } else {
-        let t = (-goal).sqrt();
-        (-goal - (t * PI.sqrt()).ln()).sqrt()
+        tail((0.5 * (1.0 - a)).ln())
     };
-    for _ in 0..20 {
-        let e = erfcx_right(x);
-        let step = (e.ln() - x * x - goal) * e / FRAC_2_SQRT_PI;
-        x += step;
-        if step.abs() < 1e-9 * x {
-            // Converges quadratically, so once more does.
-            let e = erfcx_right(x);
-            return x + (e.ln() - x * x - goal) * e / FRAC_2_SQRT_PI;
-        }
-    }
-    x
+    (x * FRAC_1_SQRT_2).copysign(y)
 }
 
 /// The inverse of [`erfc`].
@@ -218,13 +239,14 @@ pub fn erfcinv(y: f64) -> f64 {
     if !(0.0..=2.0).contains(&y) {
         return f64::NAN;
     }
-    if y < 0.5 {
-        inverse_tail(y)
-    } else if y <= 1.5 {
-        -erfinv(y - 1.0)
+    let x = if y < 2.0 * TAIL {
+        tail(y.ln() - std::f64::consts::LN_2)
+    } else if y <= 2.0 - 2.0 * TAIL {
+        central(0.5 * (1.0 - y))
     } else {
-        -inverse_tail(2.0 - y)
-    }
+        -tail((1.0 - 0.5 * y).ln())
+    };
+    x * FRAC_1_SQRT_2
 }
 
 /// The distribution function of the normal distribution.
@@ -253,12 +275,13 @@ pub fn log_ndtr(x: f64) -> f64 {
 /// The inverse of [`ndtr`].
 pub fn ndtri(p: f64) -> f64 {
     if !(0.0..=1.0).contains(&p) {
-        return f64::NAN;
-    }
-    if p < 0.25 {
-        -SQRT_2 * inverse_tail(2.0 * p)
+        f64::NAN
+    } else if p > 1.0 - TAIL {
+        tail((1.0 - p).ln())
+    } else if p > TAIL {
+        central(p - 0.5)
     } else {
-        SQRT_2 * erfinv(2.0 * p - 1.0)
+        -tail(p.ln())
     }
 }
 

@@ -350,15 +350,49 @@ pub fn cspence(z: c64) -> c64 {
     }
 }
 
-/// [`cspence`] of a real argument, NaN for a negative one.
+/// The function of Spence of a real number, NaN below 0, by Cephes: see `THIRD_PARTY.md`.
 pub fn spence(x: f64) -> f64 {
-    if x < 0.0 {
-        f64::NAN
-    } else if x == f64::INFINITY {
-        f64::NEG_INFINITY
-    } else {
-        cspence(c64::new(x, 0.0)).re
+    #[rustfmt::skip]
+    const A: [f64; 8] = [
+        4.651_285_860_739_900_5e-5, 7.315_890_452_380_947e-3, 1.338_476_395_783_090_2e-1,
+        8.796_913_117_545_303e-1, 2.711_498_511_965_534_7, 4.256_971_560_081_218,
+        3.297_713_409_852_251, 1.0,
+    ];
+    #[rustfmt::skip]
+    const B: [f64; 8] = [
+        6.909_904_889_125_533e-4, 2.540_437_639_325_444e-2, 2.829_748_606_025_681e-1,
+        1.411_725_977_518_310_7, 3.638_005_333_451_370_8, 5.032_788_801_433_17,
+        3.547_713_409_852_251, 1.0,
+    ];
+    let polynomial = |x: f64, c: &[f64; 8]| c.iter().fold(0.0, |s, c| s * x + c);
+    if x.is_nan() || x < 0.0 {
+        return f64::NAN;
     }
+    if x == 0.0 {
+        return PI * PI / 6.0;
+    }
+    if x == f64::INFINITY {
+        return f64::NEG_INFINITY;
+    }
+    // Onto `[0.5, 1.5]` by `1 / x` and `1 - x`.
+    let inverted = x > 1.5;
+    let x = if x > 2.0 { 1.0 / x } else { x };
+    let w = if x > 1.5 {
+        1.0 / x - 1.0
+    } else if x < 0.5 {
+        -x
+    } else {
+        x - 1.0
+    };
+    let mut y = -w * polynomial(w, &A) / polynomial(w, &B);
+    if x < 0.5 {
+        y = PI * PI / 6.0 - x.ln() * (-x).ln_1p() - y;
+    }
+    if inverted {
+        let z = x.ln();
+        y = -0.5 * z * z - y;
+    }
+    y
 }
 
 /// `x * ln(y)`, and 0 where `x` is 0.

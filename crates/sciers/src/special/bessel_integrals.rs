@@ -9,11 +9,11 @@ use std::sync::LazyLock;
 
 use faer::c64;
 
-use super::bessel::{j0, y0};
+use super::bessel::{j0, kve, y0};
 use super::cbessel::{airy, hankel1e};
 use super::integrals::exp1;
 use super::orthogonal::{Family, gauss_points};
-use super::struve::struve;
+use super::struve::Double;
 
 const EULER: f64 = 0.577_215_664_901_532_9;
 
@@ -28,9 +28,9 @@ fn rule(family: Family, n: usize) -> Vec<(f64, f64)> {
 static LEGENDRE: LazyLock<Vec<(f64, f64)>> = LazyLock::new(|| rule(Family::Legendre, 16));
 static LAGUERRE: LazyLock<Vec<(f64, f64)>> = LazyLock::new(|| rule(Family::Laguerre(0.0), 30));
 
-/// The integral of a smooth `f` over `[a, b]`, in pieces no longer than `step`.
-fn quadrature(f: impl Fn(f64) -> f64, a: f64, b: f64, step: f64) -> f64 {
-    let pieces = ((b - a).abs() / step).ceil().max(1.0);
+/// The integral of a smooth `f` over `[a, b]`, in pieces no longer than [`PIECE`].
+fn quadrature(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
+    let pieces = ((b - a).abs() / PIECE).ceil().max(1.0);
     let half = 0.5 * (b - a) / pieces;
     let mut sum = 0.0;
     for i in 0..pieces as usize {
@@ -80,6 +80,8 @@ fn harmonic(k: f64) -> f64 {
 
 /// Where the power series of `J0`, `Y0` and `H0` stop and quadrature starts.
 const NEAR: f64 = 4.0;
+/// The length of the pieces of those quadratures: 16 points are exact to rounding on it.
+const PIECE: f64 = 8.0;
 /// Where the tails start.
 const FAR: f64 = 25.0;
 
@@ -109,8 +111,8 @@ pub fn itj0y0(x: f64) -> (f64, f64) {
     } else if x <= FAR {
         let (j, y) = j0y0_series(NEAR);
         (
-            j + quadrature(j0, NEAR, x, 2.0),
-            y + quadrature(y0, NEAR, x, 2.0),
+            j + quadrature(j0, NEAR, x),
+            y + quadrature(y0, NEAR, x),
         )
     } else if x.is_infinite() {
         (1.0, 0.0)
@@ -153,8 +155,8 @@ pub fn it2j0y0(x: f64) -> (f64, f64) {
         (it2j_series(x), it2y_series(x))
     } else if x <= FAR {
         (
-            it2j_series(NEAR) + quadrature(|t| (1.0 - j0(t)) / t, NEAR, x, 2.0),
-            it2y_series(NEAR) - quadrature(|t| y0(t) / t, NEAR, x, 2.0),
+            it2j_series(NEAR) + quadrature(|t| (1.0 - j0(t)) / t, NEAR, x),
+            it2y_series(NEAR) - quadrature(|t| y0(t) / t, NEAR, x),
         )
     } else if x.is_infinite() {
         (x, 0.0)
@@ -262,19 +264,36 @@ fn struve_far(x: f64, weight: impl Fn(f64) -> f64) -> f64 {
 /// Where the asymptotic series of the Struve function takes over.
 const STRUVE_FAR: f64 = 30.0;
 
+/// The sum of `term(k) / weight(k)`, `term(k + 1)` being `term(k) * -x^2 * above / below` for the
+/// `(above, below)` of `ratio(k)`, in twice the precision: the terms reach `exp(x)`.
+fn precise_series(x: f64, ratio: impl Fn(f64) -> (f64, f64), weight: impl Fn(f64) -> f64) -> f64 {
+    let square = Double(x, 0.0).mul(Double(-x, 0.0));
+    let (mut sum, mut term) = (Double(0.0, 0.0), Double(1.0, 0.0));
+    let mut k = 0.0;
+    loop {
+        let part = term.div(Double(weight(k), 0.0));
+        sum = sum.add(part);
+        if k > 2.0 && part.0.abs() <= 1e-18 * sum.0.abs() || k > 200.0 {
+            return sum.0;
+        }
+        let (above, below) = ratio(k);
+        term = term
+            .mul(square)
+            .mul(Double(above, 0.0))
+            .div(Double(below, 0.0));
+        k += 1.0;
+    }
+}
+
 /// The integral of the Struve function `H0` from 0 to `x`.
 pub fn itstruve0(x: f64) -> f64 {
     let x = x.abs();
-    let near = |x: f64| {
+    if x <= STRUVE_FAR {
         let ratio = |k: f64| {
-            -x * x / ((2.0 * k + 3.0) * (2.0 * k + 3.0)) * (2.0 * k + 2.0) / (2.0 * k + 4.0)
+            let odd = 2.0 * k + 3.0;
+            (2.0 * k + 2.0, odd * odd * (2.0 * k + 4.0))
         };
-        series(x * x / PI, ratio, |_| 1.0)
-    };
-    if x <= NEAR {
-        near(x)
-    } else if x <= STRUVE_FAR {
-        near(NEAR) + quadrature(|t| struve(0.0, t), NEAR, x, 2.0)
+        x * x / PI * precise_series(x, ratio, |_| 1.0)
     } else if x.is_infinite() || x.is_nan() {
         x
     } else {
@@ -288,14 +307,9 @@ pub fn it2struve0(x: f64) -> f64 {
     if x < 0.0 {
         return PI - it2struve0(-x);
     }
-    let near = |x: f64| {
-        let ratio = |k: f64| -x * x / ((2.0 * k + 3.0) * (2.0 * k + 3.0));
-        FRAC_PI_2 - series(FRAC_2_PI * x, ratio, |k| 1.0 / (2.0 * k + 1.0))
-    };
-    if x <= NEAR {
-        near(x)
-    } else if x <= STRUVE_FAR {
-        near(NEAR) - quadrature(|t| struve(0.0, t) / t, NEAR, x, 2.0)
+    if x <= STRUVE_FAR {
+        let ratio = |k: f64| (1.0, (2.0 * k + 3.0) * (2.0 * k + 3.0));
+        FRAC_PI_2 - FRAC_2_PI * x * precise_series(x, ratio, |k| 2.0 * k + 1.0)
     } else if x.is_nan() {
         x
     } else if x.is_infinite() {
@@ -320,8 +334,36 @@ pub fn itmodstruve0(x: f64) -> f64 {
     series(x * x / PI, ratio, |_| 1.0)
 }
 
+/// Up to here the integrals of the Airy functions are their power series.
+const AIRY_NEAR: f64 = 4.0;
 /// From where the integrals of `Ai(-t)` and `Bi(-t)` are taken by their tails.
 const AIRY_FAR: f64 = 10.0;
+
+/// The integrals from 0 to `x` of the two series of which `Ai` and `Bi` are made (DLMF 9.4), times
+/// `Ai(0)` and `-Ai'(0)`.
+fn airy_series(x: f64) -> (f64, f64) {
+    let cube = x * x * x;
+    let (mut f, mut g) = (x, 0.5 * x * x);
+    let (mut sum_f, mut sum_g) = (f, g);
+    let mut k = 0.0;
+    loop {
+        let t = 3.0 * k;
+        f *= (t + 1.0) * cube / ((t + 2.0) * (t + 3.0) * (t + 4.0));
+        g *= (t + 2.0) * cube / ((t + 3.0) * (t + 4.0) * (t + 5.0));
+        sum_f += f;
+        sum_g += g;
+        if k > 2.0 && f.abs() <= 1e-18 * sum_f.abs() && g.abs() <= 1e-18 * sum_g.abs()
+            || !sum_f.is_finite()
+        {
+            break;
+        }
+        k += 1.0;
+    }
+    (
+        0.355_028_053_887_817_2 * sum_f,
+        0.258_819_403_792_806_8 * sum_g,
+    )
+}
 
 /// The integrals from 0 to `x` of `Ai(t)`, `Bi(t)`, `Ai(-t)` and `Bi(-t)`.
 pub fn itairy(x: f64) -> [f64; 4] {
@@ -332,33 +374,50 @@ pub fn itairy(x: f64) -> [f64; 4] {
     if x.is_nan() {
         return [x; 4];
     }
-    let ai = if x > 30.0 {
+    let root = 3f64.sqrt();
+    let zeta = 2.0 / 3.0 * x * x.sqrt();
+    let ai = if x <= AIRY_NEAR {
+        let (f, g) = airy_series(x);
+        f - g
+    } else if x > 30.0 {
         1.0 / 3.0
     } else {
-        quadrature(|t| airy(t)[0], 0.0, x, 1.0)
+        // The tail is that of `K_{1/3}` from `zeta` on.
+        let tail: f64 = LAGUERRE
+            .iter()
+            .map(|&(s, w)| w * kve(1.0 / 3.0, zeta + s))
+            .sum();
+        1.0 / 3.0 - (-zeta).exp() * tail / (PI * root)
     };
-    // `Bi` grows so fast that only the end of a long interval counts.
+    // The terms of `Bi` are all positive, so its series serves as far as it is finite.
     let bi = if x > 110.0 {
         f64::INFINITY
     } else {
-        let from = if x > AIRY_FAR {
-            x - 40.0 / x.sqrt()
-        } else {
-            0.0
-        };
-        quadrature(|t| airy(t)[2], from.max(0.0), x, 1.0 / x.max(1.0).sqrt())
+        let (f, g) = airy_series(x);
+        root * (f + g)
     };
     let (minus_a, minus_b) = if x <= AIRY_FAR {
-        (
-            quadrature(|t| airy(-t)[0], 0.0, x, 0.5),
-            quadrature(|t| airy(-t)[2], 0.0, x, 0.5),
-        )
+        let near = x.min(AIRY_NEAR);
+        let (f, g) = airy_series(-near);
+        let (mut a, mut b) = (g - f, -root * (f + g));
+        if x > near {
+            let pieces = ((x - near) / 2.0).ceil();
+            let half = 0.5 * (x - near) / pieces;
+            for i in 0..pieces as usize {
+                let middle = near + half * (2 * i + 1) as f64;
+                for &(t, w) in LEGENDRE.iter() {
+                    let [ai, _, bi, _] = airy(-(middle + half * t));
+                    a += w * half * ai;
+                    b += w * half * bi;
+                }
+            }
+        }
+        (a, b)
     } else if x.is_infinite() {
         (2.0 / 3.0, 0.0)
     } else {
-        let zeta = 2.0 / 3.0 * x * x.sqrt();
-        let turn = c64::new(3f64.sqrt() / 2.0, 0.5);
-        let t = turn * hankel_tail(1.0 / 3.0, zeta, 0) / 3f64.sqrt();
+        let turn = c64::new(root / 2.0, 0.5);
+        let t = turn * hankel_tail(1.0 / 3.0, zeta, 0) / root;
         (2.0 / 3.0 - t.re, t.im)
     };
     [ai, bi, minus_a, minus_b]

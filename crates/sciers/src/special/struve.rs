@@ -12,24 +12,24 @@ const GOOD_EPS: f64 = 1e-12;
 
 /// A number of twice the precision, as the sum of two.
 #[derive(Clone, Copy)]
-struct Double(f64, f64);
+pub(super) struct Double(pub(super) f64, pub(super) f64);
 
 impl Double {
-    fn sum(a: f64, b: f64) -> Self {
+    pub(super) fn sum(a: f64, b: f64) -> Self {
         let s = a + b;
         let v = s - a;
         Double(s, (a - (s - v)) + (b - v))
     }
-    fn add(self, o: Double) -> Self {
+    pub(super) fn add(self, o: Double) -> Self {
         let s = Double::sum(self.0, o.0);
         Double::sum(s.0, s.1 + self.1 + o.1)
     }
-    fn mul(self, o: Double) -> Self {
+    pub(super) fn mul(self, o: Double) -> Self {
         let p = self.0 * o.0;
         let e = self.0.mul_add(o.0, -p) + self.0 * o.1 + self.1 * o.0;
         Double::sum(p, e)
     }
-    fn div(self, o: Double) -> Self {
+    pub(super) fn div(self, o: Double) -> Self {
         let q = self.0 / o.0;
         let r = self.add(o.mul(Double(-q, 0.0)));
         Double::sum(q, r.0 / o.0)
