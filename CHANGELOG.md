@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `optimize`: all the methods of `minimize` (`dogleg`, the `trust-` ones, `trust-constr`, `TNC`, `COBYLA`, `COBYQA`),
+  `HessianUpdateStrategy`, `BFGS`, `SR1`, `fmin_cobyla`, `fmin_tnc`, `method="dogbox"` in least squares and the
+  complex step `"cs"`.
 - `optimize`: `linprog` and `milp` with a sparse bounded-variable simplex and branch and bound in Rust (not HiGHS),
   `linear_sum_assignment`, `quadratic_assignment` and `isotonic_regression`.
 - `special`: inverses of the distributions, the noncentral chi-square, F and t distributions, `kolmogorov`,
