@@ -8,8 +8,7 @@ import numers as _nm
 from ... import optimize as _optimize
 from ... import special as _sc
 from . import _continuous
-from ._continuous import (_call_super_mom, _check_fit_input_parameters, _positive, cauchy, gamma,
-                          weibull_min)
+from ._continuous import _call_super_mom, _check_fit_input_parameters, _positive, cauchy, gamma, weibull_min
 from ._core import from_core
 from ._infrastructure import _ShapeInfo, _skew, rv_continuous
 

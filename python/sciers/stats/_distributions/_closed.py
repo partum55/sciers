@@ -9,8 +9,7 @@ from ... import integrate as _integrate
 from ... import optimize as _optimize
 from ... import special as _sc
 from . import _continuous
-from ._continuous import _call_super_mom, _check_fit_input_parameters, _positive, chi, gamma, laplace, \
-    pareto
+from ._continuous import _call_super_mom, _check_fit_input_parameters, _positive, chi, gamma, laplace, pareto
 from ._core import from_core
 from ._elementary import _from_zero, _NoShapes, _OneShape, _real
 from ._infrastructure import _ShapeInfo, rv_continuous
@@ -86,7 +85,7 @@ class invweibull_gen(_OneShape):
 
 class _Johnson(rv_continuous):
     def _argcheck(self, a, b):
-        return (b > 0) & (a == a)
+        return (b > 0) & ~_nm.isnan(a)
 
     def _shape_info(self):
         return [_real("a"), _positive("b")]

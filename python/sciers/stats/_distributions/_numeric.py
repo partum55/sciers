@@ -7,8 +7,8 @@ import numers as _nm
 
 from ... import optimize as _optimize
 from ... import special as _sc
-from ._continuous import _call_super_mom, _check_fit_input_parameters, _positive, beta, chi2, gamma, norm
 from ._closed import invgauss
+from ._continuous import _call_super_mom, _check_fit_input_parameters, _positive, chi2, norm
 from ._core import call, from_core
 from ._elementary import _from_zero, _NoShapes, _OneShape, _real
 from ._infrastructure import _ShapeInfo, _skew, _vectorize_rvs_over_shapes, rv_continuous
@@ -108,7 +108,7 @@ class gausshyper_gen(rv_continuous):
     """Gauss's hypergeometric distribution."""
 
     def _argcheck(self, a, b, c, z):
-        return (a > 0) & (b > 0) & (c == c) & (z > -1)
+        return (a > 0) & (b > 0) & ~_nm.isnan(c) & (z > -1)
 
     def _shape_info(self):
         return [_positive("a"), _positive("b"), _real("c"), _ShapeInfo("z", False, (-1, _nm.inf), (False, False))]
@@ -157,7 +157,7 @@ class geninvgauss_gen(rv_continuous):
     """The generalized inverse Gaussian distribution."""
 
     def _argcheck(self, p, b):
-        return (p == p) & (b > 0)
+        return ~_nm.isnan(p) & (b > 0)
 
     def _shape_info(self):
         return [_real("p"), _positive("b")]
@@ -388,7 +388,7 @@ class nct_gen(rv_continuous):
     """The noncentral Student's t distribution."""
 
     def _argcheck(self, df, nc):
-        return (df > 0) & (nc == nc)
+        return (df > 0) & ~_nm.isnan(nc)
 
     def _shape_info(self):
         return [_positive("df"), _real("nc")]

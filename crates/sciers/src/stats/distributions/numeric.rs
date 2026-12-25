@@ -755,7 +755,12 @@ impl Kernel for Argus {
     fn summary(&self) -> [f64; 4] {
         let chi = self.chi;
         let phi = argus_phi(chi);
-        let mean = (PI / 8.0).sqrt() * chi * ive(1.0, chi * chi / 4.0) / phi;
+        // Both parts of the quotient underflow near 0, where the limit is `3 pi / 16`.
+        let mean = if chi < 1e-5 {
+            3.0 * PI / 16.0
+        } else {
+            (PI / 8.0).sqrt() * chi * ive(1.0, chi * chi / 4.0) / phi
+        };
         // The raw second moment, by its series where the formula cancels.
         let second = if chi > 0.1 {
             1.0 - 3.0 / (chi * chi) + chi * norm_log_density(chi).exp() / phi
