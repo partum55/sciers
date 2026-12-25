@@ -49,6 +49,9 @@ pub enum InitialPopulation {
     Random,
     /// These points, row after row, clipped to the bounds; at least five.
     Points(Vec<f64>),
+    /// These points of the unit cube, such as a Sobol' or Halton sample of
+    /// [`statistics`](crate::stats::statistics), row after row; at least five.
+    Unit(Vec<f64>),
 }
 
 /// Settings of [`differential_evolution`]; the defaults are SciPy's.
@@ -621,7 +624,7 @@ pub fn differential_evolution(
         .filter(|&j| bounds.lower[j] != bounds.upper[j])
         .count();
     let s = match &options.initial {
-        InitialPopulation::Points(points) => {
+        InitialPopulation::Points(points) | InitialPopulation::Unit(points) => {
             if points.len() % n != 0 || points.len() / n < 5 {
                 return Err(value(
                     "The population supplied needs to have shape (S, len(x)), where S > 4.",
@@ -672,6 +675,7 @@ pub fn differential_evolution(
             .into_iter()
             .map(|v| v.clamp(0.0, 1.0))
             .collect(),
+        InitialPopulation::Unit(points) => points.iter().map(|v| v.clamp(0.0, 1.0)).collect(),
     };
     if let Some(x0) = &options.x0 {
         let unit = if x0.len() == n {

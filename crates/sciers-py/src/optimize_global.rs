@@ -6,7 +6,7 @@ use std::time::Duration;
 use numers::Array;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyTuple};
 use sciers::optimize::{
     self, Annealing, AnnealingOptions, AnnealingStop, Basin, BasinOptions, BasinStop, Bounds,
     DirectOptions, DirectProblem, DirectStop, Draws, Evolution, EvolutionOptions, EvolutionStatus,
@@ -201,7 +201,11 @@ fn differential_evolution<'py>(
     let initial = match initial.extract::<String>() {
         Ok(name) if name == "random" => InitialPopulation::Random,
         Ok(_) => InitialPopulation::LatinHypercube,
-        Err(_) => InitialPopulation::Points(floats(&initial)?),
+        // A tuple holds points of the unit cube.
+        Err(_) => match initial.cast::<PyTuple>() {
+            Ok(unit) => InitialPopulation::Unit(floats(&unit.get_item(0)?)?),
+            Err(_) => InitialPopulation::Points(floats(&initial)?),
+        },
     };
     let options = EvolutionOptions {
         strategy,

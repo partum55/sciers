@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from numers import Array
 
@@ -13,10 +13,18 @@ type _Bound = float | Callable[..., float]
 type _Method = Literal["RK23", "RK45", "DOP853", "Radau", "BDF"] | type[OdeSolver]
 
 __all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
-           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "quad", "romb",
-           "simpson", "solve_ivp", "tplquad", "trapezoid"]
+           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "nsum", "qmc_quad", "quad", "romb",
+           "simpson", "solve_ivp", "tanhsinh", "tplquad", "trapezoid"]
 
 class IntegrationWarning(UserWarning): ...
+
+def tanhsinh(f: _Function, a: _ArrayLike, b: _ArrayLike, *, args: Any = (), kwargs: dict[str, Any] | None = None,
+             log: bool = False, maxlevel: int | None = None, minlevel: int = 2, atol: float | None = None,
+             rtol: float | None = None, preserve_shape: bool = False,
+             callback: _Function | None = None) -> OptimizeResult: ...
+def nsum(f: _Function, a: _ArrayLike, b: _ArrayLike, *, step: _ArrayLike = 1, args: Any = (),
+         kwargs: dict[str, Any] | None = None, log: bool = False, maxterms: int = 1048576,
+         tolerances: dict[str, float] | None = None) -> OptimizeResult: ...
 
 def trapezoid(y: _ArrayLike, x: _ArrayLike | None = None, dx: float = 1.0, axis: int = -1) -> Any: ...
 def cumulative_trapezoid(y: _ArrayLike, x: _ArrayLike | None = None, dx: float = 1.0, axis: int = -1,
@@ -112,3 +120,10 @@ def solve_ivp(fun: _Function, t_span: tuple[float, float] | Sequence[float], y0:
               *, rtol: _ArrayLike = 1e-3, atol: _ArrayLike = 1e-6, max_step: float = ..., first_step: float | None = None,
               jac: _ArrayLike | sparray | spmatrix | _Function | None = None,
               jac_sparsity: _ArrayLike | sparray | spmatrix | None = None, **options: Any) -> OdeResult: ...
+
+class QMCQuadResult(NamedTuple):
+    integral: Any
+    standard_error: Any
+
+def qmc_quad(func: _Function, a: _ArrayLike, b: _ArrayLike, *, n_estimates: int = 8, n_points: int = 1024,
+             qrng: Any = None, log: bool = False) -> QMCQuadResult: ...

@@ -1,5 +1,6 @@
 //! Sums of exponentials along axes, without overflow.
 
+use faer::c64;
 use numers::{Array, Error, Result, normalize_axes};
 
 use crate::field::{load, store, with_field, work_dtype};
@@ -28,9 +29,13 @@ fn real(arrays: &[&Array]) -> Result<numers::DType> {
 }
 
 /// `scipy.special.logsumexp`: `ln(sum(b * exp(a)))` over the axes, or over all of them, and the
-/// sign of the sum. The logarithm is that of its magnitude.
+/// sign of the sum. The logarithm is that of its magnitude. Of complex numbers the sign is the phase of the sum,
+/// a complex number of magnitude 1.
 pub fn logsumexp(a: &Array, axes: Option<&[isize]>, b: Option<&Array>) -> Result<(Array, Array)> {
     let inputs: Vec<&Array> = [Some(a), b].into_iter().flatten().collect();
+    if inputs.iter().any(|x| x.dtype().is_complex()) {
+        return complex_logsumexp(a, axes, b, work_dtype(&inputs)?);
+    }
     let dtype = real(&inputs)?;
     let shape = match b {
         Some(b) => numers::broadcast_shapes(a.shape(), b.shape())?.to_vec(),
@@ -60,6 +65,100 @@ pub fn logsumexp(a: &Array, axes: Option<&[isize]>, b: Option<&Array>) -> Result
         })
     };
     Ok((save(out)?, save(signs)?))
+}
+
+fn complex_logsumexp(
+    a: &Array,
+    axes: Option<&[isize]>,
+    b: Option<&Array>,
+    dtype: numers::DType,
+) -> Result<(Array, Array)> {
+    let shape = match b {
+        Some(b) => numers::broadcast_shapes(a.shape(), b.shape())?.to_vec(),
+        None => a.shape().to_vec(),
+    };
+    let (a, rest, _) = lanes(&a.broadcast_to(&shape)?, axes)?;
+    let b = b
+        .map(|b| Ok::<_, Error>(lanes(&b.broadcast_to(&shape)?, axes)?.0))
+        .transpose()?;
+    let count: usize = rest.iter().product();
+    let size = a.len().checked_div(count).unwrap_or(0);
+    let av = load::<c64>(&a, a.shape())?;
+    let bv = b.map(|b| load::<c64>(&b, b.shape())).transpose()?;
+    let (mut out, mut signs) = (Vec::with_capacity(count), Vec::with_capacity(count));
+    for i in 0..count {
+        let lane = &av[i * size..][..size];
+        let (y, sign) = match &bv {
+            Some(b) => complex_lane_sum(lane, |k| b[i * size + k]),
+            None => complex_lane_sum(lane, |_| c64::new(1.0, 0.0)),
+        };
+        out.push(y);
+        signs.push(sign);
+    }
+    let y = with_field!(dtype, T => {
+        store::<T>(out.into_iter().map(|y| <T as crate::field::Field>::parts(y, 0.0)).collect(), &rest)
+    })?;
+    let signs = with_field!(dtype, T => {
+        store::<T>(signs.into_iter().map(|s| <T as crate::field::Field>::parts(s.re, s.im)).collect(), &rest)
+    })?;
+    Ok((y, signs))
+}
+
+/// The logarithm of the magnitude of `sum(b * exp(a))` and its phase.
+fn complex_lane_sum(a: &[c64], b: impl Fn(usize) -> c64) -> (f64, c64) {
+    let zero = c64::new(0.0, 0.0);
+    let counted = |k: &usize| b(*k) != zero;
+    // As NumPy orders complex numbers for this: by the real part, with NaN above all.
+    let top = (0..a.len())
+        .filter(counted)
+        .fold(f64::NEG_INFINITY, |m, k| {
+            if a[k].re.is_nan() || m.is_nan() {
+                f64::NAN
+            } else {
+                m.max(a[k].re)
+            }
+        });
+    // Where the largest is not finite, so is every scaled sum: the plain one says which way.
+    let scale = if top.is_finite() { top } else { 0.0 };
+    let (mut large, mut small) = (zero, zero);
+    for k in (0..a.len()).filter(counted) {
+        let x = a[k] - c64::new(scale, 0.0);
+        let power = if x.im == 0.0 {
+            c64::new(x.re.exp(), 0.0)
+        } else {
+            x.exp()
+        };
+        // A real weight scales the parts: as a complex one it would turn `inf + 0j` into `inf + nan j`.
+        let weight = b(k);
+        let term = if weight.im == 0.0 {
+            power * weight.re
+        } else {
+            weight * power
+        };
+        if a[k].re == top {
+            large += term;
+        } else {
+            small += term;
+        }
+    }
+    let total = large + small;
+    if total == zero {
+        return (f64::NEG_INFINITY, zero);
+    }
+    let ratio = small / large;
+    // The logarithm of the largest term, then that of 1 plus the others over it, which loses no digits.
+    let ln = if top.is_finite() && large != zero && ratio.norm() < 0.5 {
+        let (x, y) = (ratio.re, ratio.im);
+        large.norm().ln() + 0.5 * (2.0 * x + x * x + y * y).ln_1p()
+    } else {
+        total.norm().ln()
+    };
+    let phase = if total.norm().is_finite() {
+        total / total.norm()
+    } else {
+        c64::from_polar(1.0, total.arg())
+    };
+    (ln + scale, phase)
 }
 
 fn lane_sum(a: &[f64], b: impl Fn(usize) -> f64) -> (f64, f64) {

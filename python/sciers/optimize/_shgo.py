@@ -65,8 +65,8 @@ def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None,
     if isinstance(sampling_method, str) and sampling_method not in ("halton", "sobol", "simplicial"):
         raise ValueError("Unknown sampling_method specified. Valid methods: halton, sobol, simplicial")
     if sampling_method != "simplicial":
-        raise NotImplementedError("shgo: only sampling_method='simplicial' is implemented; 'sobol' and 'halton' need "
-                                  "scipy.stats.qmc, and points of your own need scipy.spatial.Delaunay")
+        raise NotImplementedError("shgo: only sampling_method='simplicial' is implemented; 'sobol', 'halton' and points "
+                                  "of your own need scipy.spatial.Delaunay")
     kwargs = dict(minimizer_kwargs or {})
     options = None if options is None else dict(options)
     if options is not None and options.get("jac") is True:

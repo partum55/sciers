@@ -32,6 +32,7 @@ mod ivp;
 pub(crate) use ivp::Pattern;
 mod quadpack;
 mod samples;
+mod tanhsinh;
 
 pub use gauss::{fixed_quad, gauss_legendre, newton_cotes};
 pub use ivp::{
@@ -40,6 +41,7 @@ pub use ivp::{
 };
 pub use quadpack::{Quad, QuadOptions, QuadStatus, Subdivision, quad};
 pub use samples::{Spacing, cumulative_simpson, cumulative_trapezoid, romb, simpson, trapezoid};
+pub use tanhsinh::{Integral, NsumOptions, Sum, TanhSinhOptions, center, nsum, tanhsinh};
 
 use numers::Error;
 

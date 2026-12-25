@@ -28,7 +28,7 @@ import xml.etree.ElementTree as ET
 import scipy
 
 MODULES = [
-    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature", "interpolate/test_bsplines",
+    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature", "integrate/test_tanhsinh", "interpolate/test_bsplines",
     "interpolate/test_fitpack", "interpolate/test_fitpack2", "interpolate/test_interpolate",
     "interpolate/test_ndgriddata", "interpolate/test_polyint", "interpolate/test_rbfinterp", "interpolate/test_rgi",
     "linalg/test_basic", "linalg/test_batch", "linalg/test_cythonized_array_utils", "linalg/test_decomp",
@@ -46,7 +46,7 @@ def new_modules():
     root, found = pathlib.Path(scipy.__file__).parent, []
     for package, parts in {"optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
                            "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
-                           "sparse": ["linalg", "csgraph"]}.items():
+                           "sparse": ["linalg", "csgraph"], "stats": [], "differentiate": []}.items():
         names = [package, *(f"{package}.{p}" for p in parts)]
         ours = [importlib.import_module(f"sciers.{n}") for n in names]
         if any(callable(getattr(m, key)) for m in ours for key in m.__all__):
@@ -104,8 +104,8 @@ def run_part(module, swap, folder, part=0, select=None):
     return results
 
 
-SUBMODULES = ["cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
-              "spatial.transform"]
+SUBMODULES = ["optimize.elementwise", "cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
+              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc", "stats.sampling", "stats.distributions"]
 HEAD = """# Progress
 
 How much of SciPy {version} works on sciers, written by `python tests/scipy_suite.py --progress`.
@@ -123,7 +123,7 @@ How much of SciPy {version} works on sciers, written by `python tests/scipy_suit
 def functions():
     """The public functions and classes of each module of SciPy, and how many of them sciers has."""
     modules = [m.name for m in pkgutil.iter_modules(scipy.__path__, "scipy.") if m.ispkg and "._" not in m.name]
-    counts = {}
+    counts, seen = {}, set()
     for name in modules + ["scipy." + m for m in SUBMODULES]:
         theirs, package = importlib.import_module(name), name.split(".")[1]
         try:
@@ -137,8 +137,10 @@ def functions():
                 continue
             # A deprecated argument is noted in the same way, but names the argument.
             notes = re.findall(r"^\.\. deprecated::.*\n(.*)", inspect.getdoc(x) or "", re.MULTILINE)
-            if any("argument" not in note for note in notes):
+            # stats.distributions and its like export the same objects a second time.
+            if any("argument" not in note for note in notes) or (key, id(x)) in seen:
                 continue
+            seen.add((key, id(x)))
             total, done = total + 1, done + (key in ours)
         counts[package] = total, done
     return counts
