@@ -58,6 +58,17 @@ def _arrays(name, args, has_complex=False, takes_complex=False):
     return [_nm.asarray(a, dtype=dtype) for a in args]
 
 
+def _hidden(args, result):
+    """``result``, which hides what a masked array among ``args`` hides, as with the ufuncs of NumPy."""
+    masks = [a.mask for a in args if isinstance(a, _nm.ma.MaskedArray)]
+    if not masks:
+        return result
+    mask = _nm.False_
+    for m in masks:
+        mask = mask | m
+    return _nm.ma.masked_array(result, _nm.broadcast_to(mask, result.shape).copy())
+
+
 def _into(result, out):
     if out is None:
         return result[()]
@@ -75,8 +86,8 @@ def _call(name, *args, has_complex=False, takes_complex=False, out=None):
         _errors.check(name, arrays, result[0] if isinstance(result, tuple) else result)
     if isinstance(result, tuple):
         out = (None,) * len(result) if out is None else out
-        return tuple(_into(r, o) for r, o in zip(result, out, strict=True))
-    return _into(result, out)
+        return tuple(_into(_hidden(args, r), o) for r, o in zip(result, out, strict=True))
+    return _into(_hidden(args, result), out)
 
 
 def _elementwise(name, args, doc, has_complex=False, takes_complex=False, results=1, order=False):

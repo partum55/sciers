@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 - `stats`: `bootstrap`, `permutation_test`, `monte_carlo_test`, `stats.qmc`, `sobol_indices`, `fit`, `ecdf`,
   `logrank`, `CensoredData`, probability plots and graph correlation; `integrate.qmc_quad`, and `sobol` and `halton`
   starts of `differential_evolution`.
+- `stats`: `contingency` and `mstats`.
+- The functions of every element in `special` keep the mask of a masked array.
 - `special.logsumexp` of complex numbers.
 - `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.
 

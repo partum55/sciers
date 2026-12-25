@@ -427,7 +427,8 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **Arrays of exact integers are `int64`**: beyond it, `factorial2`, `factorialk` and `stirling2` raise
   `NotImplementedError` where SciPy gives objects, as `factorial` does beyond 20!. Scalars are exact at every size.
 - **NumPy's `longdouble` is not read.**
-- **The mask of masked arrays** is dropped, so SciPy's three tests of `mstats` t tests of fully masked data fail.
+- **Masked arrays**: the functions of every element give a masked array that hides what their arguments hide. The
+  others drop the mask.
 - **Noncentral distributions** have their values deep in the tails, where some of SciPy's are 0, NaN or wrong. The
   chi-square and F ones are NaN for a noncentrality above 2e9.
 - **Their inverses, and others**, give the root where SciPy gives the bound of its search although there is one. Where
@@ -897,8 +898,8 @@ Differences:
 
 The functions of `scipy.stats` that describe samples, transform them and estimate from them, its tests of hypotheses and
 measures of association with SciPy's `axis`, `nan_policy`, `keepdims` and masked arrays, the resampling methods, fits of
-distributions, survival analysis and `scipy.stats.qmc`. The engines, resampling and tests give SciPy's numbers for a
-seed, but where noted.
+distributions, survival analysis, `scipy.stats.qmc`, `scipy.stats.contingency` and `scipy.stats.mstats`, the
+statistics of masked arrays. The engines, resampling and tests give SciPy's numbers for a seed, but where noted.
 
 Differences from SciPy:
 
@@ -915,9 +916,8 @@ Differences from SciPy:
   raise `MemoryError` where SciPy's views of it would do.
 - `boxcox_llf` and `yeojohnson_llf` of a huge or tiny parameter give the likelihood, computed in logarithms, where SciPy
   overflows to NaN or infinity.
-- Results that are sums can differ from SciPy's in the last digits. Three tests of SciPy ask for more than that: of
-  `gaussian_kde` to 6e-14, of `yeojohnson_llf` to 1e-15, and of `skewtest` against `mstats` to 1e-14, where NumPy adds
-  a column of an array value by value and sciers adds it in pairs, which is nearer the true sum.
+- Results that are sums can differ from SciPy's in the last digits. Two tests of SciPy ask for more than that: of
+  `gaussian_kde` to 6e-14 and of `yeojohnson_llf` to 1e-15.
 - `binned_statistic*` knows the functions of numers, such as `nm.std`, as it knows their names. Those of NumPy are
   called like any function: `np.std` of complex values then gives a complex array.
 - `dunnett` integrates the multivariate t distribution by quadrature, where SciPy uses random points good to about
@@ -951,6 +951,16 @@ Differences from SciPy:
 - The functions of `ecdf` give NaN at NaN, where SciPy's give the value of the last step.
 - The statistic of `fisher_exact` by a resampling `method`, the probability of the table, can differ from SciPy's in
   the last bits, those of `gammaln`.
+- The interval of `odds_ratio` is solved with the distribution function of sciers, which is exact to 1e-15 where
+  SciPy's is off by up to 3e-10 (by mpmath). Six cases of a test of SciPy check it with SciPy's own.
+- In `mstats`, what is masked stays out where SciPy lets it in: `winsorize` gives masked values back masked (SciPy
+  unmasks and replaces them), `trimmed_stde` takes the winsorized values of what is not masked, and `tvar` of a masked
+  array that hides nothing is its variance (SciPy divides by zero). `hdquantiles_sd` of one value is
+  NaN (SciPy gives 0). `mjci` of equal values is 0, where rounding can
+  give SciPy NaN.
+- Among equal values, `mstats.trimr`, `winsorize` and `plotting_positions` take them in the order of the data; SciPy
+  in that of its sort, so another of them can be masked, or have another position.
+- Where a statistic of `mstats` is not defined, or the data have NaN, the result can be NaN where `numpy.ma` masks it.
 - The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
   caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
   no warning of an integral that did not converge. A few tests of SciPy use it.
