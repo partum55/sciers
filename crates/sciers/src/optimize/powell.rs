@@ -223,6 +223,7 @@ pub fn powell(
         corrections: None,
         simplex: None,
         directions: Some(Array::from_vec(directions.concat(), &[n, n])?),
+        hess: None,
         nit,
         nfev: f.calls,
         njev: 0,

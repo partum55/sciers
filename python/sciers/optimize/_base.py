@@ -18,6 +18,7 @@ from ..sparse import issparse as _issparse
 from ..sparse.linalg import LinearOperator as _LinearOperator
 from ..sparse.linalg import aslinearoperator as _aslinearoperator
 from ..sparse.linalg._interface import _native
+from ._hessian import BFGS, HessianUpdateStrategy
 
 __all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
            "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
@@ -114,7 +115,8 @@ class NonlinearConstraint:
 
     def __init__(self, fun, lb, ub, jac="2-point", hess=None, keep_feasible=False, finite_diff_rel_step=None,
                  finite_diff_jac_sparsity=None):
-        self.fun, self.lb, self.ub, self.jac, self.hess = fun, lb, ub, jac, hess
+        self.fun, self.lb, self.ub, self.jac = fun, lb, ub, jac
+        self.hess = BFGS() if hess is None else hess
         self.keep_feasible, self.finite_diff_rel_step = keep_feasible, finite_diff_rel_step
         self.finite_diff_jac_sparsity = finite_diff_jac_sparsity
 
@@ -157,8 +159,6 @@ def _limits(bounds, n):
 
 
 def _steps(method, abs_step=None, rel_step=None):
-    if method == "cs":
-        raise NotImplementedError("the complex step ('cs') is not implemented")
     if method not in _FD_METHODS:
         raise ValueError(f"Unknown method '{method}'.")
 
@@ -166,6 +166,49 @@ def _steps(method, abs_step=None, rel_step=None):
         return None if s is None else _nm.atleast_1d(_nm.asarray(s, dtype=float)).tolist()
 
     return method, several(abs_step), several(rel_step)
+
+
+class _ComplexStep:
+    """The derivative of ``f`` by the complex step, ``Im f(x + ih) / h``: exact to rounding where ``f`` is analytic.
+
+    Called as ``f`` is; ``calls`` counts the calls of ``f``.
+    """
+
+    def __init__(self, f, rel_step=None):
+        self.f, self.rel_step, self.calls = f, rel_step, 0
+
+    def __call__(self, x, *args, **kwargs):
+        x = _nm.atleast_1d(_nm.asarray(x, dtype=float))
+        values = x.tolist()
+        signs = [1.0 if v >= 0 else -1.0 for v in values]
+        steps = [_STEP * sign * max(1.0, abs(v)) for sign, v in zip(signs, values, strict=True)]
+        if self.rel_step is not None:
+            given = _floats(self.rel_step, len(values), "`rel_step`")
+            relative = (r * sign * abs(v) for r, sign, v in zip(given, signs, values, strict=True))
+            steps = [h if v + h != v else default for h, v, default in zip(relative, values, steps, strict=True)]
+        columns = []
+        for i, h in enumerate(steps):
+            z = x.astype(complex)
+            z[i] += 1j * h
+            self.calls += 1
+            columns.append(_nm.asarray(self.f(z, *args, **kwargs)).imag / h)
+        return _nm.stack(columns, axis=-1)
+
+
+class _ProductByStep:
+    """The product of the Hessian with ``p``, by a complex step of the gradient along ``p``; ``calls`` counts them."""
+
+    def __init__(self, gradient):
+        self.gradient, self.calls = gradient, 0
+
+    def __call__(self, x, p, *args):
+        x, p = _nm.asarray(x, dtype=float), _nm.asarray(p, dtype=float)
+        length = float(_nm.linalg.norm(p))
+        if length == 0:
+            return _nm.zeros_like(x)
+        h = _STEP / length
+        self.calls += 1
+        return _nm.asarray(self.gradient(x + 1j * h * p, *args)).imag / h
 
 
 def _unknown(options):
@@ -490,6 +533,7 @@ _LBFGSB_MESSAGES = {
     "maxiter": "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT",
     "precision": "ABNORMAL: no lower point was found along the search direction",
 }
+_REGION = ("dogleg", "trust-ncg", "trust-exact", "trust-krylov")
 _CODES = {
     "nelder-mead": {"maxfev": 1, "maxiter": 2},
     "bfgs": {"maxiter": 1, "precision": 2, "nan": 3},
@@ -498,8 +542,54 @@ _CODES = {
     "powell": {"maxfev": 1, "maxiter": 2, "nan": 3, "out of bounds": 4},
     "newton-cg": {"maxiter": 1, "precision": 2, "nan": 3, "not convex": 3},
     "slsqp": {},
+    "trust-constr": {},
+    "cobyla": {},
+    "cobyqa": {},
+    "tnc": {},
+    **{name: {"maxiter": 1, "precision": 2, "not convex": 3} for name in _REGION},
 }
-_MISSING_METHODS = ("tnc", "cobyla", "cobyqa", "trust-constr", "dogleg", "trust-ncg", "trust-exact", "trust-krylov")
+
+
+_REGION_MESSAGES = ("Optimization terminated successfully.", "Maximum number of iterations has been exceeded.",
+                    "A bad approximation caused failure to predict improvement.",
+                    "A linalg error occurred, such as a non-psd Hessian.")
+
+
+def _trust_region(key, f, x0, jac, hess, hessp, args, call, tol, options):
+    """``_optimize.trust_region`` with the arguments and options of ``minimize``."""
+    if jac is None:
+        what = {"dogleg": "dogleg minimization", "trust-ncg": "Newton-CG trust-region minimization",
+                "trust-exact": "trust region exact minimization.", "trust-krylov": "trust region exact minimization."}
+        raise ValueError(f"Jacobian is required for {what[key]}")
+    if key in ("dogleg", "trust-exact") and not callable(hess):
+        what = "Hessian is" if key == "dogleg" else "Hessian matrix is"
+        end = "dogleg minimization" if key == "dogleg" else "trust region exact minimization."
+        raise ValueError(f"{what} required for {end}")
+    if hess is None and hessp is None:
+        end = "Newton-CG trust-region" if key == "trust-ncg" else "Krylov trust-region"
+        raise ValueError(f"Either the Hessian or the Hessian-vector product is required for {end} minimization")
+    workers = options.pop("workers", None)
+    del workers  # accepted, and changes nothing
+    arguments = [options.pop("initial_trust_radius", 1.0), options.pop("max_trust_radius", 1000.0),
+                 options.pop("eta", 0.15), options.pop("gtol", 1e-4 if tol is None else tol),
+                 _limit(options.pop("maxiter", None)), _limit(options.pop("subproblem_maxiter", None)),
+                 options.pop("inexact", True)]
+    _unknown(options)
+    curvature = _curvature(hess, None if key in ("dogleg", "trust-exact") else hessp, args)
+    return _optimize.trust_region(key, f, x0, jac, _steps("2-point"), curvature, call, *arguments)
+
+
+def _curvature(hess, hessp, args):
+    """The kind and the object of the Hessian for the core, from ``hess`` and ``hessp``."""
+    if callable(hessp):
+        return "product", (lambda x, p: hessp(x, p, *args))
+    if callable(hess):
+        return "matrix", (lambda x: _dense(hess(x, *args)))
+    if isinstance(hess, HessianUpdateStrategy):
+        return "update", hess
+    if isinstance(hess, str) and hess in _FD_METHODS:
+        return hess, None
+    raise ValueError("Either the Hessian or the Hessian-vector product is currently required for trust-region methods")
 
 
 def _split_constraint(con, x0):
@@ -518,8 +608,8 @@ def _split_constraint(con, x0):
         def jac(x):
             return A
     else:
-        if (con.finite_diff_jac_sparsity is not None or con.finite_diff_rel_step is not None or con.hess is not None
-                or con.keep_feasible):
+        if (con.finite_diff_jac_sparsity is not None or con.finite_diff_rel_step is not None
+                or not isinstance(con.hess, BFGS) or con.keep_feasible):
             _warnings.warn("Constraint options `finite_diff_jac_sparsity`, `finite_diff_rel_step`, `keep_feasible`, "
                            "and `hess`are ignored by this method.", OptimizeWarning, stacklevel=4)
         fun, jac = con.fun, con.jac if callable(con.jac) else None
@@ -638,6 +728,8 @@ def _hessian(hess, hessp, args):
 
         return "matrix", matrix
     if hess is not None:
+        if isinstance(hess, HessianUpdateStrategy):
+            return "update", hess
         if hess not in _FD_METHODS:
             raise NotImplementedError("hess= must be a function, '2-point' or '3-point'; others are not implemented")
         return hess, None
@@ -651,12 +743,14 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
     """The minimum of a function of many variables near ``x0``, as ``OptimizeResult``.
 
     ``method`` is ``'BFGS'`` (the default), ``'L-BFGS-B'`` (the default with ``bounds``), ``'SLSQP'`` (the default
-    with ``constraints``), ``'CG'``, ``'Newton-CG'``, ``'Nelder-Mead'`` or ``'Powell'``. ``jac`` is the gradient,
-    ``True`` if ``fun`` gives ``(value, gradient)``, or ``'2-point'`` or ``'3-point'`` for finite differences.
-    ``hess(x)`` or ``hessp(x, p)`` give the Hessian or its product with ``p`` to ``'Newton-CG'``. ``bounds`` is a
-    ``Bounds`` or a ``(low, high)`` for each variable, with ``None`` where there is none. ``constraints`` are
-    ``LinearConstraint``, ``NonlinearConstraint`` or a dict ``{'type': 'eq' or 'ineq', 'fun': f, 'jac': j,
-    'args': ()}`` for ``f(x) == 0`` or ``f(x) >= 0``: one or a sequence of them. ``callback(x)`` or
+    with ``constraints``), ``'CG'``, ``'Newton-CG'``, ``'Nelder-Mead'``, ``'Powell'``, ``'TNC'``, ``'COBYLA'``,
+    ``'COBYQA'``, ``'trust-constr'`` or one of the trust regions ``'dogleg'``, ``'trust-ncg'``, ``'trust-exact'``
+    and ``'trust-krylov'``. ``jac`` is the gradient, ``True`` if ``fun`` gives ``(value, gradient)``, or
+    ``'2-point'``, ``'3-point'`` or ``'cs'`` (the complex step, for analytic functions that take complex arrays).
+    ``hess(x)`` or ``hessp(x, p)`` give the Hessian or its product with ``p``, and ``hess`` may be ``BFGS()`` or
+    ``SR1()``. ``bounds`` is a ``Bounds`` or a ``(low, high)`` for each variable, with ``None`` where there is none.
+    ``constraints`` are ``LinearConstraint``, ``NonlinearConstraint`` or a dict ``{'type': 'eq' or 'ineq', 'fun': f,
+    'jac': j, 'args': ()}`` for ``f(x) == 0`` or ``f(x) >= 0``: one or a sequence of them. ``callback(x)`` or
     ``callback(intermediate_result)`` is called after each iteration, and stops by raising ``StopIteration``.
     ``options`` are those of SciPy.
     """
@@ -666,27 +760,76 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
                       constraints=constraints, callback=callback, **(options or {}))
     name = ("SLSQP" if constraints else "BFGS" if bounds is None else "L-BFGS-B") if method is None else method
     key = name.lower()
-    if key in _MISSING_METHODS:
-        raise NotImplementedError(f"minimize(method={name!r}) is not implemented; there are 'BFGS', 'L-BFGS-B', "
-                                  "'SLSQP', 'CG', 'Newton-CG', 'Nelder-Mead' and 'Powell'")
     if key not in _CODES:
         raise ValueError(f"Unknown solver {method}")
+    if isinstance(jac, str) and jac == "cs":
+        if key in ("newton-cg", *_REGION):
+            jac = None  # as SciPy, which has no differences for these
+        elif key in ("bfgs", "cg", "l-bfgs-b", "tnc", "slsqp", "trust-constr"):
+            if isinstance(hess, str) and hess in (*_FD_METHODS, "cs"):
+                raise ValueError("Whenever the gradient is estimated via finite-differences, we require the Hessian to "
+                                 "be estimated using one of the quasi-Newton strategies.")
+            derivative = _ComplexStep(fun, (options or {}).get("finite_diff_rel_step"))
+            result = minimize(fun, x0, args, method, derivative, hess, hessp, bounds, constraints, tol, callback,
+                              options)
+            result.nfev += derivative.calls
+            return result
     x0 = _nm.atleast_1d(_nm.asarray(x0))
     if x0.ndim != 1:
         raise ValueError("'x0' must only have one dimension.")
     x0 = x0.astype(float) if x0.dtype.kind != "c" else x0
-    for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell") and bool(jac)),
-                        ("use Hessian information (hess)", key != "newton-cg" and hess is not None),
-                        ("use Hessian-vector product information (hessp)", key != "newton-cg" and hessp is not None)):
+    for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell", "cobyla", "cobyqa") and bool(jac)),
+                        ("use Hessian information (hess)",
+                         key not in ("newton-cg", "trust-constr", *_REGION) and hess is not None),
+                        ("use Hessian-vector product information (hessp)",
+                         key not in ("newton-cg", "trust-constr", "trust-ncg", "trust-krylov") and hessp is not None)):
         if given:
             _warnings.warn(f"Method {name} does not {what}.", RuntimeWarning, stacklevel=2)
-    if constraints and key != "slsqp":
+    if constraints and key not in ("slsqp", "trust-constr", "cobyla", "cobyqa"):
         _warnings.warn(f"Method {name} cannot handle constraints.", RuntimeWarning, stacklevel=2)
-    if bounds is not None and key in ("bfgs", "cg", "newton-cg"):
+    if bounds is not None and key in ("bfgs", "cg", "newton-cg", *_REGION):
         _warnings.warn(f"Method {name} cannot handle bounds.", RuntimeWarning, stacklevel=2)
     if jac is True:
         memo = _Memo(fun)
         fun, jac = memo.value, memo.derivative
+    if isinstance(hess, str) and hess == "cs" and key in ("newton-cg", "trust-constr", "trust-ncg", "trust-krylov"):
+        if not callable(jac):
+            raise ValueError("The complex step of the Hessian needs the gradient as a function.")
+        product = _ProductByStep(jac)
+        result = minimize(fun, x0, args, method, jac, None, product, bounds, constraints, tol, callback, options)
+        result.njev += product.calls
+        return result
+    if key in ("cobyla", "cobyqa"):
+        from ._derivative_free import cobyla, cobyqa
+
+        options = dict(options or {})
+        if options.get("return_all"):
+            _warnings.warn(f"Method {name} does not support the return_all option.", RuntimeWarning, stacklevel=2)
+        if tol is not None:
+            options.setdefault("tol" if key == "cobyla" else "final_tr_radius", tol)
+        solve = cobyla if key == "cobyla" else cobyqa
+        return solve(fun, x0, args, bounds, constraints, callback, options)
+    if key == "tnc":
+        from ._tnc import tnc
+
+        options = dict(options or {})
+        if options.pop("return_all", False):
+            _warnings.warn(f"Method {name} does not support the return_all option.", RuntimeWarning, stacklevel=2)
+        if tol is not None:
+            for one in ("xtol", "ftol", "gtol"):
+                options.setdefault(one, tol)
+        limits = _limits(bounds, x0.size)
+        if limits and all(a == b for a, b in zip(*limits, strict=True)):
+            return _all_fixed(_with(fun, args), limits[0])
+        return tnc(fun, x0, args, jac, bounds, callback, options)
+    if key == "trust-constr":
+        from ._trust_constr import trust_constr
+
+        options = dict(options or {})
+        if tol is not None:
+            for name in ("xtol", "gtol", "barrier_tol"):
+                options.setdefault(name, tol)
+        return trust_constr(_with(fun, args), x0, jac, hess, hessp, args, bounds, constraints, callback, options)
     f, limits = _with(fun, args), _limits(bounds, x0.size)
     options = dict(options or {})
     disp, all_points = options.pop("disp", False), options.pop("return_all", False)
@@ -706,7 +849,10 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         tol = 1e-4 if tol is None else tol
         if limits and any(not a <= x <= b for x, a, b in zip(x0.tolist(), *limits, strict=True)):
             _warnings.warn("Initial guess is not within the specified bounds", OptimizeWarning, stacklevel=2)
-    if key == "powell":
+    if key in _REGION:
+        d = _trust_region(key, f, x0, _with(jac, args) if callable(jac) else None, hess, hessp, args, call, tol,
+                          options)
+    elif key == "powell":
         maxiter, maxfev = options.pop("maxiter", None), options.pop("maxfev", None)
         # What is not given is limited too, unless the other limit is finite.
         maxiter, maxfev = (1000 * x0.size if a is None and b in (None, _math.inf) else a
@@ -769,6 +915,9 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         status, message = 99, "`callback` raised `StopIteration`."
     elif key == "slsqp":
         status, message = how, _SLSQP_MESSAGES[how]
+    elif key in _REGION:
+        status = _CODES[key].get(how, 0)
+        message = _REGION_MESSAGES[status]
     else:
         status = _CODES[key].get(how, 0)
         message = (_LBFGSB_MESSAGES if key == "l-bfgs-b" else _MESSAGES)[how]
@@ -779,6 +928,7 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         result.allvecs = points
     if disp and key != "slsqp":
         warning = {"nelder-mead": RuntimeWarning, "powell": RuntimeWarning, "l-bfgs-b": None}.get(key, OptimizeWarning)
+        warning = RuntimeWarning if key in _REGION else warning
         _say(message, None if result.success else warning)
     return result
 
@@ -1112,7 +1262,8 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
     """The minimum of half the sum of ``loss(fun(x)**2)``, as ``OptimizeResult``.
 
     ``method`` is ``'trf'``, which knows ``bounds`` and robust losses (``'soft_l1'``, ``'huber'``, ``'cauchy'``,
-    ``'arctan'`` or a function), or ``'lm'``, which is fast for small problems without either. ``jac`` is the Jacobian,
+    ``'arctan'`` or a function), ``'dogbox'``, which knows them too and is often better for few variables with
+    bounds, or ``'lm'``, which is fast for small problems without either. ``jac`` is the Jacobian,
     ``'2-point'`` or ``'3-point'``. ``x_scale`` holds the scales of the variables, or is ``'jac'``.
 
     For large problems with few entries that are not zero, ``jac`` gives a sparse matrix or a ``LinearOperator``, or
@@ -1121,8 +1272,6 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
     """
     if method not in ("trf", "dogbox", "lm"):
         raise ValueError("`method` must be 'trf', 'dogbox' or 'lm'.")
-    if method == "dogbox":
-        raise NotImplementedError("method='dogbox' is not implemented")
     if tr_solver not in (None, "exact", "lsmr"):
         raise ValueError("`tr_solver` must be None, 'exact' or 'lsmr'.")
     if not callable(loss) and loss not in ("linear", "soft_l1", "huber", "cauchy", "arctan"):
@@ -1177,6 +1326,13 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
         operator[:] = [_aslinearoperator(j)]
         return operator[0]
 
+    complex_step = isinstance(jac, str) and jac == "cs"
+    if complex_step:
+        jac = _ComplexStep(fun, diff_step)
+        if jac_sparsity is not None:
+            # ponytail: a call for each variable, where one for each group of columns would do.
+            entries = _nm.asarray(_dense(jac_sparsity)) != 0
+            step, jac = jac, lambda x, *a, **k: _csr_array(step(x, *a, **k) * entries)
     exact = derivative if callable(jac) else None
     steps = _steps("2-point" if exact else jac, rel_step=diff_step)
     structure = None
@@ -1198,12 +1354,15 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
         grad = jacobian.T @ r
         d = {"x": d["x"], "cost": 0.5 * float(r @ r), "fun": r, "jac": jacobian, "grad": grad,
              "optimality": float(abs(grad).max()), "active_mask": _nm.zeros(n, dtype=int), "nfev": d["nfev"],
-             "njev": d["njev"] if exact else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
+             "njev": d["njev"] if exact and not complex_step else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
     else:
         stop = None if callback is None else _Stop(callback, "cost")
+        if method == "dogbox" and tr_solver == "lsmr" and "regularize" in tr_options:
+            _warnings.warn("The keyword 'regularize' in `tr_options` is not relevant for 'dogbox' method.", stacklevel=2)
+            del tr_options["regularize"]
         lsmr = _lsmr_options(tr_options, check=tr_solver == "lsmr" or structure is not None)
         d = _optimize.trf(f, x0, exact, steps, structure, limits, loss, f_scale, None if jac_scale else x_scale,
-                          jac_scale, ftol, xtol, gtol, max_nfev, stop, tr_solver, lsmr)
+                          jac_scale, ftol, xtol, gtol, max_nfev, stop, tr_solver, lsmr, method == "dogbox")
         if isinstance(d["jac"], tuple):
             shape, indptr, indices, data = d["jac"]
             d["jac"] = _csr_array((data, indices, indptr), shape=shape)

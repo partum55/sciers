@@ -9,7 +9,8 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 
 ## SciPy
 
-`diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
+`diff`, `dogbox`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow
+`scipy/optimize`.
 In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
@@ -321,6 +322,97 @@ above. `python/sciers/optimize/_linprog.py` follows the argument checks, options
 
 The simplex method, presolve and branch and bound behind `linprog` and `milp`, and `isotonic_regression`, are written
 from the published methods; none of HiGHS's code was read or is here.
+
+## optimize: trust regions
+
+`optimize::trust_region` follows `_trustregion.py`, `_trustregion_dogleg.py`, `_trustregion_ncg.py` and
+`_trustregion_exact.py` of `scipy/optimize`; the Hessians behind it follow `_differentiable_functions.py`, and
+`QuasiNewtonHessian` follows `_hessian_update_strategy.py`. All under SciPy's licence above.
+
+`optimize::trust_constr` follows `scipy/optimize/_trustregion_constr` (Antonio Horta Ribeiro and SciPy's developers), and
+the handling of its constraints `_constraints.py` and `_differentiable_functions.py`, under SciPy's licence above; the
+Python module `optimize/_trust_constr.py` follows the arguments, reports and messages there.
+
+`RegionMethod::Krylov` is written from the method of N. I. M. Gould, S. Lucidi, M. Roma and Ph. L. Toint (SIAM J. Optim. 9,
+1999), with the tolerances and the early stop of trlib (`scipy/optimize/_trlib`):
+
+MIT License
+
+Copyright (c) 2016--2017 Felix Lenders
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## optimize: methods without derivatives
+
+`optimize::cobyla` is a port of PRIMA's COBYLA as SciPy bundles it (`subprojects/pyprima`), and
+`python/sciers/optimize/_derivative_free.py` follows the handling of constraints and bounds in it and in
+`scipy/optimize/_cobyla_py.py`. PRIMA is under this license:
+
+BSD 3-Clause License
+
+Copyright (c) 2020--2025, Zaikun ZHANG ( https://www.zhangzk.net )
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following
+conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+`optimize::cobyqa` is a port of COBYQA as SciPy bundles it (`subprojects/cobyqa`), and the Python side follows
+`scipy/optimize/_cobyqa_py.py`. COBYQA is under the BSD 3-Clause License, with the conditions and the disclaimer above:
+
+Copyright (c) 2021-2026, Tom M. Ragonneau and Zaikun Zhang
+
+`optimize::tnc` follows J.-S. Roy's TNC 1.3 as SciPy bundles it (`scipy/optimize/tnc/tnc.c`), a C version of
+S. G. Nash's TNBC, and the Python side follows `scipy/optimize/_tnc.py`. TNC is under the MIT License:
+
+```
+Copyright (c) 2002-2005, Jean-Sebastien Roy (js@jeannot.org)
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ## special
 

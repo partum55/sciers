@@ -139,12 +139,18 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
+| `minimize`: `dogleg`, `trust-ncg`, `trust-exact`, `trust-krylov` | `trust_region` with a `RegionMethod` | yes |
+| `minimize`: `trust-constr` | `trust_constr` with `RangeConstraint` | yes |
+| `minimize`: `COBYLA`; `fmin_cobyla` | `cobyla` | yes |
+| `minimize`: `COBYQA` | `cobyqa` with `LinearIntervals`, `NonlinearInterval` | yes |
+| `minimize`: `TNC`; `fmin_tnc` | `tnc` | yes |
+| `HessianUpdateStrategy`, `BFGS`, `SR1` | `HessianStrategy`, `QuasiNewtonHessian` | yes |
 | `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
-| `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
-| `curve_fit` | use `levenberg` or `trf` | yes |
+| `least_squares`: `trf` and `dogbox` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `dogbox`, `levenberg` | yes |
+| `curve_fit` | use `levenberg`, `trf` or `dogbox` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
 | `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
 | `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
@@ -163,6 +169,12 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` without a Hessian** does not compute the gradient at a point again, so its `njev` is lower. It takes
   `jac='2-point'`, which SciPy refuses.
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
+- **The complex step (`'cs'`)** asks for one variable at a time, also with `jac_sparsity`. The calls that a Hessian
+  product makes are counted in `njev`, a few off SciPy's count. Where `TNC` takes differences of such a gradient, the
+  path differs with its last digit.
+- **`least_squares(method='dogbox')`** gives the gradient of all variables in `grad` when a rejected step ends the
+  run; SciPy then has zeros for the variables on a bound. With `tr_solver='lsmr'`, what `x0` of LSMR holds for those
+  variables does not enter its products.
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
 - **With `tr_solver='lsmr'`, the steps are SciPy's but for rounding**, and where they end depends on it: a few calls
@@ -174,6 +186,58 @@ written anew from their papers: they find the same minima, in about as many step
 - **`workers=` is accepted and changes nothing.**
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
+
+Trust regions and Hessian update strategies:
+
+- **`trust-krylov` is written anew** (Lanczos vectors and the problem of their tridiagonal matrix), with the tolerances of
+  trlib but without its hot starts, so that it can take other steps where the model is not convex. `disp` prints nothing
+  of its inner iterations.
+- **Conjugate gradients stop after `20 n + 20` steps**, and the search of `trust-exact` after 100000, also where a
+  `maxiter` is larger. SciPy can go on for ever there, for example with NaN.
+- **The private classes and functions** of `_trustregion*.py`, which SciPy's tests of them use, are not there.
+- **`Newton-CG` with an update strategy** updates it from one iterate to the next only.
+- **With both `hess` and `hessp`**, `hessp` is used, and the result has no `hess`.
+
+`trust-constr`:
+
+- **The counts can be far from SciPy's where rounding leads the steps apart.** As SciPy does, it updates `BFGS` and `SR1`
+  from every point it looks at, also from two that differ in the last bits, and what they learn there is rounding. SciPy
+  itself takes other numbers of steps from a start that is moved by `1e-13`.
+- **Matrices of constraints and of `hess` are used as given**: sparse Jacobians are factorized by the sparse LU of
+  `sciers.sparse`. There is no sparse Cholesky, so `factorization_method='NormalEquation'` is `'AugmentedSystem'`, as in
+  SciPy without scikit-sparse.
+- **`constr_nfev` with `finite_diff_jac_sparsity`** can differ, as SciPy groups the columns in a random order.
+- **A Jacobian that is a `LinearOperator`** raises `ValueError`; SciPy fails later.
+- **The private modules** of `_trustregion_constr` are not there.
+
+`COBYLA`:
+
+- **Points and counts can differ from SciPy's.** The method decides by the last bit of a sum wherever a radius is halved,
+  and SciPy's own path changes when the start is moved by `1e-15`. The minima agree.
+- **Fixed variables**: the constraint functions are given all the variables, and linear constraints lose the columns of the
+  fixed ones. SciPy hands the functions the free variables only, and fails for linear constraints. So does the callback.
+- **Bounds that fix all the variables** give the result of the one point; SciPy fails.
+- **`disp`** prints one report at the end, whatever the level.
+
+`COBYQA`:
+
+- **Points and counts can differ from SciPy's**, where trials lie symmetrically and rounding chooses, as it does in
+  SciPy. The minima agree.
+- **The violation of nonlinear constraints is taken at the point itself.** SciPy takes it at the point without the fixed
+  variables and before `scale` is undone, which fails or stops short of the minimum (seen with `scale=True`).
+- **The constraint functions are not asked twice for a point**, so that they are called less often than by SciPy.
+- **Models of all constraints are updated** also where the interpolation system is ill-conditioned; SciPy skips those
+  after the first.
+- **`disp`** prints one report at the end, not each call.
+
+`TNC`:
+
+- **A start outside the bounds is moved into them** before the first call. SciPy calls there first, and raises with
+  finite differences.
+- **Bounds with a lower one above the upper one raise `ValueError`** in `fmin_tnc` too, where SciPy returns `-1`.
+- **`scale` and `offset` have a value for each variable**, the fixed ones too, and may be lists.
+- **The printed log** writes `%g` numbers in another form.
+- **Iterations are limited** to ten times `maxfun + n`, which only a run that stopped calling the function could reach.
 
 Linear and integer programs:
 
@@ -208,9 +272,9 @@ Assignments:
 
 ### Not yet implemented
 
-The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
-the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
-complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
+`tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
+`toms748`; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
+`x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
 

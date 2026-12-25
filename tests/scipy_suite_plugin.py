@@ -100,7 +100,7 @@ def into(x):
     if isinstance(x, scipy.optimize.LinearConstraint):
         return sciers.optimize.LinearConstraint(x.A, x.lb, x.ub, x.keep_feasible)
     if isinstance(x, scipy.optimize.NonlinearConstraint):
-        hess = None if isinstance(x.hess, scipy.optimize.BFGS) else x.hess
+        hess = into(x.hess)
         return sciers.optimize.NonlinearConstraint(into(x.fun), x.lb, x.ub, into(x.jac), hess, x.keep_feasible,
                                                    x.finite_diff_rel_step, x.finite_diff_jac_sparsity)
     if type(x) is dict:
@@ -1035,3 +1035,63 @@ def seterr(**kwargs):
 
 our_errors.seterr = seterr
 scipy.special.seterr = scipy.special._ufuncs.seterr = swapped(seterr, their_seterr)
+
+
+# -- scipy.optimize: Hessian update strategies -------------------------------------------------------------------------
+
+their_strategies = scipy.optimize._hessian_update_strategy
+
+
+class Strategy(their_strategies.HessianUpdateStrategy):
+    """``BFGS`` or ``SR1`` of sciers where SciPy's tests make one; SciPy's private tests keep SciPy's."""
+
+    def __init__(self, *args, **kwargs):
+        self._ours = self.kind(*args, **kwargs)
+
+    def initialize(self, n, approx_type):
+        self._ours.initialize(n, approx_type)
+
+    def update(self, delta_x, delta_grad):
+        self._ours.update(delta_x, delta_grad)
+
+    def dot(self, p):
+        return out(self._ours.dot(p))
+
+    def get_matrix(self):
+        return out(self._ours.get_matrix())
+
+
+class TheirStrategy(sciers.optimize.HessianUpdateStrategy):
+    """A strategy of SciPy, or one that a test defines, as sciers calls it."""
+
+    def __init__(self, theirs):
+        self.theirs = theirs
+
+    def initialize(self, n, approx_type):
+        self.theirs.initialize(n, approx_type)
+
+    def update(self, delta_x, delta_grad):
+        self.theirs.update(out(delta_x), out(delta_grad))
+
+    def dot(self, p):
+        return into(self.theirs.dot(out(p)))
+
+    def get_matrix(self):
+        return into(self.theirs.get_matrix())
+
+
+def into(x, _into=into):
+    if isinstance(x, Strategy):
+        return x._ours
+    # A new one of the same settings: SciPy makes them as defaults of its own classes.
+    if type(x) is their_strategies.BFGS:
+        return sciers.optimize.BFGS(x.exception_strategy, x.min_curvature, x.init_scale)
+    if type(x) is their_strategies.SR1:
+        return sciers.optimize.SR1(x.min_denominator, x.init_scale)
+    if isinstance(x, their_strategies.HessianUpdateStrategy):
+        return TheirStrategy(x)
+    return _into(x)
+
+
+for name in ("BFGS", "SR1"):
+    setattr(scipy.optimize, name, type(name, (Strategy,), {"kind": getattr(sciers.optimize, name)}))

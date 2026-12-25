@@ -48,6 +48,8 @@ pub struct Minimum {
     pub simplex: Option<(Array, Array)>,
     /// The last directions of [`powell`](super::powell), in rows.
     pub directions: Option<Array>,
+    /// The Hessian there, from [`trust_region`](super::trust_region) with a matrix.
+    pub hess: Option<Array>,
     /// Iterations done.
     pub nit: usize,
     /// Calls of the function, those for finite differences included.
@@ -241,6 +243,7 @@ pub fn nelder_mead(
         corrections: None,
         simplex: Some((Array::from_vec(points, &[n + 1, n])?, array(&values))),
         directions: None,
+        hess: None,
         nit: iterations,
         nfev: f.calls,
         njev: 0,
@@ -467,6 +470,7 @@ pub fn bfgs(
         corrections: None,
         simplex: None,
         directions: None,
+        hess: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,
@@ -555,6 +559,7 @@ pub fn cg(
         corrections: None,
         simplex: None,
         directions: None,
+        hess: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,
