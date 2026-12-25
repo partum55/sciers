@@ -157,6 +157,15 @@ def test_normal_cdf_of_few_or_many_points(maxpts):
     np.testing.assert_allclose(out, 0.3387, atol=0.2 if maxpts < 100 else 3e-5)
 
 
+def test_cdf_at_one_number_for_all_dimensions():
+    # SciPy takes it for each component; dunnett calls the distribution so.
+    shape = correlations(3, 0.5)
+    for lower in [None, -np.inf, -2.0]:
+        kwds = {"shape": shape, "df": 10, "lower_limit": lower, "random_state": 1}
+        np.testing.assert_allclose(st.multivariate_t.cdf([[2.34]], **kwds),
+                                   sp.multivariate_t.cdf([[2.34]], **kwds), atol=2e-3)
+
+
 def test_t_rvs_diagonal():
     same(st.multivariate_t.rvs(1.0, 2.0, 5.0, size=3, random_state=8),
          sp.multivariate_t.rvs(1.0, 2.0, 5.0, size=3, random_state=8))

@@ -168,7 +168,7 @@ def _box(x, mean, matrix, df, lower_limit, tolerance, points, rng):
     signs = (-1.0)**(swap.sum(axis=-1))
     a, b = a.copy(), b.copy()
     a[swap], b[swap] = b[swap], a[swap]
-    n = x.shape[-1]
+    n = b.shape[-1]
     low = _nm.ascontiguousarray(a.reshape(-1, n), dtype=float)
     high = _nm.ascontiguousarray(b.reshape(-1, n), dtype=float)
     if matrix.shape != (n, n):
