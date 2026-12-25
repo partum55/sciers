@@ -328,7 +328,7 @@ pub trait Discrete: discrete_kernel::Kernel {
         } else if q == 1.0 || a == b {
             b
         } else {
-            self.quantile(q)
+            self.quantile(q - rounding(q))
         }
     }
 
@@ -347,7 +347,7 @@ pub trait Discrete: discrete_kernel::Kernel {
             // Next to 1 every upper tail reaches `q` within rounding: `cdf(k) >= 1 - q` still tells them apart.
             self.quantile(1.0 - q)
         } else {
-            self.upper_quantile(q)
+            self.upper_quantile(q + rounding(q))
         }
     }
 
@@ -371,6 +371,12 @@ pub trait Discrete: discrete_kernel::Kernel {
 }
 
 impl<T: discrete_kernel::Kernel> Discrete for T {}
+
+/// What a distribution function may be off by: a probability that close to `q` counts as `q`, so that the quantile
+/// of an exact `cdf(k)` is `k`.
+fn rounding(q: f64) -> f64 {
+    8.0 * f64::EPSILON * q.min(1.0 - q)
+}
 
 fn steps((a, b): (f64, f64), k: f64, under: f64, over: f64, f: impl Fn(f64) -> f64) -> f64 {
     if k.is_nan() || a.is_nan() {

@@ -971,7 +971,8 @@ classes with their argument checks, generic methods, samplers and fits are in Py
 - **Docstrings** are short, and not made from a template for each distribution, so they do not name its shapes or
   those of a subclass.
 - **Complex arguments**, which SciPy takes for some functions such as `norm.logcdf`, raise `NotImplementedError`.
-- **A discrete quantile** takes a probability within one rounding of `q` as reaching it.
+- **A discrete quantile** takes a probability within a few roundings of `q` as reaching it, and `isf` compares the
+  upper tail with `q`; SciPy takes `ppf(1 - q)`, which can miss by one where `q` is exactly such a probability.
 - **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.
   `beta` and `betabinom` share the limits of `special.betainc` with extreme shapes.
 - **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) check the class of SciPy's own frozen distributions;

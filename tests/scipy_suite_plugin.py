@@ -1295,6 +1295,8 @@ for name in ("rv_continuous", "rv_discrete", "rv_histogram"):
     MUNP[stand] = AnyMethod(mine._munp, original._munp)
     for theirs in (scipy.stats, scipy.stats.distributions):
         setattr(theirs, name, stand)
+ORIGINALS = [(getattr(ours, n), getattr(scipy.stats, n)) for n in ours.__all__
+             if hasattr(scipy.stats, n) and not n.startswith("rv_")]
 for theirs in (scipy.stats, scipy.stats.distributions):
     for name in ours.__all__:
         if hasattr(theirs, name) and not name.startswith("rv_"):
@@ -1303,6 +1305,20 @@ for theirs in (scipy.stats, scipy.stats.distributions):
 frozen = EitherMeta("rv_frozen", (), {})
 EITHER[frozen] = ours._infrastructure.rv_frozen, scipy.stats.distributions.rv_frozen
 scipy.stats.distributions.rv_frozen = frozen
+
+
+# ``make_distribution`` is not in sciers. It asks which methods of a distribution differ from those of
+# ``stats.rv_continuous``, so it gets SciPy's base classes, and for a distribution of sciers SciPy's of the same name.
+def make_distribution(dist, _make=scipy.stats.make_distribution):
+    stands = scipy.stats.rv_continuous, scipy.stats.rv_discrete
+    scipy.stats.rv_continuous, scipy.stats.rv_discrete = (EITHER[stand][1] for stand in stands)
+    try:
+        return _make(next((original for mine, original in ORIGINALS if mine is dist), dist))
+    finally:
+        scipy.stats.rv_continuous, scipy.stats.rv_discrete = stands
+
+
+scipy.stats.make_distribution = make_distribution
 # ``goodness_of_fit`` looks the distributions that it knows how to fit up by the object.
 scipy.stats._fit._fit_funs[ours.norm] = scipy.stats._fit._fit_norm
 
