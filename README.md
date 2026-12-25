@@ -70,7 +70,7 @@ r = optimize.minimize(lambda x: ((x - b) ** 2).sum(), [0.0, 0.0])
 r.x  # close to b
 ```
 
-- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: all of `scipy.fft`, `scipy.ndimage`, `scipy.signal`, `scipy.sparse` and `scipy.cluster`; distances, kd-trees and rotations from `scipy.spatial`; `scipy.linalg` but for its access to BLAS and LAPACK and `interpolative`; minimization, roots and least squares from `scipy.optimize`; `quad` and `solve_ivp` from `scipy.integrate`; the splines and interpolators of `scipy.interpolate`; and 126 functions of `scipy.special`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: all of `scipy.fft`, `scipy.ndimage`, `scipy.signal`, `scipy.sparse` and `scipy.cluster`; distances, kd-trees and rotations from `scipy.spatial`; `scipy.linalg` but for its access to BLAS and LAPACK and `interpolative`; all of `scipy.optimize` and `scipy.special`; `quad` and `solve_ivp` from `scipy.integrate`; and the splines and interpolators of `scipy.interpolate`.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
@@ -110,10 +110,10 @@ a pool of its own.
 - `fft`, `ndimage`, `signal`, `sparse`, `cluster`: done
 - `spatial`: distances, kd-trees and rotations done, convex hulls and triangulations (Qhull) to come
 - `linalg`: done, but for `get_blas_funcs`, `get_lapack_funcs`, `find_best_blas_type` and `interpolative`
-- `optimize`: minimization, roots, least squares and `curve_fit` done, `linprog` and the global optimizers to come
+- `optimize`: every function done, `sobol` and `halton` sampling and a few options to come
 - `integrate`: `quad`, `solve_ivp` and the rules for samples done, `solve_bvp`, `LSODA` and `cubature` to come
 - `interpolate`: splines, piecewise polynomials, grids and radial basis functions done, `griddata` to come
-- `special`: 126 functions of real arguments done, complex arguments and the rarer functions to come
+- `special`: every function done, though they are not NumPy ufuncs; complex arguments of a few to come
 - `stats`
 
 ## Contributing
