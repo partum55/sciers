@@ -456,3 +456,40 @@ def test_studentized_range():
             np.testing.assert_allclose(got, want, rtol=1e-8, atol=1e-10, err_msg=method)
     np.testing.assert_allclose(float(st.studentized_range.ppf(0.95, 3, 10)), 3.8767767, rtol=1e-6)
     np.testing.assert_allclose(float(st.studentized_range.mean(3, 10)), sp.studentized_range.mean(3, 10), rtol=1e-8)
+
+
+def censored(cls, kind, data):
+    """The data with a part of it censored, as a ``CensoredData`` of the class ``cls``."""
+    def values(x):
+        return x.tolist()
+
+    if kind == "right":
+        return cls.right_censored(values(np.minimum(data, 6.0)), values(data > 6.0))
+    if kind == "left":
+        return cls.left_censored(values(np.maximum(data, 1.0)), values(data < 1.0))
+    return cls.interval_censored(values(np.floor(data)), values(np.ceil(data)))
+
+
+# ``sciers.stats.CensoredData`` comes with the survival functions; the fits take SciPy's alike.
+CENSORED = getattr(st, "CensoredData", sp.CensoredData)
+
+
+@pytest.mark.parametrize("name, shapes", [("norm", ()), ("weibull_min", (1.8,)), ("gamma", (2.5,)),
+                                          ("lognorm", (0.6,)), ("expon", ())])
+@pytest.mark.parametrize("kind", ["right", "left", "interval"])
+def test_censored_fit(name, shapes, kind):
+    data = getattr(sp, name).rvs(*shapes, loc=0.5, scale=2.0, size=200, random_state=np.random.default_rng(3))
+    kwds = {} if name == "norm" else {"floc": 0.0}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = getattr(st, name).fit(censored(CENSORED, kind, data), **kwds)
+        want = getattr(sp, name).fit(censored(sp.CensoredData, kind, data), **kwds)
+    np.testing.assert_allclose([float(v) for v in got], want, rtol=1e-3, atol=1e-3)
+
+
+def test_censored_fit_of_data_without_censoring():
+    data = sp.norm.rvs(size=50, random_state=np.random.default_rng(3))
+    got = st.norm.fit(CENSORED(data.tolist()))
+    np.testing.assert_allclose([float(v) for v in got], sp.norm.fit(data), rtol=1e-12)
+    with pytest.raises(ValueError, match="MLE"):
+        st.norm.fit(CENSORED(data.tolist()), method="mm")
