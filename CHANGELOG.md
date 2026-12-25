@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `optimize`: the Broyden family, `newton_krylov`, `df-sane` and the Jacobian classes, `toms748`, `fixed_point`,
+  `newton` of arrays and complex numbers, the global optimizers (`differential_evolution`, `dual_annealing`,
+  `basinhopping`, `brute`, `direct`, `shgo`) and the `fmin` functions. With them, all of `scipy.optimize`.
 - `special`: the hypergeometric functions, `wright_bessel`, `wrightomega`, the orthogonal polynomials and fractional
   degrees, Legendre functions and spherical harmonics, parabolic cylinder, Mathieu, spheroidal and ellipsoidal
   functions. With them, all of `scipy.special`.

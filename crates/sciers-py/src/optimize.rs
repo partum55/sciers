@@ -876,5 +876,7 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     crate::optimize_linear::add(&m)?;
     crate::optimize_trust::add(&m)?;
     crate::optimize_free::add(&m)?;
+    crate::optimize_roots::add(&m)?;
+    crate::optimize_global::add(&m)?;
     Ok(m)
 }

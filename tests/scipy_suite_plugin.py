@@ -1128,3 +1128,90 @@ def polynomial(name):
 for name in ("legendre", "chebyt", "chebyu", "chebyc", "chebys", "jacobi", "laguerre", "genlaguerre", "hermite",
              "hermitenorm", "gegenbauer", "sh_legendre", "sh_chebyt", "sh_chebyu", "sh_jacobi"):
     polynomial(name)
+
+
+# -- scipy.optimize: roots of large systems ----------------------------------------------------------------------------
+
+ours = sys.modules["sciers.optimize._nonlin"]
+theirs = importlib.import_module("scipy.optimize._nonlin")
+ours.NoConvergence = sciers.optimize.NoConvergence = scipy.optimize.NoConvergence
+for name, kind in (("BroydenFirst", ours.BroydenFirst), ("BroydenSecond", ours._BroydenSecond),
+                   ("Anderson", ours._Anderson), ("DiagBroyden", ours._DiagBroyden),
+                   ("LinearMixing", ours._LinearMixing), ("ExcitingMixing", ours._ExcitingMixing),
+                   ("KrylovJacobian", ours.KrylovJacobian), ("InverseJacobian", ours.InverseJacobian)):
+    stand_in = proxied(kind, getattr(theirs, name))
+    SOLVERS[stand_in] = kind  # given to ``nonlin_solve`` as a class
+    setattr(theirs, name, stand_in)
+    if hasattr(scipy.optimize, name):
+        setattr(scipy.optimize, name, stand_in)
+
+
+def solve_system(F, x0, jacobian="krylov", *args, _ours=ours._nonlin_solve, **kwargs):
+    """SciPy's tests of linear systems call ``nonlin_solve``, also with matrices of SciPy."""
+    if scipy.sparse.issparse(jacobian):
+        jacobian = sciers.sparse.csr_array(jacobian.toarray())
+    return _ours(F, x0, jacobian, *args, **kwargs)
+
+
+theirs.nonlin_solve = swapped(solve_system, theirs.nonlin_solve)
+
+
+def out(x, _out=out):
+    """``newton`` of many numbers gives a named tuple."""
+    if isinstance(x, sciers.optimize._base._ArrayResult):
+        return type(x)(*map(_out, x))
+    return _out(x)
+
+
+# -- scipy.optimize: global optimizers ---------------------------------------------------------------------------------
+
+
+def out(x, _out=out):
+    """A polishing function of a test gets bounds, which it expects as SciPy's."""
+    if isinstance(x, sciers.optimize.Bounds):
+        return scipy.optimize.Bounds(_out(x.lb), _out(x.ub), x.keep_feasible)
+    return _out(x)
+
+
+class Sent:
+    """A function of a test as sciers takes it, which can be sent to another process."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def __call__(self, *args):
+        return self.f(*map(out, args))
+
+
+def into(x, _into=into):
+    return x if isinstance(x, Sent) else _into(x)
+
+
+def brute(func, *args, _theirs=scipy.optimize.brute, **kwargs):
+    """With ``workers`` the function goes to other processes, where the closure of ``into`` cannot."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) != 1 else func, *args, **kwargs)
+
+
+brute.from_sciers = True
+scipy.optimize.brute = scipy.optimize._optimize.brute = brute
+
+
+class Stepper:
+    """A ``take_step`` of a test with a ``stepsize``, which ``basinhopping`` writes."""
+
+    def __init__(self, step, call):
+        self.__dict__["_step"], self.__dict__["_call"] = step, call
+
+    def __call__(self, x):
+        return self._call(x)
+
+    def __getattr__(self, name):
+        return getattr(self._step, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._step, name, value)
+
+
+def into(x, _into=into):
+    y = _into(x)
+    return Stepper(x, y) if y is not x and hasattr(x, "stepsize") else y

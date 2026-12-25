@@ -27,14 +27,21 @@
 //! same steps. See `THIRD_PARTY.md`. [`slsqp()`] and [`nnls()`] are written from the published
 //! methods.
 
+mod annealing;
 mod assignment;
+mod basinhopping;
+mod brute;
 mod cobyla;
 mod cobyqa;
 mod cobyqa_model;
 mod cobyqa_step;
 mod diff;
+mod direct;
 mod dogbox;
+mod draws;
+mod evolution;
 mod hessian;
+mod homology;
 mod hybrid;
 mod isotonic;
 mod lbfgsb;
@@ -45,6 +52,7 @@ mod milp;
 mod minimize;
 mod newton_cg;
 mod nnls;
+mod nonlin;
 mod powell;
 mod program;
 mod quadratic;
@@ -53,23 +61,39 @@ mod scalar;
 mod simplex;
 mod slsqp;
 mod smooth;
+mod spectral;
 mod sqp;
 mod tnc;
+mod toms748;
 mod tridiagonal;
 mod trust;
 mod trust_constr;
 mod trust_region;
 mod vector;
+mod vectorized;
+mod wolfe;
 
+pub use annealing::{
+    Annealed, Annealing, AnnealingOptions, AnnealingStop, LocalMinimum, dual_annealing,
+};
 pub use assignment::linear_sum_assignment;
+pub use basinhopping::{Basin, BasinOptions, BasinStop, Basins, Quenched, Verdict, basinhopping};
+pub use brute::{GridMinimum, brute};
 pub use cobyla::{
     Cobyla, CobylaCallback, CobylaIterate, CobylaOptions, CobylaStatus, ConstrainedFn, LinearRows,
     cobyla,
 };
 pub use cobyqa::{Cobyqa, CobyqaOptions, CobyqaStatus, LinearIntervals, NonlinearInterval, cobyqa};
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
+pub use direct::{DirectOptions, DirectProblem, DirectStop, Directed, direct};
 pub use dogbox::dogbox;
+pub use draws::Draws;
+pub use evolution::{
+    Evolution, EvolutionOptions, EvolutionStatus, Evolved, Generation, InitialPopulation, Mutation,
+    Strategy, differential_evolution,
+};
 pub use hessian::{HessianStrategy, HessianUpdate, InitialScale, QuasiNewtonHessian};
+pub use homology::{Homology, Shgo, ShgoOptions, ShgoStop, shgo};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
 pub use isotonic::{Isotonic, isotonic_regression};
 pub use lbfgsb::{LimitedMemory, lbfgsb};
@@ -82,6 +106,10 @@ pub use milp::{MixedOptions, MixedSolution, milp};
 pub use minimize::{Minimum, NelderMead, QuasiNewton, Status, bfgs, cg, nelder_mead};
 pub use newton_cg::{Hessian, NewtonCg, newton_cg};
 pub use nnls::nnls;
+pub use nonlin::{
+    Broyden, Jacobian, Krylov, KrylovMethod, KrylovOptions, Mixing, NonlinCallback, NonlinOptions,
+    NonlinSearch, NonlinSolution, NonlinStatus, NormFn, Reduction, nonlin_solve,
+};
 pub use powell::{PowellOptions, powell};
 pub use program::{
     Integrality, LinearProgram, ProgramOptions, ProgramSolution, ProgramStatus, linprog,
@@ -89,12 +117,17 @@ pub use program::{
 pub use quadratic::{
     FaqOptions, FaqStart, QuadraticAssignment, quadratic_assignment_2opt, quadratic_assignment_faq,
 };
-pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
+pub use roots::{
+    Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, newton_complex, ridder, secant,
+    secant_complex,
+};
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
 pub use smooth::Curvature;
+pub use spectral::{PointCallback, SlackFn, Spectral, SpectralOptions, SpectralSearch, df_sane};
 pub use sqp::{ConstraintMatrix, Factorization};
 pub use tnc::{Tnc, TncOptions, TncStatus, tnc};
+pub use toms748::toms748;
 pub use trust::{
     FinalJacobian, JacobianFn, JacobianMatrix, LeastSquares, Loss, LsmrOptions, Scale,
     TrustJacobian, TrustOptions, TrustSolver, trf,
@@ -105,6 +138,8 @@ pub use trust_constr::{
     trust_constr,
 };
 pub use trust_region::{RegionMethod, TrustRegionOptions, trust_region};
+pub use vectorized::{ArrayRoots, fixed_point, newton_array};
+pub use wolfe::{WolfeFailure, WolfeOptions, WolfeStep, line_search_wolfe};
 
 use numers::{Array, Result};
 

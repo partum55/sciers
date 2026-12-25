@@ -7,6 +7,7 @@ Functions to optimize are called with ``numers.Array`` (or ``float``, where ther
 import inspect as _inspect
 import math as _math
 import warnings as _warnings
+from collections import namedtuple as _namedtuple
 from operator import index as _index
 
 import numers as _nm
@@ -62,6 +63,9 @@ class OptimizeResult(dict):
 
     def __dir__(self):
         return list(self)
+
+
+_ArrayResult = _namedtuple("result", ("root", "converged", "zero_der"))
 
 
 class RootResults(OptimizeResult):
@@ -143,6 +147,11 @@ def _floats(x, n, what):
     return x * n if len(x) != n else x
 
 
+def _scalar(x):
+    """A float, also of an array with one element."""
+    return float(x.item() if hasattr(x, "item") else x)
+
+
 def _limits(bounds, n):
     """The lower and the upper bounds of ``n`` variables, or ``None`` without bounds."""
     if bounds is None:
@@ -154,8 +163,8 @@ def _limits(bounds, n):
     pairs = [tuple(pair) for pair in bounds]
     if len(pairs) != n or any(len(pair) != 2 for pair in pairs):
         raise ValueError("The number of bounds is not compatible with the length of `x0`.")
-    low = [-_math.inf if a is None else float(a) for a, _ in pairs]
-    return low, [_math.inf if b is None else float(b) for _, b in pairs]
+    low = [-_math.inf if a is None else _scalar(a) for a, _ in pairs]
+    return low, [_math.inf if b is None else _scalar(b) for _, b in pairs]
 
 
 def _steps(method, abs_step=None, rel_step=None):
@@ -298,23 +307,45 @@ def newton(func, x0, fprime=None, args=(), tol=1.48e-8, maxiter=50, fprime2=None
            disp=True):
     """A root of ``func`` near ``x0``: by the secant method, by Newton's with ``fprime``, by Halley's with ``fprime2``.
 
-    ``x0`` is one number. Raises ``RuntimeError`` if there is no convergence, unless ``disp`` is false.
+    With an array ``x0``, the roots are sought element by element, and ``full_output`` gives ``(root, converged,
+    zero_der)``. Raises ``RuntimeError`` if there is no convergence, unless ``disp`` is false.
     """
     if tol <= 0:
         raise ValueError(f"tol too small ({tol:g} <= 0)")
     maxiter = _index(maxiter)
     if maxiter < 1:
         raise ValueError("maxiter must be greater than 0")
-    if _nm.size(x0) != 1:
-        raise NotImplementedError("newton for several roots at once is not implemented")
-    if _nm.iscomplexobj(x0):
-        raise NotImplementedError("newton for complex roots is not implemented")
-    args = _tuple(args)
+    args = tuple(args) if isinstance(args, list) else _tuple(args)
+    if _nm.size(x0) > 1:
+        return _newton_array(_with(func, args), x0, None if fprime is None else _with(fprime, args),
+                             None if fprime2 is None else _with(fprime2, args), tol, maxiter, full_output)
     method = "secant" if fprime is None else "halley" if fprime2 else "newton"
+    f, derivative = _with(func, args), None if fprime is None else _with(fprime, args)
     second = _with(fprime2, args) if method == "halley" else None
-    root, iterations, calls, status = _optimize.root_near(
-        _with(func, args), None if fprime is None else _with(fprime, args), second, float(_nm.asarray(x0).item()),
-        None if x1 is None else float(x1), tol, rtol, maxiter)
+    start = _nm.asarray(x0).item()
+    imaginary = isinstance(start, complex) or isinstance(x1, complex)
+    if not imaginary:
+        # The values say whether the root is complex; the first one is kept for the solver.
+        start = float(start)
+        first = [f(start)]
+        imaginary = _nm.iscomplexobj(first[0])
+
+        def f(x, once=f):
+            if first and x == start:
+                return first.pop()
+            first.clear()
+            return once(x)
+
+    if imaginary:
+        def pair(z):
+            return None if z is None else (complex(z).real, complex(z).imag)
+
+        root, iterations, calls, status = _optimize.root_near_complex(
+            f, derivative, second, pair(start), pair(x1), tol, rtol, maxiter)
+        root = complex(*root)
+    else:
+        root, iterations, calls, status = _optimize.root_near(
+            f, derivative, second, start, None if x1 is None else float(x1), tol, rtol, maxiter)
     if status != "converged":
         what = {"zero derivative": "Derivative was zero.", "flat": "Tolerance of the function reached."}.get(status)
         if disp:
@@ -326,11 +357,33 @@ def newton(func, x0, fprime=None, args=(), tol=1.48e-8, maxiter=50, fprime2=None
     return (root, RootResults(root, iterations, calls, flag, method)) if full_output else root
 
 
+def _newton_array(func, x0, fprime, fprime2, tol, maxiter, full_output):
+    x0 = _nm.asarray(x0)
+    p, failed, flat, spread = _optimize.newton_array(func, fprime, fprime2, x0, tol, maxiter)
+    failures, zero_der = (_nm.asarray(v, dtype=bool).reshape(x0.shape) for v in (failed, flat))
+    if zero_der.any():
+        if fprime is None:
+            if spread is not None:
+                _warnings.warn(f"RMS of {spread:g} reached", RuntimeWarning, stacklevel=3)
+        else:
+            some = "all" if zero_der.all() else "some"
+            _warnings.warn(f"{some} derivatives were zero", RuntimeWarning, stacklevel=3)
+    elif failures.any():
+        message = f"{'all' if failures.all() else 'some'} failed to converge after {maxiter} iterations"
+        if failures.all():
+            raise RuntimeError(message)
+        _warnings.warn(message, RuntimeWarning, stacklevel=3)
+    if full_output:
+        return _ArrayResult(p, ~failures, zero_der)
+    return p
+
+
 def root_scalar(f, args=(), method=None, bracket=None, fprime=None, fprime2=None, x0=None, x1=None, xtol=None,
                 rtol=None, maxiter=None, options=None):
     """A root of a function of one number, as ``RootResults``.
 
-    ``method`` is ``'brentq'``, ``'brenth'``, ``'ridder'`` or ``'bisect'``, which need a ``bracket=(a, b)`` with
+    ``method`` is ``'brentq'``, ``'brenth'``, ``'ridder'``, ``'bisect'`` or ``'toms748'``, which need a
+    ``bracket=(a, b)`` with
     different signs at its ends, or ``'secant'``, ``'newton'`` or ``'halley'``, which need ``x0``. By default, it is
     what fits the arguments. ``fprime=True`` says that ``f`` gives its derivative too, ``fprime2=True`` the second.
     """
@@ -365,7 +418,7 @@ def root_scalar(f, args=(), method=None, bracket=None, fprime=None, fprime2=None
         else:
             method = "newton" if x1 is None else "secant"
     name = method.lower()
-    if name in ("brentq", "brenth", "ridder", "bisect"):
+    if name in ("brentq", "brenth", "ridder", "bisect", "toms748"):
         if bracket is None or _nm.ndim(bracket) != 1:
             raise ValueError(f"Bracket needed for {method}")
         nan = {"calls": 0}
@@ -377,7 +430,9 @@ def root_scalar(f, args=(), method=None, bracket=None, fprime=None, fprime2=None
                 nan["x"] = x
             return y
 
-        solver = {"brentq": brentq, "brenth": brenth, "ridder": ridder, "bisect": bisect}[name]
+        from ._roots import toms748
+
+        solver = {"brentq": brentq, "brenth": brenth, "ridder": ridder, "bisect": bisect, "toms748": toms748}[name]
         try:
             _, result = solver(checked, *bracket[:2], args=args, full_output=True, disp=False, **options)
         except ValueError as e:
@@ -385,8 +440,6 @@ def root_scalar(f, args=(), method=None, bracket=None, fprime=None, fprime2=None
                 raise
             result = RootResults(nan["x"], _math.nan, nan["calls"], str(e), method)
         return result
-    if name == "toms748":
-        raise NotImplementedError("root_scalar(method='toms748') is not implemented; 'brentq' does the same work")
     if name not in ("secant", "newton", "halley"):
         raise ValueError(f"Unknown solver {method}")
     if x0 is None:
@@ -420,11 +473,13 @@ def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
     return data
 
 
-def _bracketed(method, f, brack, xtol, maxiter):
+def _bracketed(method, f, brack, xtol, maxiter, recover=True):
     if brack is None or len(brack) == 2:
         try:
             *_, calls = found = bracket(f, *(brack or ()))
         except BracketError as e:
+            if not recover:
+                raise
             x, y = e.data[:3], e.data[3:6]
             low = min(range(3), key=y.__getitem__)
             bad = any(map(_math.isnan, x + y))
@@ -484,8 +539,8 @@ def minimize_scalar(fun, bracket=None, bounds=None, args=(), method=None, tol=No
         xatol = options.pop("xatol", 1e-5)
         _unknown(options)
         low, high = map(_nm.asarray, bounds)
-        if low.size != 1 or high.size != 1:
-            raise ValueError("Optimization bounds must be scalars or array scalars.")
+        if not all(b.size == 1 and _math.isfinite(b.item()) for b in (low, high)):
+            raise ValueError("Optimization bounds must be finite scalars.")
         x, y, nit, nfev, success = _optimize.minimize_bounded(f, float(low.item()), float(high.item()), xatol, maxiter)
         status = 0 if success else 2 if _math.isnan(x) or _math.isnan(y) else 1
         message = ["Solution found.", "Maximum number of function calls reached.", _MESSAGES["nan"]][status]
@@ -1068,13 +1123,37 @@ def fsolve(func, x0, args=(), fprime=None, full_output=False, col_deriv=False, x
 def root(fun, x0, args=(), method="hybr", jac=None, tol=None, callback=None, options=None):
     """A root of a system of equations, as ``OptimizeResult``.
 
-    ``method`` is ``'hybr'`` (Powell's hybrid method) or ``'lm'`` (Levenberg-Marquardt, also for more equations than
-    variables). ``jac`` is the Jacobian, or ``True`` if ``fun`` gives ``(values, jacobian)``.
+    ``method`` is ``'hybr'`` (Powell's hybrid method), ``'lm'`` (Levenberg-Marquardt, also for more equations than
+    variables), ``'broyden1'``, ``'broyden2'``, ``'anderson'``, ``'linearmixing'``, ``'diagbroyden'``,
+    ``'excitingmixing'``, ``'krylov'`` or ``'df-sane'``. ``jac`` is the Jacobian, or ``True`` if ``fun`` gives
+    ``(values, jacobian)``; only ``'hybr'`` and ``'lm'`` use it.
     """
     args, name, options = _tuple(args), method.lower(), dict(options or {})
-    if name in ("broyden1", "broyden2", "anderson", "linearmixing", "diagbroyden", "excitingmixing", "krylov",
-                "df-sane"):
-        raise NotImplementedError(f"root(method={method!r}) is not implemented; there are 'hybr' and 'lm'")
+    large = ("broyden1", "broyden2", "anderson", "linearmixing", "diagbroyden", "excitingmixing", "krylov")
+    if tol is not None:
+        if name in large:
+            options.setdefault("xtol", tol)
+            for one in ("xatol", "ftol", "fatol"):
+                options.setdefault(one, _math.inf)
+        else:
+            options.setdefault("ftol" if name == "df-sane" else "xtol", tol)
+    if name in large or name == "df-sane":
+        from ._nonlin import _df_sane, _root_nonlin
+
+        if jac is not None:
+            _warnings.warn(f"Method {method} does not use the jacobian (jac).", RuntimeWarning, stacklevel=2)
+        calls = [0]
+
+        def counted(*values):
+            calls[0] += 1
+            return fun(*values)
+
+        if name == "df-sane":
+            result = _df_sane(counted, x0, args, callback, **options)
+        else:
+            result = _root_nonlin(name, counted, x0, args, jac, callback, **options)
+        result.nfev = calls[0]
+        return result
     if name not in ("hybr", "lm"):
         raise ValueError(f"Unknown solver {method}")
     if callback is not None:
@@ -1085,8 +1164,6 @@ def root(fun, x0, args=(), method="hybr", jac=None, tol=None, callback=None, opt
             fun, jac = memo.value, memo.derivative
         else:
             jac = None
-    if tol is not None:
-        options.setdefault("xtol", tol)
     if name == "hybr":
         return _hybrid(fun, x0, args, jac, **options)
     known = {"col_deriv": "col_deriv", "xtol": "xtol", "ftol": "ftol", "gtol": "gtol", "maxiter": "maxfev",

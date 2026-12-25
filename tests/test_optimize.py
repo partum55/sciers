@@ -367,8 +367,7 @@ def test_root_interface():
             f.fsolve(lambda x: [1.0, 2.0, 3.0], [1.0, 2.0])
         with pytest.raises(RuntimeError, match="No valid bracket"):
             f.bracket(lambda x: -(x**2), 0, 1, maxiter=2)
-    with pytest.raises(NotImplementedError):
-        so.root(lambda x: x, [1.0], method="krylov")
+    assert so.root(lambda x: x - 1, [3.0], method="krylov").success
     # Many equations: a boundary value problem.
     n = 40
 
