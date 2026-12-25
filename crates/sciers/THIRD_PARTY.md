@@ -431,6 +431,9 @@ same licence.
 `_optimize.py` and `_linesearch.py`, and `python/sciers/optimize/_legacy.py` follows the arguments of those and of
 `_lbfgsb_py.py` and `_slsqp_py.py`, all under SciPy's licence above.
 
+`optimize::shgo` and `python/sciers/optimize/_shgo.py` follow `scipy/optimize/_shgo.py` and the complex of
+`_shgo_lib/_complex.py` and `_vertex.py` (by Stefan Endres and coworkers), under SciPy's licence above.
+
 `optimize::direct` is a port of `scipy/optimize/_direct` (`DIRect.c`, `DIRsubrout.c`, `DIRserial.c`), the C version by
 Steven G. Johnson of the DIRECT 2.0.4 Fortran program of Joerg Gablonsky; its arguments and messages follow
 `_direct_py.py` (SciPy's licence above). DIRECT's notice:

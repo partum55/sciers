@@ -306,3 +306,47 @@ def test_direct_callback_args_and_errors():
             ours.direct(styblinski, bounds, **options)
     # Never a number: no success.
     assert not ours.direct(lambda x: float("nan"), [(0, 1)] * 2, len_tol=1e-2).success
+
+
+def bowl(x):
+    x = np.asarray(x)
+    return float(((x - 0.31) ** 2).sum())
+
+
+# Where each iteration halves the whole box, or one triangulates it, the vertices are those of SciPy. The local
+# minima then agree as far as the local searches do.
+@pytest.mark.parametrize("function, bounds, options", [
+    (bowl, [(-2, 3)] * 2, {}),
+    (bowl, [(-2, 3)] * 3, {"n": None, "iters": 2}),
+    (styblinski, [(-5, 4)] * 3, {}),
+    (waves, [(-2, 2)] * 2, {"n": None, "iters": 3}),
+    (bowl, [(1, 4), (None, None)], {}),
+    (bowl, [(-2, 3)] * 2, {"constraints": {"type": "ineq", "fun": lambda x: x[0] + x[1] - 1}}),
+    (bowl, [(-2, 3)] * 2, {"minimizer_kwargs": {"method": "L-BFGS-B"}, "n": 4}),
+])
+def test_shgo(function, bounds, options):
+    a, b = (lib.shgo(function, bounds, **options) for lib in (ours, theirs))
+    assert (a.success, a.nit, len(a.xl), a.message) == (b.success, b.nit, len(b.xl), b.message)
+    np.testing.assert_allclose(a.fun, b.fun, atol=1e-7)
+    np.testing.assert_allclose(np.sort(np.asarray(a.funl)), np.sort(b.funl), atol=1e-6)
+
+
+def test_shgo_ends_and_says_what_is_missing():
+    box = [(-1, 2)] * 2
+    calls = []
+    r = ours.shgo(lambda x: calls.append(1) or bowl(x), box, iters=3, workers=map)
+    assert r.success and r.nfev == len(calls)
+    for value in (float("nan"), float("inf")):
+        r = ours.shgo(lambda x, value=value: value, box, options={"f_min": -1.0})
+        assert not r.success
+    r = ours.shgo(bowl, box, constraints={"type": "ineq", "fun": lambda x: -1.0}, options={"maxev": 40})
+    assert not r.success and r.x is None
+    for options in ({"sampling_method": "sobol"}, {"sampling_method": "halton"}, {"options": {"symmetry": True}}):
+        with pytest.raises(NotImplementedError):
+            ours.shgo(bowl, box, **options)
+    with pytest.raises(ValueError):
+        ours.shgo(bowl, box, sampling_method="other")
+    with pytest.raises(ValueError):
+        ours.shgo(bowl, [(1, 0)])
+    with pytest.raises(ValueError):
+        ours.shgo(bowl, [(0, 1)] * 20)

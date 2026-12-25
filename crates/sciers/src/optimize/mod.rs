@@ -41,6 +41,7 @@ mod dogbox;
 mod draws;
 mod evolution;
 mod hessian;
+mod homology;
 mod hybrid;
 mod isotonic;
 mod lbfgsb;
@@ -92,6 +93,7 @@ pub use evolution::{
     Strategy, differential_evolution,
 };
 pub use hessian::{HessianStrategy, HessianUpdate, InitialScale, QuasiNewtonHessian};
+pub use homology::{Homology, Shgo, ShgoOptions, ShgoStop, shgo};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
 pub use isotonic::{Isotonic, isotonic_regression};
 pub use lbfgsb::{LimitedMemory, lbfgsb};

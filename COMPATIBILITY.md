@@ -152,6 +152,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `differential_evolution`, `dual_annealing`, `basinhopping`, `brute` | the same; `brute` without its `finish` | yes |
 | `fmin`, `fmin_powell`, `fmin_bfgs`, `fmin_cg`, `fmin_ncg`, `fmin_l_bfgs_b`, `fmin_slsqp`, `fminbound`, `brent`, `golden` | the methods of `minimize` and `minimize_scalar` above | yes |
 | `direct` | the same | yes |
+| `shgo` | `shgo` with the `Shgo` trait, `sampling_method='simplicial'` only | yes |
 | `line_search` | `line_search_wolfe` | yes |
 | `rosen_hess`, `rosen_hess_prod`, `show_options` | no | yes |
 | `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
@@ -302,6 +303,12 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 - **`direct` counts NaN as `+inf`** and reports no success where it found nothing below `+inf`. Where it stops because
   of its levels or its memory, `x` is the best point; SciPy gives the last one evaluated. Its `callback` receives the
   best point, as SciPy documents, and SciPy 1.18 the last one evaluated.
+- **`shgo` samples SciPy's points where each iteration triangulates the box or halves all of its parts** (`iters=1` with
+  `n` up to `2^d + 1`, or `n=None`). A part that is halved over several iterations gets its points in another order,
+  so results of `iters` above 1, `maxev` and the like differ; SciPy's order of the parts is that of a Python `set`.
+  Its `nfev` counts all evaluations (SciPy's is out of date where the last iteration found no new minimizer).
+  `success` is false where every minimum is NaN. Without a limit of iterations, points or time it stops after 100000
+  points, where SciPy goes on until memory ends. More than 16 variables need `n` below `2^d`.
 - **`show_options` lists the names of the options**, not their descriptions.
 - **`fmin_ncg(retall=True)` gives each point**; SciPy 1.18 gives the last one as often as there were points.
 
@@ -309,7 +316,7 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; `shgo`; and `init='sobol'` and `'halton'` of
+`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` and its option `symmetry`; and `init='sobol'` and `'halton'` of
 `differential_evolution`.
 
 ## `integrate`

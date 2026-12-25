@@ -8,6 +8,7 @@ from ._legacy import *
 from ._linprog import *
 from ._nonlin import *
 from ._roots import *
+from ._shgo import *
 from ._tnc import *
 
 __all__ = ["BFGS", "SR1", "Bounds", "BracketError", "HessianUpdateStrategy", "LbfgsInvHessProduct", "LinearConstraint",

@@ -5,8 +5,8 @@ use sciers::Array;
 use sciers::optimize::{
     AnnealingOptions, AnnealingStop, BasinOptions, BasinStop, Bounds, Derivative, DirectOptions,
     DirectStop, Evolution, EvolutionOptions, EvolutionStatus, InitialPopulation, QuasiNewton,
-    Quenched, Status, WolfeOptions, basinhopping, bfgs, brute, differential_evolution, direct,
-    dual_annealing, line_search_wolfe,
+    Quenched, ShgoOptions, ShgoStop, Status, WolfeOptions, basinhopping, bfgs, brute,
+    differential_evolution, direct, dual_annealing, line_search_wolfe, shgo,
 };
 
 /// Least at (1, 1).
@@ -169,5 +169,42 @@ fn direct_cuts_down_to_the_minimum() -> Result<(), sciers::Error> {
         upper: vec![],
     };
     assert!(direct(&mut f, &none, &DirectOptions::default()).is_err());
+    Ok(())
+}
+
+#[test]
+fn shgo_finds_the_minima_and_ends() -> Result<(), sciers::Error> {
+    let bounds = Bounds {
+        lower: vec![-4.0, -3.0],
+        upper: vec![5.0, f64::INFINITY],
+    };
+    let mut near = Bounds {
+        lower: vec![-4.0, -3.0],
+        upper: vec![5.0, 6.0],
+    };
+    let mut f = |x: &[f64]| Ok(valley(x)[0]);
+    let options = ShgoOptions {
+        points: None,
+        iterations: Some(3),
+        ..Default::default()
+    };
+    let r = shgo(&mut f, &near, &options)?;
+    assert_eq!((r.stop, r.nit), (ShgoStop::Done, 3));
+    assert!(r.minima[0].1 < 1e-6, "{:?}", r.minima);
+    // Nothing to stop at: a minimum that is never reached, of an objective that is never a number.
+    let never = ShgoOptions {
+        iterations: None,
+        f_min: Some(-1.0),
+        ..Default::default()
+    };
+    for value in [f64::NAN, f64::INFINITY] {
+        let r = shgo(&mut |_: &[f64]| Ok(value), &near, &never)?;
+        assert_eq!(r.stop, ShgoStop::TooManyPoints);
+        assert!(r.lowest.is_none());
+    }
+    // A box that is a point cannot be halved.
+    near.upper.clone_from(&near.lower);
+    assert_eq!(shgo(&mut f, &near, &never)?.stop, ShgoStop::Exhausted);
+    assert!(shgo(&mut f, &bounds, &ShgoOptions::default()).is_ok());
     Ok(())
 }

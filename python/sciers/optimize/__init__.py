@@ -27,6 +27,7 @@ from ._legacy import *
 from ._linprog import *
 from ._nonlin import *
 from ._roots import *
+from ._shgo import *
 from ._tnc import *
 
 __all__: list[str] = []
@@ -40,4 +41,5 @@ __all__ += _global.__all__
 __all__ += _legacy.__all__
 __all__ += _nonlin.__all__
 __all__ += _roots.__all__
+__all__ += _shgo.__all__
 __all__ += _tnc.__all__

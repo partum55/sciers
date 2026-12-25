@@ -1,6 +1,8 @@
 //! The global optimizers for `sciers/optimize`. The Python side hands over one object that holds the functions of the
 //! problem and another that draws the random numbers.
 
+use std::time::Duration;
+
 use numers::Array;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -11,6 +13,7 @@ use sciers::optimize::{
     Generation, InitialPopulation, LocalMinimum, Mutation, Quenched, Strategy, Verdict,
     WolfeFailure, WolfeOptions,
 };
+use sciers::optimize::{Shgo, ShgoOptions, ShgoStop};
 
 use crate::bridge::{Arg, to_python};
 use crate::caller::{Caller, to_number};
@@ -580,7 +583,103 @@ fn direct<'py>(
     Ok((r.x, r.fun, status, r.nfev, r.nit))
 }
 
+/// The values of the objective and the local searches of `shgo`.
+struct Sampled<'a, 'py> {
+    caller: &'a Caller<'py>,
+    py: Python<'py>,
+    values: Bound<'py, PyAny>,
+    minimize: Bound<'py, PyAny>,
+}
+
+impl Shgo for Sampled<'_, '_> {
+    fn values(&mut self, points: &[Vec<f64>]) -> numers::Result<Vec<Option<f64>>> {
+        self.caller.keep(self.py.check_signals())?;
+        let n = points.first().map_or(0, Vec::len);
+        let points = self
+            .caller
+            .keep(to_python(self.py, rows(&points.concat(), n)?))?;
+        let y = self.caller.keep(self.values.call1((points,)))?;
+        self.caller.keep(y.extract())
+    }
+
+    fn minimize(&mut self, x: &[f64], bounds: &Bounds) -> numers::Result<(Vec<f64>, f64)> {
+        let x = point(self.caller, self.py, x)?;
+        let args = (x, bounds.lower.clone(), bounds.upper.clone());
+        let y = self.caller.keep(self.minimize.call1(args))?;
+        let found: PyResult<(Bound<'_, PyAny>, f64)> = y.extract();
+        let (x, fun) = self.caller.keep(found)?;
+        Ok((self.caller.keep(floats(&x))?, fun))
+    }
+}
+
+/// `(the minima, their values, the lowest vertex, nit, nfev, points, stop)`
+type Minima = (
+    Vec<Vec<f64>>,
+    Vec<f64>,
+    Option<(Vec<f64>, f64)>,
+    usize,
+    usize,
+    usize,
+    u8,
+);
+
+#[pyfunction]
+#[pyo3(signature = (values, minimize, lower, upper, points, iterations, max_iterations, max_evaluations,
+                    max_points, max_time, f_min, f_tol, min_homology_growth, minimize_every_iteration,
+                    local_iterations))]
+#[allow(clippy::too_many_arguments)]
+fn shgo<'py>(
+    py: Python<'py>,
+    values: Bound<'py, PyAny>,
+    minimize: Bound<'py, PyAny>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    points: Option<usize>,
+    iterations: Option<usize>,
+    max_iterations: Option<usize>,
+    max_evaluations: Option<usize>,
+    max_points: Option<usize>,
+    max_time: Option<f64>,
+    f_min: Option<f64>,
+    f_tol: f64,
+    min_homology_growth: Option<i64>,
+    minimize_every_iteration: bool,
+    local_iterations: usize,
+) -> PyResult<Minima> {
+    let caller = Caller::new(py);
+    let options = ShgoOptions {
+        points,
+        iterations,
+        max_iterations,
+        max_evaluations,
+        max_points,
+        // A time that is no number or is infinite is never reached.
+        max_time: max_time.and_then(|t| Duration::try_from_secs_f64(t.max(0.0)).ok()),
+        f_min,
+        f_tol,
+        min_homology_growth,
+        minimize_every_iteration,
+        local_iterations,
+    };
+    let mut problem = Sampled {
+        caller: &caller,
+        py,
+        values,
+        minimize,
+    };
+    let r = optimize::shgo(&mut problem, &Bounds { lower, upper }, &options);
+    let r = caller.finish(r)?;
+    let stop = match r.stop {
+        ShgoStop::Done => 0,
+        ShgoStop::Exhausted => 1,
+        ShgoStop::TooManyPoints => 2,
+    };
+    let (x, fun) = r.minima.into_iter().unzip();
+    Ok((x, fun, r.lowest, r.nit, r.nfev, r.points, stop))
+}
+
 pub(crate) fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(shgo, m)?)?;
     m.add_function(wrap_pyfunction!(direct, m)?)?;
     m.add_function(wrap_pyfunction!(differential_evolution, m)?)?;
     m.add_function(wrap_pyfunction!(dual_annealing, m)?)?;
