@@ -282,3 +282,46 @@ def test_mathieu_coefficients(q):
         so.mathieu_even_coef(1, -1.0)
     with pytest.raises(ValueError):
         so.mathieu_odd_coef(0, 1.0)
+
+
+@pytest.mark.parametrize("side", ["pro", "obl"])
+def test_spheroidal(side):
+    m = rng.integers(0, 5, 60).astype(float)
+    n = m + rng.integers(0, 6, 60)
+    c = rng.uniform(0.1, 5, 60)
+    x = rng.uniform(1.05, 4, 60) if side == "pro" else rng.uniform(0, 4, 60)
+
+    def both(name, *args, rtol=1e-8):
+        ours = getattr(so, f"{side}_{name}")(*(nm.asarray(a) for a in args))
+        theirs = getattr(sp, f"{side}_{name}")(*args)
+        for a, b in zip(*((v,) if not isinstance(v, tuple) else v for v in (ours, theirs))):
+            close(a, b, rtol=rtol, atol=1e-10)
+
+    both("cv", m, n, c)
+    cv = getattr(sp, f"{side}_cv")(m, n, c)
+    both("ang1", m, n, c, x / 4.5)
+    both("ang1_cv", m, n, c, cv, x / 4.5)
+    both("rad1", m, n, c, x, rtol=1e-6)
+    both("rad1_cv", m, n, c, cv, x, rtol=1e-6)
+    for args in ((0, 5, 2.0), (2, 9, 5.0), (3, 3, 1.0)):
+        close(getattr(so, f"{side}_cv_seq")(*args), getattr(sp, f"{side}_cv_seq")(*args), rtol=1e-10)
+    # SciPy's second kind is often wrong, so against the Wronskian `1 / (c (x^2 -+ 1))`.
+    first = [np.asarray(a) for a in getattr(so, f"{side}_rad1")(*(nm.asarray(a) for a in (m, n, c, x)))]
+    second = [np.asarray(a) for a in getattr(so, f"{side}_rad2")(*(nm.asarray(a) for a in (m, n, c, x)))]
+    weight = c * (x * x - (1 if side == "pro" else -1))
+    close((first[0] * second[1] - first[1] * second[0]) * weight, np.ones(60), rtol=1e-8, atol=0)
+    values = getattr(so, f"{side}_rad2_cv")(*(nm.asarray(a) for a in (m, n, c, cv, x)))
+    close(values[0], second[0], rtol=1e-8)
+    with pytest.raises(ValueError):
+        getattr(so, f"{side}_cv_seq")(0, 200, 1.0)
+
+
+def test_ellipsoidal():
+    for n in range(5):
+        for p in range(1, 2 * n + 2):
+            close(so.ellip_harm(5, 8, n, p, 2.5, 1, -1), sp.ellip_harm(5, 8, n, p, 2.5, 1, -1), rtol=1e-10)
+            close(so.ellip_harm_2(5, 8, n, p, 3.5), sp.ellip_harm_2(5, 8, n, p, 3.5), rtol=1e-9, atol=0)
+            close(so.ellip_normal(5, 8, n, p), sp.ellip_normal(5, 8, n, p), rtol=1e-8, atol=0)
+    close(so.ellip_harm(5, 8, 2, 1, nm.asarray([1.0, 2.5])), sp.ellip_harm(5, 8, 2, 1, [1.0, 2.5]), rtol=1e-10)
+    assert np.isnan(so.ellip_harm(5, 8, 2, 9, 2.5))
+    assert np.isnan(so.ellip_harm(8, 5, 3, 2, 2.5))

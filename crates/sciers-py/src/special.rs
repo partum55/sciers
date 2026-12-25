@@ -138,6 +138,14 @@ fn mathieu_coef(py: Python<'_>, even: bool, m: usize, q: f64, count: usize) -> O
     array(py, c)
 }
 
+/// The characteristic values of spheroidal functions of the degrees `m` to `n`.
+#[pyfunction]
+fn spheroidal_cv_seq(py: Python<'_>, prolate: bool, m: f64, n: f64, c: f64) -> Out<'_> {
+    let mut v = py.detach(|| special::spheroidal_cv_seq(prolate, m, n, c));
+    v.resize((n - m) as usize + 1, f64::NAN);
+    array(py, v)
+}
+
 fn array<T: Item>(py: Python<'_>, values: Vec<T>) -> Out<'_> {
     let len = values.len();
     let array = Array::from_vec(values, &[len]).map_err(|e| to_py(py, e))?;
@@ -214,6 +222,7 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(gauss_points, &m)?)?;
     m.add_function(wrap_pyfunction!(lqmn, &m)?)?;
     m.add_function(wrap_pyfunction!(pbdn, &m)?)?;
+    m.add_function(wrap_pyfunction!(spheroidal_cv_seq, &m)?)?;
     m.add_function(wrap_pyfunction!(mathieu_coef, &m)?)?;
     Ok(m)
 }

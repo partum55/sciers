@@ -27,6 +27,7 @@ mod cbessel;
 mod cgamma;
 mod combinatorics;
 mod elementary;
+mod ellipsoidal;
 mod elliptic;
 mod erf;
 mod errors;
@@ -45,6 +46,7 @@ mod noncentral;
 mod orthogonal;
 mod parabolic;
 mod reduce;
+mod spheroidal;
 mod struve;
 mod tridiagonal;
 mod wright;
@@ -74,6 +76,7 @@ pub use elementary::{
     expit, expm1, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div, log_expit, log1p, logit, powm1,
     pseudo_huber, radian, rel_entr, round, sindg, softplus, tandg, xlog1py, xlogy,
 };
+pub use ellipsoidal::{ellip_harm, ellip_harm_2, ellip_normal};
 pub use elliptic::{
     celliprc, celliprd, celliprf, celliprg, celliprj, ellipeinc, ellipj, ellipkinc, elliprc,
     elliprd, elliprf, elliprg, elliprj,
@@ -118,6 +121,10 @@ pub use orthogonal::{
 };
 pub use parabolic::{cpbdn, pbdn_arrays, pbdv, pbvv, pbwa};
 pub use reduce::{log_softmax, logsumexp, softmax};
+pub use spheroidal::{
+    obl_ang1, obl_ang1_cv, obl_cv, obl_rad1, obl_rad1_cv, obl_rad2, obl_rad2_cv, pro_ang1,
+    pro_ang1_cv, pro_cv, pro_rad1, pro_rad1_cv, pro_rad2, pro_rad2_cv, spheroidal_cv_seq,
+};
 pub use struve::{besselpoly, modstruve, struve};
 pub use wright::{cwrightomega, log_wright_bessel, wright_bessel, wrightomega};
 pub use zeros::{
@@ -464,6 +471,24 @@ impl Function {
                 }
             };
         }
+        macro_rules! spheroid {
+            ($f:ident) => {
+                Function::Real {
+                    args: 4,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0], x[1], x[2], x[3]),
+                }
+            };
+        }
+        macro_rules! spheroid_cv {
+            ($f:ident) => {
+                Function::Real {
+                    args: 5,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0], x[1], x[2], x[3], x[4]),
+                }
+            };
+        }
         macro_rules! two {
             ($f:ident) => {
                 Function::Real {
@@ -508,6 +533,35 @@ impl Function {
             "mathieu_modcem2" => wave!(mathieu_modcem2),
             "mathieu_modsem1" => wave!(mathieu_modsem1),
             "mathieu_modsem2" => wave!(mathieu_modsem2),
+            "pro_cv" => Three(pro_cv),
+            "obl_cv" => Three(obl_cv),
+            "pro_ang1" => spheroid!(pro_ang1),
+            "pro_ang1_cv" => spheroid_cv!(pro_ang1_cv),
+            "pro_rad1" => spheroid!(pro_rad1),
+            "pro_rad1_cv" => spheroid_cv!(pro_rad1_cv),
+            "pro_rad2" => spheroid!(pro_rad2),
+            "pro_rad2_cv" => spheroid_cv!(pro_rad2_cv),
+            "obl_ang1" => spheroid!(obl_ang1),
+            "obl_ang1_cv" => spheroid_cv!(obl_ang1_cv),
+            "obl_rad1" => spheroid!(obl_rad1),
+            "obl_rad1_cv" => spheroid_cv!(obl_rad1_cv),
+            "obl_rad2" => spheroid!(obl_rad2),
+            "obl_rad2_cv" => spheroid_cv!(obl_rad2_cv),
+            "ellip_harm" => Function::Real {
+                args: 7,
+                results: 1,
+                f: |x, y| y[0] = ellip_harm(x[0], x[1], x[2], x[3], x[4], x[5], x[6]),
+            },
+            "ellip_harm_2" => Function::Real {
+                args: 5,
+                results: 1,
+                f: |x, y| y[0] = ellip_harm_2(x[0], x[1], x[2], x[3], x[4]),
+            },
+            "ellip_normal" => Function::Real {
+                args: 4,
+                results: 1,
+                f: |x, y| y[0] = ellip_normal(x[0], x[1], x[2], x[3]),
+            },
             "pbdv" => Function::Real {
                 args: 2,
                 results: 2,

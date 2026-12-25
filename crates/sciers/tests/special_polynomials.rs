@@ -113,3 +113,24 @@ fn mathieu() {
         near(a * bd - ad * b, 2.0 / std::f64::consts::PI, 1e-9);
     }
 }
+
+#[test]
+fn spheroidal_and_ellipsoidal() {
+    // At `c = 0` the functions are those of Legendre, of the characteristic value `n (n + 1)`.
+    near(sp::pro_cv(1.0, 3.0, 0.0), 12.0, 1e-14);
+    near(sp::pro_ang1(0.0, 2.0, 0.0, 0.5).0, -0.125, 1e-13);
+    // The Wronskians of the radial functions, `1 / (c (x^2 -+ 1))`.
+    let (a, ad) = sp::pro_rad1(1.0, 3.0, 2.0, 1.2);
+    let (b, bd) = sp::pro_rad2(1.0, 3.0, 2.0, 1.2);
+    near(a * bd - ad * b, 1.0 / (2.0 * (1.2 * 1.2 - 1.0)), 1e-10);
+    let (a, ad) = sp::obl_rad1(2.0, 3.0, 4.0, 0.3);
+    let (b, bd) = sp::obl_rad2(2.0, 3.0, 4.0, 0.3);
+    near(a * bd - ad * b, 1.0 / (4.0 * (0.3 * 0.3 + 1.0)), 1e-10);
+    // `E^1_0 = 1`, and its integrals.
+    assert_eq!(sp::ellip_harm(5.0, 8.0, 0.0, 1.0, 2.5, 1.0, 1.0), 1.0);
+    near(
+        sp::ellip_normal(5.0, 8.0, 0.0, 1.0),
+        4.0 * std::f64::consts::PI,
+        1e-12,
+    );
+}
