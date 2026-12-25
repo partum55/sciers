@@ -192,3 +192,10 @@ def test_newton_cg_with_a_strategy():
                     tol=1e-5)
     assert r.success
     np.testing.assert_allclose(np_(r.x), 1, rtol=1e-4)
+
+
+@pytest.mark.parametrize("method", ["dogleg", "trust-ncg", "trust-exact", "trust-krylov"])
+def test_trust_region_from_nan_is_no_success(method):
+    with pytest.raises(ValueError, match="infs or NaNs"):
+        so.minimize(lambda x: float((np.asarray(x) ** 2).sum()), [np.nan, 1.0], method=method,
+                   jac=lambda x: 2 * np.asarray(x), hess=lambda x: 2 * np.eye(2))

@@ -545,8 +545,13 @@ pub fn trust_region(
     let mut nit = 0;
     let mut status = Status::Converged;
     loop {
-        let size = norm(&m.gradient(&mut s)?);
-        if size.is_nan() || size < gtol {
+        let gradient = m.gradient(&mut s)?;
+        // SciPy's norm raises for these; `NaN >= gtol` would pass for convergence.
+        if gradient.iter().any(|g| !g.is_finite()) {
+            return Err(value("array must not contain infs or NaNs"));
+        }
+        let size = norm(&gradient);
+        if size < gtol {
             break;
         }
         // A limit of 0 lets one step through, as in SciPy.
