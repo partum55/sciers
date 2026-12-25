@@ -683,11 +683,9 @@ Written from the mathematics, not from another program: Shapiro and Wilk's test 
 Royston, Statistics and Computing 2, 1992, and Applied Statistics 44, 1995), the binomial and hypergeometric
 probabilities (Loader's saddle point expansion), the distributions of the rank statistics, the Kolmogorov-Smirnov
 distribution of two samples of equal size (the reflection principle), the studentized range and Dunnett's multivariate
-t, and the fits of `anderson`.
-
-The distributions of the Cramér-von Mises statistic are the series of Csörgő and Faraway (1996), as in SciPy's
-`_hypotests.py`, which takes them from their MAPLE code and from the R package `goftest` 1.1.1 with the permission of
-Adrian Baddeley.
+t, and the fits of `anderson`. The distributions of the Cramér-von Mises statistic, its limit and the term of order
+`1 / n`, are written from the formulas of T. W. Anderson and D. A. Darling (Annals of Mathematical Statistics 23, 1952)
+and of S. Csörgő and J. J. Faraway (Journal of the Royal Statistical Society B 58, 1996).
 
 `elementwise.rs`, `integrate/tanhsinh.rs`, `optimize/elementwise.rs` and `differentiate.rs`, with their Python modules,
 follow `_lib/_elementwise_iterative_method.py`, `integrate/_tanhsinh.py`, `optimize/_chandrupatla.py`,

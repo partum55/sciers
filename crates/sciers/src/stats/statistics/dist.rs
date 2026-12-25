@@ -362,90 +362,96 @@ fn pelz_good_sf(n: usize, d: f64) -> f64 {
     1.0 - cdf
 }
 
-/// `cdf` of the limit of the Cramér-von Mises statistic (Anderson and Darling, 1952).
-fn cramer_von_mises_limit(x: f64) -> f64 {
-    let mut total = 0.0;
-    // Gamma(k + 1/2) / (Gamma(k + 1) sqrt(pi))
-    let mut ratio = 1.0;
-    for k in 0..200 {
-        let y = f64::from(4 * k + 1);
-        let q = y * y / (16.0 * x);
-        let term = ratio / (PI * x.sqrt()) * y.sqrt() * (-q).exp() * special::kv(0.25, q);
-        total += term;
-        if term.abs() < 1e-17 {
-            break;
-        }
-        ratio *= (f64::from(k) + 0.5) / f64::from(k + 1);
+/// The limit `V(x)` of the distribution function of the Cramér-von Mises statistic and the `psi_1(x)` of its
+/// correction `psi_1(x) / n`, for `x` in `(0.001, 10)`: `V` is the series of T. W. Anderson and D. A. Darling (Ann.
+/// Math. Statist. 23, 1952), and `psi_1` is (1.10) of S. Csörgő and J. J. Faraway (JRSS B 58, 1996).
+fn cramer_von_mises_series(x: f64) -> (f64, f64) {
+    let (mut limit, mut first, mut second) = (0.0, 0.0, 0.0);
+    // Gamma(k + 1/2) / k!
+    let mut c = PI.sqrt();
+    // The terms fall as exp(-(4k + 1)^2 / (8x)): 16 are enough below x = 10.
+    for k in 0..16 {
+        let k = f64::from(k);
+        // m = 4k + j, y = m^2 / (16x), and exp(-y) times K_{1/4}(y) and K_{3/4}(y).
+        let at = |j: f64| {
+            let m = 4.0 * k + j;
+            let y = m * m / (16.0 * x);
+            let e = (-y).exp();
+            (m, y, e * special::kv(0.25, y), e * special::kv(0.75, y))
+        };
+        let (one, three, five) = (at(1.0), at(3.0), at(5.0));
+        // m^(3/2) G(y) and m^(5/2) H(y) of the paper, with K_{5/4} = K_{3/4} + K_{1/4} / (2y).
+        let g = |(m, _, a, b): (f64, f64, f64, f64)| -m * m.sqrt() * (a + b);
+        let h =
+            |(m, y, a, b): (f64, f64, f64, f64)| m * m * m.sqrt() * ((0.5 / y - 2.0) * a - 2.0 * b);
+        limit += c * one.0.sqrt() * one.2;
+        first += c * (k + 0.5) * (7.0 * g(one) + 16.0 * g(three) + 7.0 * g(five));
+        second += c * (h(one) + 24.0 * (k + 0.5) * (k + 1.5) * h(five));
+        c *= (k + 0.5) / (k + 1.0);
     }
-    total
+    let pi = PI * PI.sqrt();
+    let v = limit / (pi * x.sqrt());
+    let psi =
+        v / 12.0 + (first / (576.0 * x * x.sqrt()) + second / (2304.0 * x * x * x.sqrt())) / pi;
+    (v, psi)
 }
 
-/// `sf` of the limit of the Cramér-von Mises statistic.
+/// `sf` of the limit, as `n` grows, of the Cramér-von Mises statistic `omega^2`.
 pub(crate) fn cramer_von_mises_sf(x: f64) -> f64 {
-    if x.is_nan() {
+    cramer_von_mises_sf_n(x, f64::INFINITY)
+}
+
+/// `sf` of the Cramér-von Mises statistic of a sample of `n`: the limit with its term of order `1 / n`.
+pub(crate) fn cramer_von_mises_sf_n(x: f64, n: f64) -> f64 {
+    if x.is_nan() || n.is_nan() {
         f64::NAN
-    } else if x <= 0.003 {
+    } else if x <= (1.0 / (12.0 * n)).max(0.001) {
+        // The statistic is at least 1 / (12n), and V(0.001) is below 1e-50.
         1.0
-    } else if x > 100.0 {
+    } else if x >= (n / 3.0).min(10.0) {
+        // It is at most n / 3, and the tail beyond 10 is below 1e-20.
         0.0
     } else {
-        (1.0 - cramer_von_mises_limit(x)).clamp(0.0, 1.0)
+        let (v, psi) = cramer_von_mises_series(x);
+        (1.0 - v - psi / n).clamp(0.0, 1.0)
     }
 }
 
-/// `sf` for a sample of `n`: the limit with its term of order `1 / n` (Csörgő and Faraway,
-/// 1996), as `scipy/stats/_hypotests.py` has it.
-pub(crate) fn cramer_von_mises_sf_n(x: f64, n: f64) -> f64 {
-    if x.is_nan() {
-        return f64::NAN;
-    }
-    if x <= 1.0 / (12.0 * n) {
-        return 1.0;
-    }
-    if x >= n / 3.0 || x > 100.0 {
-        return 0.0;
-    }
-    let exp_bessel = |y: f64| -> ((f64, f64, f64), f64) {
-        let z = y * y / 4.0;
-        (
-            (
-                special::kv(0.25, z),
-                special::kv(0.75, z),
-                special::kv(1.25, z),
-            ),
-            (-z).exp(),
-        )
-    };
-    let second = |y: f64| {
-        let ((a, b, _), e) = exp_bessel(y);
-        e * (y / 2.0).powf(1.5) * (a + b) / PI.sqrt()
-    };
-    let third = |y: f64| {
-        let ((a, b, c), e) = exp_bessel(y);
-        e / PI.sqrt() * (y / 2.0).powf(2.5) * (2.0 * a + 3.0 * b - c)
-    };
-    let root = 2.0 * x.sqrt();
-    let (y1, y2) = (x.powf(0.75), x.powf(1.25));
-    let mut correction = 0.0;
-    // Gamma(k + 1/2) and Gamma(k + 1)
-    let (mut half, mut whole) = (PI.sqrt(), 1.0);
-    for k in 0..100 {
-        let kf = f64::from(k);
-        let m = 2.0 * kf + 1.0;
-        let next_half = half * (kf + 0.5);
-        let at = |a: f64| (4.0 * kf + a) / root;
-        let a = m * half * second(at(3.0)) / (9.0 * y1)
-            + half * third(at(1.0)) / (72.0 * y2)
-            + 2.0 * (m + 2.0) * next_half * third(at(5.0)) / (12.0 * y2)
-            + 7.0 * m * half * (second(at(1.0)) + second(at(5.0))) / (144.0 * y1);
-        let term = -a / (PI * whole);
-        correction += term;
-        if term.abs() < 1e-17 || term.is_nan() {
-            break;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cramer_von_mises() {
+        // From the Laplace transforms (1.2) and (1.9) of Csörgő and Faraway, inverted with mpmath.
+        for (x, limit, hundred) in [
+            (0.05, 0.876_280_931_041_348_9, 0.877_346_608_260_920_6),
+            (0.5, 0.039_833_217_565_607_6, 0.039_619_474_684_374_96),
+            (2.0, 1.278_073_617_278_167e-5, 1.091_636_722_009_336e-5),
+        ] {
+            assert!((cramer_von_mises_sf(x) - limit).abs() < 1e-13);
+            assert!((cramer_von_mises_sf_n(x, 100.0) - hundred).abs() < 1e-13);
         }
-        half = next_half;
-        whole *= kf + 1.0;
+        assert_eq!(cramer_von_mises_sf_n(1.0 / 120.0, 10.0), 1.0);
+        assert_eq!(cramer_von_mises_sf_n(10.0 / 3.0, 10.0), 0.0);
+        assert!(cramer_von_mises_sf(f64::NAN).is_nan());
+        assert!(cramer_von_mises_sf_n(1.0, f64::NAN).is_nan());
+        for x in [
+            f64::NEG_INFINITY,
+            -1.0,
+            0.0,
+            5e-324,
+            0.001_000_1,
+            9.999_999,
+            1e300,
+            f64::INFINITY,
+        ] {
+            for n in [-1.0, 0.0, 1.0, 2.0, 1e308, f64::INFINITY] {
+                assert!(
+                    (0.0..=1.0).contains(&cramer_von_mises_sf_n(x, n)),
+                    "{x} {n}"
+                );
+            }
+        }
     }
-    let cdf = cramer_von_mises_limit(x) * (1.0 + 1.0 / (12.0 * n)) + correction / n;
-    (1.0 - cdf).max(0.0)
 }
