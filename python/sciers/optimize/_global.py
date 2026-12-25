@@ -580,7 +580,7 @@ def direct(func, bounds, *, args=(), eps=1e-4, maxfun=None, maxiter=1000, locall
     """
     if not isinstance(bounds, _base.Bounds):
         if not isinstance(bounds, (list, tuple)):
-            raise ValueError("bounds must be a sequence or instance of Bounds class")
+            raise ValueError("bounds must be a sequence or instance of Bounds class")  # noqa: TRY004, as in SciPy
         limits = [(-_math.inf if lo is None else float(lo), _math.inf if hi is None else float(hi))
                   for lo, hi in bounds]
         bounds = _base.Bounds([lo for lo, _ in limits], [hi for _, hi in limits])
