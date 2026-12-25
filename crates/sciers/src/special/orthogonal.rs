@@ -11,8 +11,15 @@ use super::hypergeometric::{chyp1f1, chyp2f1, hyp1f1, hyp2f1};
 
 /// `p(n)` for `p(k + 1) = (a(k) + b(k) x) p(k) - c(k) p(k - 1)`, from `p(0)` and `p(1)`. NaN unless
 /// `n` is an integer that is not negative.
+/// The highest degree that the recurrences run to; SciPy gives NaN far below.
+const LONGEST: f64 = 1e7;
+
 fn recur(n: f64, start: [f64; 2], step: impl Fn(f64) -> [f64; 2]) -> f64 {
-    if n.is_nan() || n < 0.0 || n != n.floor() || start.iter().any(|x| x.is_nan()) {
+    if n.is_nan()
+        || !(0.0..=LONGEST).contains(&n)
+        || n != n.floor()
+        || start.iter().any(|x| x.is_nan())
+    {
         return f64::NAN;
     }
     let [mut before, mut now] = start;
@@ -44,7 +51,7 @@ pub fn eval_legendre(n: f64, x: f64) -> f64 {
     }
     // Symmetric in the degree about -1/2.
     let n = if n < 0.0 { -n - 1.0 } else { n };
-    if x.abs() <= 2.0 && n >= 2.0 && n == n.floor() {
+    if x.abs() <= 2.0 && (2.0..=LONGEST).contains(&n) && n == n.floor() {
         // By differences, which lose less near the ends.
         let t = x.abs();
         let (mut d, mut p) = (t - 1.0, t);
@@ -175,6 +182,9 @@ pub fn eval_jacobi(n: f64, a: f64, b: f64, x: f64) -> f64 {
     if fraction(n) {
         let f = hyp2f1(-n, n + a + b + 1.0, a + 1.0, 0.5 * (1.0 - x));
         return binom(n + a, n) * f;
+    }
+    if n > LONGEST {
+        return f64::NAN;
     }
     if n < 0.0 {
         return 0.0;

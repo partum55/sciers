@@ -340,3 +340,11 @@ def test_found_by_scipys_tests():
     close(so.hyp2f1(290.2, 321.5, 700.1, 1.0), 1.3396562400934e117, rtol=1e-11, atol=0)
     close(so.hyp2f1(-102.1, -20.3, -80.8, -2.0), 1.6856616151203115e35, rtol=1e-9, atol=0)
     close(so.hyp1f1(-300, 0.5, 100.0), sp.hyp1f1(-300, 0.5, 100.0), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("degree", [1e10, 1e300, np.inf])
+def test_eval_of_a_huge_degree_ends(degree):
+    for value in (so.eval_legendre(degree, 0.5), so.eval_jacobi(degree, 1, 1, 0.5), so.eval_chebyt(degree, 0.5),
+                  so.eval_chebyu(degree, 0.5), so.eval_hermite(degree, 0.5), so.eval_genlaguerre(degree, 1, 0.5),
+                  so.eval_gegenbauer(degree, 1, 0.5), so.eval_laguerre(degree, 0.5)):
+        assert np.isnan(value)
