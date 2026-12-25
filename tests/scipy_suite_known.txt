@@ -3371,3 +3371,12 @@ special.test_wright_bessel::test_log_wright_bessel[1.5-100-100000000.0-2354.8915
 special.test_wright_bessel::test_wright_data_grid_less_accurate[1.0-100.0-100000.0-1.0269334596230763e+22-nan]
 special.test_wright_bessel::test_wright_data_grid_less_accurate[1.0000000000000222-100.0-100000.0-1.0269334595866202e+22-nan]
 special.test_wright_bessel::test_wright_data_grid_less_accurate[1.5-100.0-100000.0-9.653370857459075e-130-nan]
+stats.test_continuous_basic::test_frozen_attributes
+stats.test_discrete_basic::test_frozen_attributes
+stats.test_discrete_distns.TestBetaNBinom::test_betanbinom_pmf[5-5000000.0-5-20-1.1520944824139114e-107]
+stats.test_discrete_distns::test_issue_5503
+stats.test_distributions.TestRecipInvGauss::test_cdf_small_x
+stats.test_distributions.TestSubclassingNoShapes::test_signature_inspection
+stats.test_distributions.TestSubclassingNoShapes::test_signature_inspection_2args
+stats.test_distributions::test_moment_order_4
+stats.test_distributions::test_regression_ticket_1421

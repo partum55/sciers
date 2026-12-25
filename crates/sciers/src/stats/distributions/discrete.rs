@@ -502,6 +502,26 @@ distribution!(
     Skellam { mu1, mu2 }
 );
 
+impl Skellam {
+    /// `P(X <= k)` and `P(X > k)`.
+    fn tails(&self, k: f64) -> (f64, f64) {
+        // Johnson's relation to the noncentral chi-square distribution.
+        let (below, above) = if k < 0.0 {
+            chi_square(2.0 * self.mu2, -2.0 * k, 2.0 * self.mu1)
+        } else {
+            let (p, q) = chi_square(2.0 * self.mu1, 2.0 * (k + 1.0), 2.0 * self.mu2);
+            (q, p)
+        };
+        let deviations = (k + 0.5 - (self.mu1 - self.mu2)) / (self.mu1 + self.mu2).sqrt();
+        if below.is_nan() && deviations.abs() > 40.0 {
+            // Too far out to compute, and to differ from 0 and 1.
+            let below = if deviations > 0.0 { 1.0 } else { 0.0 };
+            return (below, 1.0 - below);
+        }
+        (below, above)
+    }
+}
+
 impl Kernel for Skellam {
     fn valid(&self) -> bool {
         self.mu1 > 0.0 && self.mu2 > 0.0 && self.mu1.is_finite() && self.mu2.is_finite()
@@ -525,20 +545,11 @@ impl Kernel for Skellam {
         });
         -mu1 - mu2 + xlogy(m, mu) - gammaln(m + 1.0) + series.ln()
     }
-    // Johnson's relation to the noncentral chi-square distribution.
     fn below(&self, k: f64) -> f64 {
-        if k < 0.0 {
-            chi_square(2.0 * self.mu2, -2.0 * k, 2.0 * self.mu1).0
-        } else {
-            chi_square(2.0 * self.mu1, 2.0 * (k + 1.0), 2.0 * self.mu2).1
-        }
+        self.tails(k).0
     }
     fn above(&self, k: f64) -> f64 {
-        if k < 0.0 {
-            chi_square(2.0 * self.mu2, -2.0 * k, 2.0 * self.mu1).1
-        } else {
-            chi_square(2.0 * self.mu1, 2.0 * (k + 1.0), 2.0 * self.mu2).0
-        }
+        self.tails(k).1
     }
     fn summary(&self) -> [f64; 4] {
         let (mean, var) = (self.mu1 - self.mu2, self.mu1 + self.mu2);
@@ -714,7 +725,8 @@ fn harmonic(m: f64, n: f64, a: f64) -> f64 {
     let from = (2.0 * a.abs()).max(20.0);
     let mut total = 0.0;
     let mut k = m;
-    while k <= n && k < from {
+    // A few terms are summed as they are: the formula would subtract nearly equal numbers.
+    while k <= n && (k < from || n - k < 32.0) {
         let term = k.powf(-a);
         total += term;
         if a > 1.0 && term <= 1e-18 * total {
@@ -725,7 +737,7 @@ fn harmonic(m: f64, n: f64, a: f64) -> f64 {
     if k > n {
         return total;
     }
-    let span = (n / k).ln();
+    let span = ((n - k) / k).ln_1p();
     let integral = if a == 1.0 {
         span
     } else {

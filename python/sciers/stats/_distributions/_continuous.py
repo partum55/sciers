@@ -2,6 +2,7 @@
 their own ways to fit, which follow ``_continuous_distns.py`` of SciPy (see THIRD_PARTY.md).
 """
 
+import math as _math
 import warnings as _warnings
 
 import numers as _nm
@@ -103,9 +104,8 @@ class norm_gen(rv_continuous):
         return random_state.standard_normal(size)
 
     def _munp(self, n):
-        if n == 0:
-            return 1.0
-        return _sc.factorial2(int(n) - 1) if n % 2 == 0 else 0.0
+        # The product of the odd numbers below n, which overflows long before the last term here.
+        return _math.prod(range(1, int(min(n, 1000)), 2), start=1.0) if n % 2 == 0 else 0.0
 
     @_call_super_mom
     def fit(self, data, **kwds):

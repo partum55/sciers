@@ -1004,6 +1004,13 @@ impl Kernel for Beta {
         (0.0, 1.0)
     }
     fn density(&self, x: f64) -> f64 {
+        // At an end where the density is finite, it is the other parameter, exactly.
+        if self.a == 1.0 && x == 0.0 {
+            return self.b;
+        }
+        if self.b == 1.0 && x == 1.0 {
+            return self.a;
+        }
         or_exp(self.prefix(x), || self.formula(x))
     }
     fn log_density(&self, x: f64) -> f64 {
@@ -1059,12 +1066,13 @@ impl Kernel for Beta {
             t1 + t2 + n * (a / b).ln_1p() + b.ln() - 2.0 * n.ln()
         };
         let (a, b) = (self.a, self.b);
-        if a >= 4.96e6 && b >= 4.96e6 {
+        if a >= 1e6 && b >= 1e6 {
             let n = a + b;
             let log = 0.5 * ((2.0 * PI).ln() + a.ln() + b.ln() - 3.0 * n.ln() + 1.0);
             let t1 = 110.0 / n + 20.0 * n.powi(-2) + n.powi(-3) - 2.0 * n.powi(-4);
             let t = |v: f64| -50.0 / v - 10.0 * v.powi(-2) - v.powi(-3) + v.powi(-4);
-            log + (t1 + t(a) + t(b)) / 120.0
+            // SciPy lacks the last term, which is the error of its series.
+            log + (t1 + t(a) + t(b)) / 120.0 + (1.0 / a + 1.0 / b - 1.0 / n) / 12.0
         } else if a <= 4.9e6 && b - a >= 1e6 && b >= large(a) {
             one_large(a, b)
         } else if b <= 4.9e6 && a - b >= 1e6 && a >= large(b) {
@@ -1293,6 +1301,13 @@ impl TruncNorm {
     /// over where the density is not negligible. The formulas by the values at the ends lose all
     /// their digits far out in a tail and for a narrow interval.
     fn integrals(&self) -> ([f64; 4], f64) {
+        if self.a <= -10.0 && self.b >= 10.0 {
+            // A cut beyond 10 deviations changes no digit of the normal distribution.
+            return (
+                [0.0, 1.0, 0.0, 0.0],
+                0.5 * (2.0 * PI * std::f64::consts::E).ln(),
+            );
+        }
         static RULE: LazyLock<(Vec<f64>, Vec<f64>)> =
             LazyLock::new(|| gauss_legendre(20).expect("20 is positive"));
         const PANELS: usize = 16;
@@ -1300,11 +1315,11 @@ impl TruncNorm {
         let c = 0.0_f64.clamp(self.a, self.b);
         let reach = 90.0 / (c.hypot(90.0_f64.sqrt()) + c.abs());
         let (low, high) = ((self.a - c).max(-reach), (self.b - c).min(reach));
-        let half = (high - low) / (2 * PANELS) as f64;
+        let (centre, half) = (0.5 * (low + high), (high - low) / (2 * PANELS) as f64);
         // The points, as distances from the mode, with their weights in the density.
         let points: Vec<(f64, f64)> = (0..PANELS)
             .flat_map(|i| {
-                let middle = low + (2 * i + 1) as f64 * half;
+                let middle = centre + (2.0 * i as f64 + 1.0 - PANELS as f64) * half;
                 RULE.0.iter().zip(&RULE.1).map(move |(z, w)| {
                     let u = middle + half * z;
                     (u, w * half * (-u * (c + 0.5 * u)).exp())
@@ -1312,7 +1327,14 @@ impl TruncNorm {
             })
             .collect();
         let total: f64 = points.iter().map(|p| p.1).sum();
-        let average = |f: &dyn Fn(f64) -> f64| points.iter().map(|&(u, w)| w * f(u)).sum::<f64>();
+        // Summed in mirrored pairs, so that the odd moments of a symmetric interval are 0.
+        let average = |f: &dyn Fn(f64) -> f64| {
+            let (low, high) = points.split_at(points.len() / 2);
+            let pairs = low.iter().zip(high.iter().rev());
+            pairs
+                .map(|(&(u, v), &(x, w))| v * f(u) + w * f(x))
+                .sum::<f64>()
+        };
         let mean = average(&|u| u) / total;
         let [m2, m3, m4] = [2, 3, 4].map(|n| average(&|u| (u - mean).powi(n)) / total);
         let entropy = total.ln() + average(&|u| u * (c + 0.5 * u)) / total;

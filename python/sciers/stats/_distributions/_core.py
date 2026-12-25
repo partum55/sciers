@@ -15,6 +15,9 @@ _DISCRETE = {**{k: v for k, v in _CONTINUOUS.items() if k not in ("_pdf", "_logp
 
 def call(distribution, method, *args):
     """The method of the distribution of that name, of every element of the arguments, broadcast together."""
+    args = [_nm.asarray(a) for a in args]
+    if any(_nm.iscomplexobj(a) for a in args):
+        raise NotImplementedError("complex arguments are not implemented")
     return _stats_distributions.call(distribution, method, [_nm.asarray(a, dtype=_nm.float64) for a in args])
 
 
@@ -24,10 +27,12 @@ def _method(name, distribution, method, parameters):
         def f(self):
             return call(distribution, method, 0.0)
     else:
-        def f(self, *args):
+        def f(self, *args, **kwds):
+            if kwds:
+                args = signature.bind(self, *args, **kwds).args[1:]
             return call(distribution, method, *args)
     kind = _inspect.Parameter.POSITIONAL_OR_KEYWORD
-    f.__signature__ = _inspect.Signature([_inspect.Parameter(p, kind) for p in ("self", *parameters)])
+    signature = f.__signature__ = _inspect.Signature([_inspect.Parameter(p, kind) for p in ("self", *parameters)])
     f.__name__ = name
     return f
 

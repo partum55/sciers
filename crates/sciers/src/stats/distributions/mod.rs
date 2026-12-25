@@ -110,6 +110,8 @@ mod discrete_kernel {
         }
         /// The least `k` with `below(k) >= q`.
         fn quantile(&self, q: f64) -> f64 {
+            // A probability within rounding of `q` reaches it.
+            let q = q * (1.0 - f64::EPSILON);
             super::discrete::least(self.bounds(), |k| {
                 let p = self.below(k);
                 (!p.is_nan()).then_some(p >= q)
@@ -117,6 +119,7 @@ mod discrete_kernel {
         }
         /// The least `k` with `above(k) <= q`.
         fn upper_quantile(&self, q: f64) -> f64 {
+            let q = q * (1.0 + f64::EPSILON);
             super::discrete::least(self.bounds(), |k| {
                 let p = self.above(k);
                 (!p.is_nan()).then_some(p <= q)

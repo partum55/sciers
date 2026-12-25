@@ -1231,25 +1231,76 @@ def numpy_result(f):
     """A method of a distribution of sciers whose results are NumPy's, as are the arguments of functions given to it."""
     @functools.wraps(f)
     def g(self, *args, **kwargs):
-        return out(f(self, *map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+        x = out(f(self, *map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+        # NumPy gives a scalar where numers may give an array without axes.
+        return x[()] if isinstance(x, np.ndarray) and x.ndim == 0 else x
 
     g.from_sciers = True
     return g
 
 
+# NumPy's global generator is that of ``np.random.seed``, which the tests use; numers has its own.
+def random_state(seed, _check=ours._infrastructure._check_random_state):
+    if seed is None or seed is np.random:
+        return np.random.mtrand._rand
+    return np.random.RandomState(seed) if isinstance(seed, int | np.integer) else _check(seed)
+
+
+ours._infrastructure._check_random_state = random_state
+PUBLIC = ("rvs", "pdf", "logpdf", "pmf", "logpmf", "cdf", "logcdf", "sf", "logsf", "ppf", "isf", "stats", "entropy",
+          "moment", "median", "mean", "var", "std", "interval", "support", "expect", "fit", "fit_loc_scale", "nnlf")
+# SciPy's tests also call the private methods of the built-in distributions.
+PRIVATE = ("_pdf", "_logpdf", "_pmf", "_logpmf", "_cdf", "_logcdf", "_sf", "_logsf", "_ppf", "_isf", "_munp")
+
 # The methods of sciers's own classes are changed, so that subclasses that tests define have them too.
-classes = {c for m in (ours._infrastructure, ours._continuous, ours._discrete) for c in vars(m).values()
-           if inspect.isclass(c) and c.__module__.startswith("sciers")}
-for cls in classes:
-    for name in ("rvs", "pdf", "logpdf", "pmf", "logpmf", "cdf", "logcdf", "sf", "logsf", "ppf", "isf", "stats",
-                 "entropy", "moment", "median", "mean", "var", "std", "interval", "support", "expect", "fit",
-                 "fit_loc_scale", "nnlf"):
-        if name in vars(cls):
-            setattr(cls, name, numpy_result(vars(cls)[name]))
+for module in (ours._infrastructure, ours._continuous, ours._discrete):
+    for cls in {c for c in vars(module).values() if inspect.isclass(c) and c.__module__.startswith("sciers")}:
+        for name in PUBLIC if module is ours._infrastructure else PUBLIC + PRIVATE:
+            if name in vars(cls):
+                setattr(cls, name, numpy_result(vars(cls)[name]))
+
+
+class AnyMethod:
+    """Equal to the method of that name of either library: a test asks whether a distribution has its own."""
+
+    def __init__(self, *methods):
+        self.methods = methods
+
+    def __eq__(self, other):
+        return other in self.methods
+
+    __hash__ = None
+
+
+class EitherMeta(type):
+    """The metaclass of a stand-in of which SciPy's own objects, of distributions sciers lacks, are instances too."""
+
+    def __instancecheck__(cls, x):
+        return super().__instancecheck__(x) or isinstance(x, EITHER.get(cls, ()))
+
+    def __call__(cls, *args, **kwargs):
+        # A stand-in that a test calls is sciers's class, whose ``__new__`` may make a subclass of it.
+        return EITHER[cls][0](*args, **kwargs) if cls in EITHER else super().__call__(*args, **kwargs)
+
+    @property
+    def _munp(cls):
+        return next(MUNP[c] for c in cls.__mro__ if c in MUNP)
+
+
+EITHER, MUNP = {}, {}
+for name in ("rv_continuous", "rv_discrete", "rv_histogram"):
+    mine, original = getattr(ours, name), getattr(scipy.stats, name)
+    stand = EitherMeta(name, (mine,), {"__module__": mine.__module__})
+    EITHER[stand] = mine, original
+    MUNP[stand] = AnyMethod(mine._munp, original._munp)
+    for theirs in (scipy.stats, scipy.stats.distributions):
+        setattr(theirs, name, stand)
 for theirs in (scipy.stats, scipy.stats.distributions):
     for name in ours.__all__:
-        if hasattr(theirs, name):
+        if hasattr(theirs, name) and not name.startswith("rv_"):
             setattr(theirs, name, getattr(ours, name))
+# ``goodness_of_fit`` looks the distributions that it knows how to fit up by the object.
+scipy.stats._fit._fit_funs[ours.norm] = scipy.stats._fit._fit_norm
 
 
 # -- scipy.stats: statistics, tests, resampling and quasi-Monte Carlo ---------------------------------------------------

@@ -52,7 +52,7 @@ binom = binom_gen(name="binom")
 
 @from_core("p")
 class bernoulli_gen(binom_gen):
-    """One try that succeeds with probability ``p``."""
+    """The Bernoulli distribution: one try that succeeds with probability ``p``."""
 
     def _shape_info(self):
         return [_probability()]

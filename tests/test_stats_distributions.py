@@ -290,3 +290,11 @@ def test_tails_and_single_points():
         assert got == pytest.approx(direct, rel=1e-9, abs=0), (k, p)
     assert float(st.logser.isf(1e-300, 1e-10)) == 30
     assert float(st.hypergeom.isf(0.5, 20, 20, 0)) == 0 and float(st.hypergeom.ppf(0.5, 20, 20, 3)) == 3
+
+
+def test_what_scipys_tests_found():
+    assert float(st.beta.pdf(0, 1, 5)) == 5 and float(st.beta.pdf(1, 5, 1)) == 5
+    np.testing.assert_allclose(float(st.zipfian.sf(9998, 3.5, 10000)), 1.775352757966365e-14, rtol=1e-14)
+    assert float(st.skellam.cdf(0, 1, 4820232647677555.0)) == 1 and float(st.norm.moment(4)) == 3
+    with pytest.raises(NotImplementedError):
+        st.norm.logcdf(1 + 1e-10j)

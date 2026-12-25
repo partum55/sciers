@@ -924,7 +924,15 @@ classes with their argument checks, generic methods, samplers and fits are in Py
 - **The upper tail of `betanbinom`** is one less the sum below it, so has few digits where it is small, as SciPy's.
 - **Shapes near the limits of floating point** (`inf`, `1e-300`, `1e300`) may give NaN where SciPy has a limit value,
   such as an infinite `N` of `boltzmann`, and the other way around.
-- **Docstrings** are short, and not made from a template for each distribution.
+- **Docstrings** are short, and not made from a template for each distribution, so they do not name its shapes or
+  those of a subclass.
+- **Complex arguments**, which SciPy takes for some functions such as `norm.logcdf`, raise `NotImplementedError`.
+- **A discrete quantile** takes a probability within one rounding of `q` as reaching it.
+- **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.
+  `beta` and `betabinom` share the limits of `special.betainc` with extreme shapes.
+- **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) check the class of SciPy's own frozen distributions;
+  docstrings made from templates; the last bits of `special.gamma` and `special.ndtr` through SciPy's distributions;
+  `binom.cdf` of `1e11` tries; and one `betanbinom.pmf` whose reference is off by `3.6e-9`.
 
 #### Not yet implemented
 
