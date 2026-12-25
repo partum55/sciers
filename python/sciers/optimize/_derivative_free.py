@@ -1,4 +1,4 @@
-"""``minimize(method='cobyla')`` and ``fmin_cobyla``: the constraints for the core and the results."""
+"""``minimize(method='cobyla')``, ``'cobyqa'`` and ``fmin_cobyla``: the constraints for the core and the results."""
 
 import inspect as _inspect
 import math as _math
@@ -15,6 +15,7 @@ from ._base import (
     _dense,
     _limit,
     _limits,
+    _Stop,
     _tuple,
     _unknown,
     _with,
@@ -221,6 +222,81 @@ def cobyla(fun, x0, args, bounds, constraints, callback, options):
     if disp:
         print(f"{message}\nNumber of function values = {result.nfev}\nLeast value of F = {result.fun}\n"
               f"The corresponding X is: {result.x}\nThe constraint violation = {result.maxcv}")
+    return result
+
+
+_COBYQA_MESSAGES = {
+    0: "The lower bound for the trust-region radius has been reached",
+    1: "The target objective function value has been reached",
+    2: "All variables are fixed by the bound constraints",
+    3: "The callback requested to stop the optimization procedure",
+    4: "The feasibility problem received has been solved successfully",
+    5: "The maximum number of function evaluations has been exceeded",
+    6: "The maximum number of iterations has been exceeded",
+    -1: "The bound constraints are infeasible",
+    -2: "A linear algebra error occurred",
+}
+
+
+def _limit_vector(v, m=None):
+    """The limits of a constraint as a list, of ``m`` if that is known."""
+    v = _nm.atleast_1d(_nm.asarray(v, dtype=float)).ravel()
+    if m is None:
+        return v.tolist()
+    if v.size not in (1, m):
+        raise ValueError("`lb` and `ub` must be broadcastable to the number of constraints.")
+    return _nm.broadcast_to(v, (m,)).tolist()
+
+
+def cobyqa(fun, x0, args, bounds, constraints, callback, options):
+    """``minimize(method='cobyqa')``."""
+    options = dict(options)
+    x0 = _nm.atleast_1d(_nm.asarray(x0, dtype=float))
+    n = x0.size
+    disp = bool(options.pop("disp", False))
+    maxfev, maxiter = options.pop("maxfev", None), options.pop("maxiter", None)
+    maxfev = 500 * n if maxfev is None else int(maxfev)
+    maxiter = 1000 * n if maxiter is None else int(maxiter)
+    if maxfev <= 0:
+        raise ValueError("The maximum number of function evaluations must be positive.")
+    if maxiter <= 0:
+        raise ValueError("The maximum number of iterations must be positive.")
+    arguments = [float(options.pop("initial_tr_radius", 1.0)), float(options.pop("final_tr_radius", 1e-6)), maxfev,
+                 maxiter, float(options.pop("f_target", -_math.inf)), float(options.pop("feasibility_tol", 1e-8)),
+                 bool(options.pop("scale", False))]
+    options.pop("return_all", None)
+    _unknown(options)
+    linear, nonlinear = [], []
+    for con in _constraints(constraints):
+        if isinstance(con, LinearConstraint):
+            A = _nm.atleast_2d(_nm.asarray(_dense(con.A), dtype=float))
+            m = A.shape[0]
+            linear.append((A.tolist(), _limit_vector(con.lb, m), _limit_vector(con.ub, m)))
+        elif isinstance(con, NonlinearConstraint):
+            nonlinear.append((lambda x, f=con.fun: _nm.atleast_1d(_nm.asarray(f(x), dtype=float)),
+                              _limit_vector(con.lb), _limit_vector(con.ub)))
+        else:
+            raise TypeError("The constraints must be instances of scipy.optimize.LinearConstraint, "
+                            "scipy.optimize.NonlinearConstraint, or dict.")
+    if callback is not None and not callable(callback):
+        raise TypeError("The callback must be a callable function.")
+    stop = None if callback is None else _Stop(callback)
+    f = _with(fun, args)
+
+    def value(x):
+        y = _nm.asarray(f(x))
+        if y.size != 1:
+            raise TypeError("The user-provided objective function must return a scalar value.")
+        return y.item()
+
+    d = _optimize.cobyqa(value, x0, linear, nonlinear, _limits(bounds, n), stop, *arguments)
+    status = d["status"]
+    result = OptimizeResult(message=_COBYQA_MESSAGES[status], success=d["success"], status=status, x=d["x"],
+                            fun=d["fun"], maxcv=d["maxcv"], nfev=d["nfev"], nit=d["nit"])
+    if disp:
+        print(f"{result.message}.\nNumber of function evaluations: {result.nfev}.\nNumber of iterations: "
+              f"{result.nit}.\nLeast value of the function: {result.fun}.\nMaximum constraint violation: "
+              f"{result.maxcv}.\nCorresponding point: {result.x}.")
     return result
 
 

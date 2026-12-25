@@ -382,6 +382,11 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON A
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+`optimize::cobyqa` is a port of COBYQA as SciPy bundles it (`subprojects/cobyqa`), and the Python side follows
+`scipy/optimize/_cobyqa_py.py`. COBYQA is under the BSD 3-Clause License, with the conditions and the disclaimer above:
+
+Copyright (c) 2021-2026, Tom M. Ragonneau and Zaikun Zhang
+
 ## special
 
 `special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and

@@ -131,7 +131,7 @@ fn violation_of(c: impl IntoIterator<Item = f64>) -> f64 {
 type Columns = Vec<Vec<f64>>;
 
 /// The first index where `key` is the least, a NaN counting as less than everything.
-fn first_least(values: impl IntoIterator<Item = f64>) -> usize {
+pub(super) fn first_least(values: impl IntoIterator<Item = f64>) -> usize {
     let mut best = (0, f64::INFINITY);
     for (i, v) in values.into_iter().enumerate() {
         if i == 0 || (v < best.1 || v.is_nan() && !best.1.is_nan()) {
@@ -141,7 +141,7 @@ fn first_least(values: impl IntoIterator<Item = f64>) -> usize {
     best.0
 }
 
-fn first_greatest(values: impl IntoIterator<Item = f64>) -> usize {
+pub(super) fn first_greatest(values: impl IntoIterator<Item = f64>) -> usize {
     first_least(values.into_iter().map(|v| -v))
 }
 

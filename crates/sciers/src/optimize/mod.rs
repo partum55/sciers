@@ -29,6 +29,9 @@
 
 mod assignment;
 mod cobyla;
+mod cobyqa;
+mod cobyqa_model;
+mod cobyqa_step;
 mod diff;
 mod hessian;
 mod hybrid;
@@ -61,6 +64,7 @@ pub use cobyla::{
     Cobyla, CobylaCallback, CobylaIterate, CobylaOptions, CobylaStatus, ConstrainedFn, LinearRows,
     cobyla,
 };
+pub use cobyqa::{Cobyqa, CobyqaOptions, CobyqaStatus, LinearIntervals, NonlinearInterval, cobyqa};
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
 pub use hessian::{HessianStrategy, HessianUpdate, InitialScale, QuasiNewtonHessian};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
