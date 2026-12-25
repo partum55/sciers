@@ -913,7 +913,11 @@ Differences from SciPy:
   raise `MemoryError` where SciPy's views of it would do.
 - `boxcox_llf` and `yeojohnson_llf` of a huge or tiny parameter give the likelihood, computed in logarithms, where SciPy
   overflows to NaN or infinity.
-- Results that are sums can differ from SciPy's in the last digits.
+- Results that are sums can differ from SciPy's in the last digits. Three tests of SciPy ask for more than that: of
+  `gaussian_kde` to 6e-14, of `yeojohnson_llf` to 1e-15, and of `skewtest` against `mstats` to 1e-14, where NumPy adds
+  a column of an array value by value and sciers adds it in pairs, which is nearer the true sum.
+- `binned_statistic*` knows the functions of numers, such as `nm.std`, as it knows their names. Those of NumPy are
+  called like any function: `np.std` of complex values then gives a complex array.
 
 Not yet implemented:
 

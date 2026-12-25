@@ -44,13 +44,24 @@ fn mean_of(x: &[f64], weights: Option<&[f64]>, f: impl Fn(f64) -> f64) -> f64 {
     }
 }
 
+/// `d^order`, a whole order by the squarings and products of `scipy.stats`, to the same rounding.
+fn power(d: f64, order: f64) -> f64 {
+    let k = order as u32;
+    if f64::from(k) != order || k == 0 {
+        return d.powf(order);
+    }
+    (0..k.ilog2()).rev().fold(d, |s, bit| {
+        s * s * if (k >> bit) & 1 == 1 { d } else { 1.0 }
+    })
+}
+
 /// The mean of `(x - center)^order`.
 fn central(x: &[f64], center: f64, order: f64) -> f64 {
     let n = x.len() as f64;
     if order == 2.0 {
         sum_by(x.len(), &|i| (x[i] - center) * (x[i] - center)) / n
     } else {
-        sum_by(x.len(), &|i| (x[i] - center).powf(order)) / n
+        sum_by(x.len(), &|i| power(x[i] - center, order)) / n
     }
 }
 
