@@ -4,6 +4,7 @@ from ._derivative_free import *
 from ._global import *
 from ._hessian import *
 from ._isotonic import *
+from ._legacy import *
 from ._linprog import *
 from ._nonlin import *
 from ._roots import *

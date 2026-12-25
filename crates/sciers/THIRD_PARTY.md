@@ -427,6 +427,9 @@ follows `_spectral.py` and the line searches for it in `_linesearch.py`; `toms74
 `scipy/optimize/_differentialevolution.py` (added by Andrew Nelson, 2014), under SciPy's licence above.
 `optimize::dual_annealing` follows `_dual_annealing.py` (Copyright (c) 2018 Sylvain Gubian and Yang Xiang), under the
 same licence.
+`optimize::basinhopping` follows `_basinhopping.py`, `brute` and the line search `line_search_wolfe` follow
+`_optimize.py` and `_linesearch.py`, and `python/sciers/optimize/_legacy.py` follows the arguments of those and of
+`_lbfgsb_py.py` and `_slsqp_py.py`, all under SciPy's licence above.
 
 ## special
 

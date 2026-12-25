@@ -404,7 +404,11 @@ impl Search<'_> {
 /// use numers::random::Generator;
 /// use sciers::optimize::{AnnealingOptions, Bounds, dual_annealing};
 ///
-/// let mut waves = |x: &[f64]| Ok(x.iter().map(|v| v * v - 10.0 * (6.3 * v).cos() + 10.0).sum());
+/// // Rastrigin's function: a minimum near every point of whole numbers, the least at zero.
+/// let mut waves = |x: &[f64]| {
+///     let term = |v: &f64| v * v - 10.0 * (std::f64::consts::TAU * v).cos() + 10.0;
+///     Ok(x.iter().map(term).sum())
+/// };
 /// let bounds = Bounds { lower: vec![-5.12; 2], upper: vec![5.12; 2] };
 /// let options = AnnealingOptions { maxiter: 100, ..AnnealingOptions::default() };
 /// let found = dual_annealing(&mut waves, &bounds, &options, &mut Generator::from_u64(1))?;

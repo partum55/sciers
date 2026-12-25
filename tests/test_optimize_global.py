@@ -186,3 +186,87 @@ def test_dual_annealing_without_a_finite_value(value):
 def test_dual_annealing_nan_is_never_the_best():
     r = ours.dual_annealing(lambda x: float("nan") if x[0] < 0 else waves(x), BOUNDS, rng=0, maxiter=100)
     assert np.isfinite(r.fun) and r.x[0] >= 0
+
+
+@pytest.mark.parametrize("options", [
+    {"rng": 1}, {"seed": 2, "niter": 60, "T": 0.0, "interval": 10}, {"rng": 4, "niter_success": 5},
+    {"rng": 4, "niter": 0}, {"rng": 5, "minimizer_kwargs": {"method": "Nelder-Mead"}, "stepsize": 2.0, "interval": 5},
+])
+def test_basinhopping(options):
+    a = ours.basinhopping(waves, [1.0, -2.0], **options)
+    b = theirs.basinhopping(waves, [1.0, -2.0], **options)
+    assert (a.success, a.message, a.nit, sorted(a)) == (b.success, b.message, b.nit, sorted(b))
+    np.testing.assert_allclose(np.asarray(a.x), b.x, atol=1e-5)
+    np.testing.assert_allclose(a.fun, b.fun, rtol=1e-7)
+
+
+class Step:
+    def __init__(self):
+        self.stepsize, self.rng = 0.7, np.random.default_rng(1)
+
+    def __call__(self, x):
+        return np.asarray(x) + self.rng.uniform(-self.stepsize, self.stepsize, x.shape)
+
+
+def test_basinhopping_hooks():
+    seen = []
+    for module in (ours, theirs):
+        step, log = Step(), []
+        seen.append((step, log))
+
+        def inside(f_new, x_new, f_old, x_old):
+            return bool(np.abs(np.asarray(x_new)).max() < 3)
+
+        def stop(x, value, accepted):
+            seen[-1][1].append((round(float(value), 6), bool(accepted)))
+            return len(seen[-1][1]) == 8
+
+        module.basinhopping(waves, [1.0, 1.0], take_step=step, accept_test=inside, callback=stop, rng=2, interval=3)
+    assert seen[0][1] == seen[1][1] and seen[0][0].stepsize == seen[1][0].stepsize
+
+
+def test_basinhopping_forced():
+    def force(*, res_new, res_old):
+        return "force accept"
+
+    a = ours.basinhopping(waves, [1.0, 1.0], accept_test=force, rng=2, niter=10)
+    b = theirs.basinhopping(waves, [1.0, 1.0], accept_test=force, rng=2, niter=10)
+    np.testing.assert_allclose(np.asarray(a.x), b.x, atol=1e-5)
+    with pytest.raises(ValueError, match="force accept"):
+        ours.basinhopping(waves, [1.0], accept_test=lambda **kwargs: None, niter=1)
+    for kwargs in ({"take_step": 1}, {"accept_test": 1}):
+        with pytest.raises(TypeError, match="callable"):
+            ours.basinhopping(waves, [1.0], **kwargs)
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_basinhopping_without_a_finite_value(value):
+    r = ours.basinhopping(lambda x: value, [1.0, 1.0], niter=3, rng=0)
+    assert not r.success
+
+
+def bumps(x, shift=0.0):
+    x = np.asarray(x)
+    return float(((x - 0.33 - shift) ** 2).sum() + np.cos(7 * x).sum())
+
+
+@pytest.mark.parametrize("ranges, kwargs", [
+    ([(-2, 2)], {}), ([(-2, 2), slice(-1, 1, 0.25)], {}),
+    ([(-2, 2, 5j), slice(-1, 1, 4j), (0, 1)], {"args": (0.1,), "Ns": 6, "finish": None}),
+])
+def test_brute(ranges, kwargs):
+    a = ours.brute(bumps, ranges, full_output=1, **kwargs)
+    b = theirs.brute(bumps, ranges, full_output=1, **kwargs)
+    for x, y in zip(a, b, strict=True):
+        np.testing.assert_allclose(np.asarray(x), y, atol=1e-6)
+    np.testing.assert_allclose(np.asarray(ours.brute(bumps, ranges, **kwargs)), b[0], atol=1e-6)
+
+
+def test_brute_finish_and_nan():
+    a = ours.brute(bumps, [(-2, 2)] * 2, finish=ours.minimize, full_output=1)
+    b = theirs.brute(bumps, [(-2, 2)] * 2, finish=theirs.minimize, full_output=1)
+    np.testing.assert_allclose(np.asarray(a[0]), b[0], atol=1e-5)
+    x, value, *_ = ours.brute(lambda x: float("nan") if x[0] < 0 else bumps(x), [(-2, 2)], finish=None, full_output=1)
+    assert x >= 0 and np.isfinite(value)
+    with pytest.raises(ValueError, match="more than 40"):
+        ours.brute(bumps, [(0, 1)] * 41)

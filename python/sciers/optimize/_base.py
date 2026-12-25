@@ -147,6 +147,11 @@ def _floats(x, n, what):
     return x * n if len(x) != n else x
 
 
+def _scalar(x):
+    """A float, also of an array with one element."""
+    return float(x.item() if hasattr(x, "item") else x)
+
+
 def _limits(bounds, n):
     """The lower and the upper bounds of ``n`` variables, or ``None`` without bounds."""
     if bounds is None:
@@ -158,8 +163,8 @@ def _limits(bounds, n):
     pairs = [tuple(pair) for pair in bounds]
     if len(pairs) != n or any(len(pair) != 2 for pair in pairs):
         raise ValueError("The number of bounds is not compatible with the length of `x0`.")
-    low = [-_math.inf if a is None else float(a) for a, _ in pairs]
-    return low, [_math.inf if b is None else float(b) for _, b in pairs]
+    low = [-_math.inf if a is None else _scalar(a) for a, _ in pairs]
+    return low, [_math.inf if b is None else _scalar(b) for _, b in pairs]
 
 
 def _steps(method, abs_step=None, rel_step=None):
@@ -468,11 +473,13 @@ def bracket(func, xa=0.0, xb=1.0, args=(), grow_limit=110.0, maxiter=1000):
     return data
 
 
-def _bracketed(method, f, brack, xtol, maxiter):
+def _bracketed(method, f, brack, xtol, maxiter, recover=True):
     if brack is None or len(brack) == 2:
         try:
             *_, calls = found = bracket(f, *(brack or ()))
         except BracketError as e:
+            if not recover:
+                raise
             x, y = e.data[:3], e.data[3:6]
             low = min(range(3), key=y.__getitem__)
             bad = any(map(_math.isnan, x + y))
@@ -532,8 +539,8 @@ def minimize_scalar(fun, bracket=None, bounds=None, args=(), method=None, tol=No
         xatol = options.pop("xatol", 1e-5)
         _unknown(options)
         low, high = map(_nm.asarray, bounds)
-        if low.size != 1 or high.size != 1:
-            raise ValueError("Optimization bounds must be scalars or array scalars.")
+        if not all(b.size == 1 and _math.isfinite(b.item()) for b in (low, high)):
+            raise ValueError("Optimization bounds must be finite scalars.")
         x, y, nit, nfev, success = _optimize.minimize_bounded(f, float(low.item()), float(high.item()), xatol, maxiter)
         status = 0 if success else 2 if _math.isnan(x) or _math.isnan(y) else 1
         message = ["Solution found.", "Maximum number of function calls reached.", _MESSAGES["nan"]][status]

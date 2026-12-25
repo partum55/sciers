@@ -3,7 +3,7 @@ from typing import Any
 
 from ._base import OptimizeResult
 
-__all__ = ["differential_evolution", "dual_annealing"]
+__all__ = ["basinhopping", "differential_evolution", "dual_annealing"]
 
 def differential_evolution(
     func: Callable[..., Any], bounds: Any, args: tuple = ..., strategy: str | Callable[..., Any] = ...,
@@ -18,3 +18,10 @@ def dual_annealing(
     initial_temp: float = ..., restart_temp_ratio: float = ..., visit: float = ..., accept: float = ...,
     maxfun: float = ..., seed: Any = ..., no_local_search: bool = ..., callback: Callable[..., Any] | None = ...,
     x0: Any = ..., *, rng: Any = ...) -> OptimizeResult: ...
+
+def basinhopping(
+    func: Callable[..., Any], x0: Any, niter: int = ..., T: float = ..., stepsize: float = ...,
+    minimizer_kwargs: dict | None = ..., take_step: Callable[..., Any] | None = ...,
+    accept_test: Callable[..., Any] | None = ..., callback: Callable[..., Any] | None = ..., interval: int = ...,
+    disp: bool = ..., niter_success: int | None = ..., seed: Any = ..., *, rng: Any = ...,
+    target_accept_rate: float = ..., stepwise_factor: float = ...) -> OptimizeResult: ...

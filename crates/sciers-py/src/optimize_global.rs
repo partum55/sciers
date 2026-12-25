@@ -6,8 +6,9 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::optimize::{
-    self, Annealing, AnnealingOptions, AnnealingStop, Bounds, Draws, Evolution, EvolutionOptions,
-    EvolutionStatus, Generation, InitialPopulation, LocalMinimum, Mutation, Strategy,
+    self, Annealing, AnnealingOptions, AnnealingStop, Basin, BasinOptions, BasinStop, Bounds,
+    Draws, Evolution, EvolutionOptions, EvolutionStatus, Generation, InitialPopulation,
+    LocalMinimum, Mutation, Quenched, Strategy, Verdict, WolfeFailure, WolfeOptions,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -349,8 +350,162 @@ fn dual_annealing<'py>(
     Ok((x, r.fun, r.nit, r.nfev, r.njev, r.nhev, stop))
 }
 
+struct Hopping<'a, 'py> {
+    caller: &'a Caller<'py>,
+    object: Bound<'py, PyAny>,
+}
+
+impl<'py> Hopping<'_, 'py> {
+    fn call(
+        &self,
+        method: &str,
+        args: impl pyo3::call::PyCallArgs<'py>,
+    ) -> numers::Result<Bound<'py, PyAny>> {
+        self.caller.keep(self.object.call_method1(method, args))
+    }
+}
+
+/// The Python object keeps the results of its minimizations, so the core only needs what it compares.
+impl Basin for Hopping<'_, '_> {
+    fn minimize(&mut self, x: &[f64]) -> numers::Result<Quenched> {
+        let x = point(self.caller, self.object.py(), x)?;
+        let y = self.call("minimize", (x,))?;
+        let found: PyResult<(Bound<'_, PyAny>, f64, bool)> = y.extract();
+        let (x, fun, success) = self.caller.keep(found)?;
+        let x = self.caller.keep(floats(&x))?;
+        Ok(Quenched { x, fun, success })
+    }
+
+    fn step(&mut self, x: &[f64]) -> numers::Result<Option<Vec<f64>>> {
+        let x = point(self.caller, self.object.py(), x)?;
+        let y = self.call("step", (x,))?;
+        self.caller.keep(floats(&y).map(Some))
+    }
+
+    fn adapt(&mut self, rate: f64, grow: bool) -> numers::Result<()> {
+        self.call("adapt", (rate, grow)).map(drop)
+    }
+
+    fn test(&mut self, _new: &Quenched, _old: &Quenched) -> numers::Result<Verdict> {
+        let y = self.call("test", ())?;
+        Ok(match self.caller.keep(y.extract::<u8>())? {
+            0 => Verdict::Accept,
+            1 => Verdict::Reject,
+            _ => Verdict::Force,
+        })
+    }
+
+    fn lowest(&mut self) -> numers::Result<()> {
+        self.call("lowest", ()).map(drop)
+    }
+
+    fn found(&mut self, _trial: &Quenched, accepted: bool) -> numers::Result<bool> {
+        let y = self.call("found", (accepted,))?;
+        self.caller.keep(y.is_truthy())
+    }
+}
+
+/// `(nit, failures, stop)`
+#[pyfunction]
+#[pyo3(signature = (problem, draws, x0, niter, temperature, stepsize, interval, niter_success, target_accept_rate,
+                    stepwise_factor))]
+#[allow(clippy::too_many_arguments)]
+fn basinhopping<'py>(
+    py: Python<'py>,
+    problem: Bound<'py, PyAny>,
+    draws: Bound<'py, PyAny>,
+    x0: Vec<f64>,
+    niter: usize,
+    temperature: f64,
+    stepsize: f64,
+    interval: usize,
+    niter_success: usize,
+    target_accept_rate: f64,
+    stepwise_factor: f64,
+) -> PyResult<(usize, usize, u8)> {
+    let caller = Caller::new(py);
+    let options = BasinOptions {
+        niter,
+        temperature,
+        stepsize,
+        interval,
+        niter_success: Some(niter_success),
+        target_accept_rate,
+        stepwise_factor,
+    };
+    let mut object = Hopping {
+        caller: &caller,
+        object: problem,
+    };
+    let mut draws = Random {
+        caller: &caller,
+        source: draws,
+    };
+    let r = optimize::basinhopping(&mut object, &x0, &options, &mut draws);
+    let r = caller.finish(r)?;
+    let stop = match r.stop {
+        BasinStop::Iterations => 0,
+        BasinStop::Unchanged => 1,
+        BasinStop::Callback => 2,
+    };
+    Ok((r.nit, r.failures, stop))
+}
+
+/// `(step, value, start, slope, failure)`
+type Wolfe = (Option<f64>, Option<f64>, Option<f64>, Option<f64>, u8);
+
+#[pyfunction]
+#[pyo3(signature = (phi, derphi, accept, start, previous, slope, c1, c2, amax, maxiter))]
+#[allow(clippy::too_many_arguments)]
+fn line_search_wolfe<'py>(
+    py: Python<'py>,
+    phi: Bound<'py, PyAny>,
+    derphi: Bound<'py, PyAny>,
+    accept: Bound<'py, PyAny>,
+    start: Option<f64>,
+    previous: Option<f64>,
+    slope: f64,
+    c1: f64,
+    c2: f64,
+    amax: Option<f64>,
+    maxiter: usize,
+) -> PyResult<Wolfe> {
+    let caller = Caller::new(py);
+    let mut phi = |s: f64| {
+        caller.keep(py.check_signals())?;
+        caller.number(&phi, s)
+    };
+    let mut derphi = |s: f64| caller.number(&derphi, s);
+    let mut accept = |s: f64, f: f64| caller.keep(accept.call1((s, f)).and_then(|y| y.is_truthy()));
+    let options = WolfeOptions {
+        c1,
+        c2,
+        amax,
+        maxiter,
+    };
+    let r = optimize::line_search_wolfe(
+        &mut phi,
+        &mut derphi,
+        start,
+        previous,
+        Some(slope),
+        options,
+        &mut accept,
+    );
+    let r = caller.finish(r)?;
+    let failure = match r.failure {
+        None => 0,
+        Some(WolfeFailure::Rounding) => 1,
+        Some(WolfeFailure::BeyondMax) => 2,
+        Some(WolfeFailure::Doublings) => 3,
+    };
+    Ok((r.step, r.value, r.start, r.slope, failure))
+}
+
 pub(crate) fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(differential_evolution, m)?)?;
     m.add_function(wrap_pyfunction!(dual_annealing, m)?)?;
+    m.add_function(wrap_pyfunction!(basinhopping, m)?)?;
+    m.add_function(wrap_pyfunction!(line_search_wolfe, m)?)?;
     Ok(())
 }

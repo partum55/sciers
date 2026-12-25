@@ -6,6 +6,7 @@ those of NumPy and they are drawn from in SciPy's order, so a seed gives the run
 """
 
 import inspect as _inspect
+import math as _math
 import multiprocessing as _multiprocessing
 import warnings as _warnings
 
@@ -14,7 +15,7 @@ import numers as _nm
 from .._sciers import _optimize
 from . import _base
 
-__all__ = ["differential_evolution", "dual_annealing"]
+__all__ = ["basinhopping", "differential_evolution", "dual_annealing"]
 
 _UNSET = object()
 
@@ -418,3 +419,141 @@ def dual_annealing(func, bounds, args=(), maxiter=1000, minimizer_kwargs=None, i
         float(restart_temp_ratio), float(visit), float(accept), calls, bool(no_local_search), x0)
     return _base.OptimizeResult(success=stop == 0, status=0, x=x, fun=value, nit=nit, nfev=nfev, njev=njev, nhev=nhev,
                                 message=[_ANNEALING_MESSAGES[stop]])
+
+
+_BASIN_MESSAGES = ("requested number of basinhopping iterations completed successfully",
+                   "success condition satisfied",
+                   "callback function requested stop early byreturning True")
+
+
+class _Displacement:
+    """The default step: each variable moves uniformly by at most ``stepsize``."""
+
+    def __init__(self, stepsize, rng):
+        self.stepsize, self.rng = stepsize, rng
+
+    def __call__(self, x):
+        x += self.rng.uniform(-self.stepsize, self.stepsize, x.shape)
+        return x
+
+
+class _Hopping:
+    """The problem as the core calls it. It keeps the results of the local minimizations that are still needed."""
+
+    def __init__(self, func, shape, kwargs, take_step, accept_test, callback, disp, target, factor):
+        self.func, self.shape, self.kwargs, self.callback, self.disp = func, shape, kwargs, callback, disp
+        self.target, self.factor = target, factor
+        self.take_step, self.accept_test = take_step, accept_test
+        self.counts = {}
+        self.last = self.incumbent = self.best = None
+        self.step_number = 0
+        if accept_test is not None:
+            try:
+                parameters = _inspect.signature(accept_test).parameters.values()
+                self.new_signature = [(p.name, p.kind) for p in parameters] == [
+                    (name, _inspect.Parameter.KEYWORD_ONLY) for name in ("res_new", "res_old")]
+            except (TypeError, ValueError):
+                self.new_signature = False
+
+    def minimize(self, x):
+        found = _base.minimize(self.func, x.reshape(self.shape), **self.kwargs)
+        for name in ("nfev", "njev", "nhev"):
+            if name in found:
+                self.counts[name] = self.counts.get(name, 0) + found[name]
+        if not found.success and self.disp:
+            print("warning: basinhopping: local minimization failure")
+        self.last = found
+        value = _nm.asarray(found.fun).item()
+        return _nm.asarray(found.x, dtype=float).ravel(), float(value), bool(found.success)
+
+    def step(self, x):
+        self.step_number += 1
+        return _nm.asarray(self.take_step(x.reshape(self.shape).copy()), dtype=float).ravel()
+
+    def adapt(self, rate, grow):
+        if hasattr(self.take_step, "stepsize"):
+            old = self.take_step.stepsize
+            if grow:
+                self.take_step.stepsize /= self.factor
+            else:
+                self.take_step.stepsize *= self.factor
+            if self.disp:
+                print(f"adaptive stepsize: acceptance rate {rate:f} target {self.target:f} new stepsize "
+                      f"{self.take_step.stepsize:g} old stepsize {old:g}")
+
+    def test(self):
+        if self.accept_test is None:
+            return 0
+        new, old = self.last, self.incumbent
+        if self.new_signature:
+            verdict = self.accept_test(res_new=new, res_old=old)
+        else:
+            verdict = self.accept_test(f_new=new.fun, x_new=new.x, f_old=old.fun, x_old=old.x)
+        if verdict == "force accept":
+            return 2
+        if verdict is None:
+            raise ValueError("accept_tests must return True, False, or 'force accept'")
+        return 0 if verdict else 1
+
+    def lowest(self):
+        self.best = self.last
+
+    def found(self, accepted):
+        first = self.incumbent is None
+        previous = self.incumbent
+        if accepted or first:
+            self.incumbent = self.last
+        if not first:
+            report = getattr(self.take_step, "report", None)
+            if report is not None:
+                report(accepted, f_new=self.last.fun, x_new=self.last.x, f_old=previous.fun, x_old=previous.x)
+        if self.disp:
+            if first:
+                print(f"basinhopping step 0: f {self.incumbent.fun:g}")
+            else:
+                print(f"basinhopping step {self.step_number}: f {self.incumbent.fun:g} trial_f {self.last.fun:g} "
+                      f"accepted {accepted} lowest_f {self.best.fun:g}")
+        if not callable(self.callback):
+            return False
+        shown = self.best if first else self.last
+        stop = self.callback(shown.x, shown.fun, accepted)
+        return False if first else stop
+
+
+def basinhopping(func, x0, niter=100, T=1.0, stepsize=0.5, minimizer_kwargs=None, take_step=None, accept_test=None,
+                 callback=None, interval=50, disp=False, niter_success=None, seed=_UNSET, *, rng=_UNSET,
+                 target_accept_rate=0.5, stepwise_factor=0.9):
+    """The global minimum of ``func`` by basin-hopping (Wales and Doye).
+
+    ``niter`` times, a random step from the current point is followed by ``minimize`` with ``minimizer_kwargs``, and
+    the minimum found is kept by the Metropolis criterion at temperature ``T``.
+    """
+    if target_accept_rate <= 0.0 or target_accept_rate >= 1.0:
+        raise ValueError("target_accept_rate has to be in range (0, 1)")
+    if stepwise_factor <= 0.0 or stepwise_factor >= 1.0:
+        raise ValueError("stepwise_factor has to be in range (0, 1)")
+    if take_step is not None and not callable(take_step):
+        raise TypeError("take_step must be callable")
+    if accept_test is not None and not callable(accept_test):
+        raise TypeError("accept_test must be callable")
+    if int(interval) < 1:
+        raise ValueError("interval has to be positive")
+    x0 = _nm.atleast_1d(_nm.asarray(x0, dtype=float))
+    generator = _generator(rng, seed)
+    step = take_step if take_step is not None else _Displacement(stepsize, generator)
+    problem = _Hopping(func, x0.shape, dict(minimizer_kwargs or {}), step, accept_test, callback, disp,
+                       target_accept_rate, stepwise_factor)
+    niter = max(int(niter), 0)
+    success_after = niter + 2 if niter_success is None else max(int(niter_success), 0)
+    nit, failures, stop = _optimize.basinhopping(
+        problem, _Draws(generator), x0.ravel().tolist(), niter, float(T), float(stepsize), int(interval),
+        success_after, float(target_accept_rate), float(stepwise_factor))
+    best = problem.best
+    result = _base.OptimizeResult(minimization_failures=failures, **problem.counts)
+    result.lowest_optimization_result = best
+    result.x = _nm.asarray(best.x).copy()
+    result.fun = best.fun
+    result.message = [_BASIN_MESSAGES[stop]]
+    result.nit = nit
+    result.success = bool(best.success) and not _math.isnan(_nm.asarray(best.fun).item())
+    return result

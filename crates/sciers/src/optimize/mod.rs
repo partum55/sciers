@@ -29,6 +29,8 @@
 
 mod annealing;
 mod assignment;
+mod basinhopping;
+mod brute;
 mod cobyla;
 mod cobyqa;
 mod cobyqa_model;
@@ -67,11 +69,14 @@ mod trust_constr;
 mod trust_region;
 mod vector;
 mod vectorized;
+mod wolfe;
 
 pub use annealing::{
     Annealed, Annealing, AnnealingOptions, AnnealingStop, LocalMinimum, dual_annealing,
 };
 pub use assignment::linear_sum_assignment;
+pub use basinhopping::{Basin, BasinOptions, BasinStop, Basins, Quenched, Verdict, basinhopping};
+pub use brute::{GridMinimum, brute};
 pub use cobyla::{
     Cobyla, CobylaCallback, CobylaIterate, CobylaOptions, CobylaStatus, ConstrainedFn, LinearRows,
     cobyla,
@@ -130,6 +135,7 @@ pub use trust_constr::{
 };
 pub use trust_region::{RegionMethod, TrustRegionOptions, trust_region};
 pub use vectorized::{ArrayRoots, fixed_point, newton_array};
+pub use wolfe::{WolfeFailure, WolfeOptions, WolfeStep, line_search_wolfe};
 
 use numers::{Array, Result};
 

@@ -1138,3 +1138,47 @@ def out(x, _out=out):
     if isinstance(x, sciers.optimize.Bounds):
         return scipy.optimize.Bounds(_out(x.lb), _out(x.ub), x.keep_feasible)
     return _out(x)
+
+
+class Sent:
+    """A function of a test as sciers takes it, which can be sent to another process."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def __call__(self, *args):
+        return self.f(*map(out, args))
+
+
+def into(x, _into=into):
+    return x if isinstance(x, Sent) else _into(x)
+
+
+def brute(func, *args, _theirs=scipy.optimize.brute, **kwargs):
+    """With ``workers`` the function goes to other processes, where the closure of ``into`` cannot."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) != 1 else func, *args, **kwargs)
+
+
+brute.from_sciers = True
+scipy.optimize.brute = scipy.optimize._optimize.brute = brute
+
+
+class Stepper:
+    """A ``take_step`` of a test with a ``stepsize``, which ``basinhopping`` writes."""
+
+    def __init__(self, step, call):
+        self.__dict__["_step"], self.__dict__["_call"] = step, call
+
+    def __call__(self, x):
+        return self._call(x)
+
+    def __getattr__(self, name):
+        return getattr(self._step, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._step, name, value)
+
+
+def into(x, _into=into):
+    y = _into(x)
+    return Stepper(x, y) if y is not x and hasattr(x, "stepsize") else y

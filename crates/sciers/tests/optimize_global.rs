@@ -1,9 +1,12 @@
 //! The global optimizers from Rust.
 
 use numers::random::Generator;
+use sciers::Array;
 use sciers::optimize::{
-    AnnealingOptions, AnnealingStop, Bounds, Evolution, EvolutionOptions, EvolutionStatus,
-    InitialPopulation, differential_evolution, dual_annealing,
+    AnnealingOptions, AnnealingStop, BasinOptions, BasinStop, Bounds, Derivative, Evolution,
+    EvolutionOptions, EvolutionStatus, InitialPopulation, QuasiNewton, Quenched, Status,
+    WolfeOptions, basinhopping, bfgs, brute, differential_evolution, dual_annealing,
+    line_search_wolfe,
 };
 
 /// Least at (1, 1).
@@ -84,5 +87,55 @@ fn annealing() -> sciers::Result<()> {
         )
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn basins_grids_and_line_search() -> sciers::Result<()> {
+    let mut quench = |x: &[f64]| {
+        let mut f = |x: &Array| Ok(valley(&x.to_vec::<f64>().unwrap())[0]);
+        let x0 = Array::from_vec(x.to_vec(), &[x.len()])?;
+        let m = bfgs(
+            &mut f,
+            &x0,
+            Derivative::default(),
+            QuasiNewton::default(),
+            None,
+        )?;
+        Ok(Quenched {
+            x: m.x.to_vec::<f64>().unwrap(),
+            fun: m.fun,
+            success: m.status == Status::Converged,
+        })
+    };
+    let options = BasinOptions {
+        niter: 10,
+        niter_success: Some(3),
+        ..BasinOptions::default()
+    };
+    let r = basinhopping(
+        &mut quench,
+        &[-1.0, 1.0],
+        &options,
+        &mut Generator::from_u64(0),
+    )?;
+    assert_eq!(r.stop, BasinStop::Unchanged);
+    assert!(r.lowest.fun < 1e-8);
+
+    let axis: Vec<f64> = (0..=6).map(|i| f64::from(i) - 3.0).collect();
+    let r = brute(&mut |x| Ok(valley(x)[0]), &[axis.clone(), axis])?;
+    assert_eq!((r.x, r.fun, r.values.len()), (vec![1.0, 1.0], 0.0, 49));
+    assert!(brute(&mut |_| Ok(0.0), &[]).is_err());
+
+    let found = line_search_wolfe(
+        &mut |_| Ok(f64::NAN),
+        &mut |_| Ok(f64::NAN),
+        None,
+        None,
+        None,
+        WolfeOptions::default(),
+        &mut |_, _| Ok(true),
+    )?;
+    assert!(found.slope.is_none());
     Ok(())
 }
