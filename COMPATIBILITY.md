@@ -149,8 +149,8 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
-| `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
-| `curve_fit` | use `levenberg` or `trf` | yes |
+| `least_squares`: `trf` and `dogbox` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `dogbox`, `levenberg` | yes |
+| `curve_fit` | use `levenberg`, `trf` or `dogbox` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
 | `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
 | `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
@@ -169,6 +169,9 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` without a Hessian** does not compute the gradient at a point again, so its `njev` is lower. It takes
   `jac='2-point'`, which SciPy refuses.
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
+- **`least_squares(method='dogbox')`** gives the gradient of all variables in `grad` when a rejected step ends the
+  run; SciPy then has zeros for the variables on a bound. With `tr_solver='lsmr'`, what `x0` of LSMR holds for those
+  variables does not enter its products.
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
 - **With `tr_solver='lsmr'`, the steps are SciPy's but for rounding**, and where they end depends on it: a few calls
@@ -266,7 +269,6 @@ Assignments:
 
 ### Not yet implemented
 
-`dogbox` in the least squares functions, and
 `tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
 `toms748`; the complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
 optimizers; and the legacy `fmin` functions.

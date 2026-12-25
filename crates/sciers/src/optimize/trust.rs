@@ -203,7 +203,7 @@ pub struct LeastSquares {
 
 impl Loss<'_> {
     /// Half the sum, and the loss with its derivatives, for `f_scale`.
-    fn at(&mut self, f: &[f64], scale: f64) -> Result<Option<(f64, [Vec<f64>; 3])>> {
+    pub(super) fn at(&mut self, f: &[f64], scale: f64) -> Result<Option<(f64, [Vec<f64>; 3])>> {
         let z: Vec<f64> = f.iter().map(|f| (f / scale).powi(2)).collect();
         let each: fn(f64) -> [f64; 3] = match self {
             Loss::Linear => return Ok(None),
@@ -242,7 +242,7 @@ impl Loss<'_> {
     }
 
     /// Half the sum of the losses.
-    fn cost(&mut self, f: &[f64], scale: f64) -> Result<f64> {
+    pub(super) fn cost(&mut self, f: &[f64], scale: f64) -> Result<f64> {
         Ok(self.at(f, scale)?.map_or_else(|| 0.5 * dot(f, f), |l| l.0))
     }
 }
@@ -254,11 +254,11 @@ fn scaled_loss([mut a, b, mut c]: [Vec<f64>; 3], scale: f64) -> (f64, [Vec<f64>;
     (0.5 * a.iter().sum::<f64>(), [a, b, c])
 }
 
-const DENSE_ONLY: &str = "tr_solver='exact' works only with dense Jacobian matrices.";
+pub(super) const DENSE_ONLY: &str = "tr_solver='exact' works only with dense Jacobian matrices.";
 
 /// A Jacobian with its rows weighed for the loss.
 #[allow(clippy::large_enum_variant)] // one at a time, never many
-enum Jacobian<'a> {
+pub(super) enum Jacobian<'a> {
     Dense(Mat<f64>),
     Sparse(Compressed),
     /// With the weights of its rows.
@@ -337,7 +337,7 @@ impl<'a> Jacobian<'a> {
     }
 
     /// The norms of the columns.
-    fn column_norms(&self) -> Result<Vec<f64>> {
+    pub(super) fn column_norms(&self) -> Result<Vec<f64>> {
         match self {
             Jacobian::Dense(j) => Ok((0..j.ncols()).map(|c| norm(j.col_as_slice(c))).collect()),
             Jacobian::Sparse(a) => {
@@ -354,7 +354,7 @@ impl<'a> Jacobian<'a> {
         }
     }
 
-    fn finish(self) -> FinalJacobian {
+    pub(super) fn finish(self) -> FinalJacobian {
         match self {
             Jacobian::Dense(j) => FinalJacobian::Dense(from_matrix(&j)),
             Jacobian::Sparse(a) => FinalJacobian::Sparse(a),
@@ -400,7 +400,7 @@ impl Product for Jacobian<'_> {
 
 /// Weighs the residuals and the Jacobian so that their plain least squares step is that of the
 /// loss.
-fn weigh(f: &mut [f64], j: &mut Jacobian<'_>, rho: &[Vec<f64>; 3]) -> Result<()> {
+pub(super) fn weigh(f: &mut [f64], j: &mut Jacobian<'_>, rho: &[Vec<f64>; 3]) -> Result<()> {
     let w: Vec<f64> = (0..f.len())
         .map(|i| {
             (rho[1][i] + 2.0 * rho[2][i] * f[i] * f[i])
@@ -810,7 +810,7 @@ enum Step {
 }
 
 /// Differences with the columns that can be moved at once, or whatever gives Jacobians.
-enum Source<'f, 'a> {
+pub(super) enum Source<'f, 'a> {
     /// The system has the derivative.
     Dense,
     Sparsity(Differences, &'a Compressed),
@@ -820,7 +820,7 @@ enum Source<'f, 'a> {
 
 impl<'a> Source<'_, 'a> {
     /// The Jacobian at `x`, where the function is `f`.
-    fn at(
+    pub(super) fn at(
         &mut self,
         system: &mut System<'_, '_>,
         x: &[f64],
@@ -866,15 +866,44 @@ impl<'a> Source<'_, 'a> {
     }
 }
 
+/// Where the iterations of [`trf`] or [`dogbox`](super::dogbox()) begin.
+pub(super) struct Start<'a> {
+    pub x: Vec<f64>,
+    pub bounds: Bounds,
+    /// The residuals, and as the loss weighs them.
+    pub f_true: Vec<f64>,
+    pub fw: Vec<f64>,
+    pub cost: f64,
+    pub jacobian: Jacobian<'a>,
+    pub gradient: Vec<f64>,
+    /// The inverses of the scales.
+    pub inverse: Vec<f64>,
+    pub exact: bool,
+    pub max_nfev: usize,
+}
+
 /// `least_squares(method="trf")`: the minimum of half the sum of the losses of the squared
 /// residuals `f`, inside bounds.
 pub fn trf<'f, 'a: 'f>(
     f: VectorFn<'_>,
     x0: &Array,
     jacobian: impl Into<TrustJacobian<'f, 'a>>,
+    loss: Loss<'_>,
+    options: TrustOptions,
+    callback: Option<Callback<'_>>,
+) -> Result<LeastSquares> {
+    solve(f, x0, jacobian.into(), loss, options, callback, false)
+}
+
+/// [`trf`], or [`dogbox`](super::dogbox()) if `dogbox`.
+pub(super) fn solve<'a>(
+    f: VectorFn<'_>,
+    x0: &Array,
+    jacobian: TrustJacobian<'_, 'a>,
     mut loss: Loss<'_>,
     options: TrustOptions,
     mut callback: Option<Callback<'_>>,
+    dogbox: bool,
 ) -> Result<LeastSquares> {
     let mut x = elements(x0)?;
     let n = x.len();
@@ -892,8 +921,10 @@ pub fn trf<'f, 'a: 'f>(
     if n == 0 {
         return Err(value("`x0` must not be empty."));
     }
-    x = strictly_inside(&x, &b, 1e-10);
-    let (derivative, mut source) = match jacobian.into() {
+    if !dogbox {
+        x = strictly_inside(&x, &b, 1e-10);
+    }
+    let (derivative, mut source) = match jacobian {
         TrustJacobian::Dense(d) => (d, Source::Dense),
         TrustJacobian::Sparsity(how, s) => (Derivative::default(), Source::Sparsity(how, s)),
         TrustJacobian::Function(f) => (Derivative::default(), Source::Function(f)),
@@ -940,6 +971,21 @@ pub fn trf<'f, 'a: 'f>(
         }
         Some(Scale::Values(s)) => s.iter().map(|s| 1.0 / s).collect(),
     };
+    if dogbox {
+        let start = Start {
+            x,
+            bounds: b,
+            f_true,
+            fw,
+            cost,
+            jacobian: j,
+            gradient: g,
+            inverse,
+            exact,
+            max_nfev,
+        };
+        return super::dogbox::iterate(start, &mut system, &mut source, loss, options, callback);
+    }
     // Distances to the bounds that the gradient points at (Coleman and Li), and their derivatives.
     let distances = |x: &[f64], g: &[f64]| -> (Vec<f64>, Vec<f64>) {
         (0..n)

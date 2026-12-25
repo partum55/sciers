@@ -491,8 +491,6 @@ def test_least_squares_interface():
                 g.least_squares(residuals, [1.0, 1, 1], **kw)
     with pytest.raises(ValueError, match="not finite in the initial point"):
         so.least_squares(lambda x: x * math.nan, [1.0])
-    with pytest.raises(NotImplementedError):
-        so.least_squares(residuals, [1.0, 1, 1], method="dogbox")
 
 
 def test_curve_fit():

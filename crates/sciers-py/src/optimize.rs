@@ -756,6 +756,7 @@ fn trf<'py>(
     callback: Option<Bound<'py, PyAny>>,
     solver: Option<&str>,
     lsmr: Lsmr,
+    dogbox: bool,
 ) -> Dict<'py> {
     let caller = Caller::new(py);
     let options = TrustOptions {
@@ -802,7 +803,11 @@ fn trf<'py>(
             (None, None) => Derivative::Approx(differences(steps)?).into(),
         };
         with_callback!(caller, callback, c => {
-            optimize::trf(&mut f, &x0.0, source, loss, options, c)
+            if dogbox {
+                optimize::dogbox(&mut f, &x0.0, source, loss, options, c)
+            } else {
+                optimize::trf(&mut f, &x0.0, source, loss, options, c)
+            }
         })
     };
     let l = caller.finish(r)?;

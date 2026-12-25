@@ -1200,7 +1200,8 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
     """The minimum of half the sum of ``loss(fun(x)**2)``, as ``OptimizeResult``.
 
     ``method`` is ``'trf'``, which knows ``bounds`` and robust losses (``'soft_l1'``, ``'huber'``, ``'cauchy'``,
-    ``'arctan'`` or a function), or ``'lm'``, which is fast for small problems without either. ``jac`` is the Jacobian,
+    ``'arctan'`` or a function), ``'dogbox'``, which knows them too and is often better for few variables with
+    bounds, or ``'lm'``, which is fast for small problems without either. ``jac`` is the Jacobian,
     ``'2-point'`` or ``'3-point'``. ``x_scale`` holds the scales of the variables, or is ``'jac'``.
 
     For large problems with few entries that are not zero, ``jac`` gives a sparse matrix or a ``LinearOperator``, or
@@ -1209,8 +1210,6 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
     """
     if method not in ("trf", "dogbox", "lm"):
         raise ValueError("`method` must be 'trf', 'dogbox' or 'lm'.")
-    if method == "dogbox":
-        raise NotImplementedError("method='dogbox' is not implemented")
     if tr_solver not in (None, "exact", "lsmr"):
         raise ValueError("`tr_solver` must be None, 'exact' or 'lsmr'.")
     if not callable(loss) and loss not in ("linear", "soft_l1", "huber", "cauchy", "arctan"):
@@ -1289,9 +1288,12 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
              "njev": d["njev"] if exact else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
     else:
         stop = None if callback is None else _Stop(callback, "cost")
+        if method == "dogbox" and tr_solver == "lsmr" and "regularize" in tr_options:
+            _warnings.warn("The keyword 'regularize' in `tr_options` is not relevant for 'dogbox' method.", stacklevel=2)
+            del tr_options["regularize"]
         lsmr = _lsmr_options(tr_options, check=tr_solver == "lsmr" or structure is not None)
         d = _optimize.trf(f, x0, exact, steps, structure, limits, loss, f_scale, None if jac_scale else x_scale,
-                          jac_scale, ftol, xtol, gtol, max_nfev, stop, tr_solver, lsmr)
+                          jac_scale, ftol, xtol, gtol, max_nfev, stop, tr_solver, lsmr, method == "dogbox")
         if isinstance(d["jac"], tuple):
             shape, indptr, indices, data = d["jac"]
             d["jac"] = _csr_array((data, indices, indptr), shape=shape)

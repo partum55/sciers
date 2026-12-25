@@ -1,7 +1,9 @@
 //! Derivatives from finite differences, as `scipy.optimize._numdiff`.
 
+use std::borrow::Cow;
+
 use faer::Mat;
-use numers::{Array, Result};
+use numers::{Array, DType, Result};
 
 use super::vector::{array, elements, from_matrix, matrix, value};
 use super::{Bounds, ScalarFn, VectorFn};
@@ -304,11 +306,29 @@ impl<'f, 'g> Objective<'f, 'g> {
     }
 }
 
+/// `how`, with the steps for single precision where the function is that rough and no steps are asked for.
+fn in_precision<'a>(how: &'a Differences, single: bool, x: &[f64]) -> Cow<'a, Differences> {
+    if !single || how.abs_step.is_some() || how.rel_step.is_some() {
+        return Cow::Borrowed(how);
+    }
+    let eps = match how.scheme {
+        Scheme::TwoPoint => f64::from(f32::EPSILON).sqrt(),
+        Scheme::ThreePoint => f64::from(f32::EPSILON).cbrt(),
+    };
+    let step = |&x: &f64| eps * if x >= 0.0 { 1.0 } else { -1.0 } * x.abs().max(1.0);
+    Cow::Owned(Differences {
+        abs_step: Some(x.iter().map(step).collect()),
+        ..how.clone()
+    })
+}
+
 /// A vector function with its Jacobian.
 pub(super) struct System<'f, 'j> {
     fun: VectorFn<'f>,
     jacobian: Derivative<'j>,
     bounds: Bounds,
+    /// The function has given values in single precision.
+    single: bool,
 }
 
 impl<'f, 'j> System<'f, 'j> {
@@ -317,11 +337,14 @@ impl<'f, 'j> System<'f, 'j> {
             fun,
             jacobian,
             bounds,
+            single: false,
         }
     }
 
     pub fn value(&mut self, x: &[f64]) -> Result<Vec<f64>> {
-        elements(&(self.fun)(&array(x))?)
+        let y = (self.fun)(&array(x))?;
+        self.single |= y.dtype() == DType::F32;
+        elements(&y)
     }
 
     /// The entries of `pattern` in the Jacobian from differences, where the columns of each of
@@ -337,6 +360,7 @@ impl<'f, 'j> System<'f, 'j> {
         let mut out = vec![0.0; pattern.row.len()];
         let fun = &mut self.fun;
         let mut call = |x: &[f64]| elements(&fun(&array(x))?);
+        let how = in_precision(how, self.single, x);
         how.columns(&mut call, x, f, &self.bounds, groups, &mut |j, d| {
             let at = pattern.ptr[j];
             for (out, &i) in out[at..].iter_mut().zip(pattern.column(j)) {
@@ -353,7 +377,7 @@ impl<'f, 'j> System<'f, 'j> {
             Derivative::Approx(d) => {
                 let fun = &mut self.fun;
                 let mut call = |x: &[f64]| elements(&fun(&array(x))?);
-                d.jacobian(&mut call, x, f, &self.bounds)
+                in_precision(d, self.single, x).jacobian(&mut call, x, f, &self.bounds)
             }
         }
     }
