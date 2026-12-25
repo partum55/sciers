@@ -165,7 +165,9 @@ def test_fmin_cobyla():
     constraints = [lambda x: 1 - x[0]**2 - x[1]**2, lambda x: x[1]]
     theirs = so.fmin_cobyla(lambda x: x[0] * x[1], [0.0, 0.1], constraints, rhoend=1e-7)
     ours = oo.fmin_cobyla(lambda x: x[0] * x[1], [0.0, 0.1], constraints, rhoend=1e-7)
-    np.testing.assert_allclose(ours.tolist(), theirs, atol=1e-5)
+    # The objective is flat along the circle: SciPy's own point moves by 1e-4 when `x0` moves by 1e-15.
+    np.testing.assert_allclose(ours.tolist(), theirs, atol=5e-4)
+    assert ours[0] * ours[1] == pytest.approx(theirs[0] * theirs[1], abs=1e-6)
     single = oo.fmin_cobyla(lambda x, a: (x[0] - a)**2, [0.0], lambda x: 1 - x[0], args=(3.0,), consargs=(),
                             rhoend=1e-7)
     # The default `catol` allows that much.
