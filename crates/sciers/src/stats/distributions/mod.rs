@@ -360,6 +360,9 @@ fn invert(
         // The quantile is past the largest number, or closer to the end than any number.
         crate::special::Solved::Above => b,
         crate::special::Solved::Below => a,
+        // So is one past the largest number on an unbounded side, where the search fails.
+        crate::special::Solved::Failed if b == f64::INFINITY && short(f64::MAX) < 0.0 => b,
+        crate::special::Solved::Failed if a == f64::NEG_INFINITY && short(f64::MIN) > 0.0 => a,
         crate::special::Solved::Failed => f64::NAN,
     }
 }

@@ -403,7 +403,10 @@ fn range(k: f64, r: f64, of: Of) -> f64 {
     let integrand = |z: f64| {
         // The probabilities above `z` and above `z + r`.
         let (above, past) = (ndtr(-z), ndtr(-z - r));
-        let between = if z < -r / 2.0 {
+        let between = if r < 1e-5 {
+            // The difference cancels, and may be 0 to a negative power.
+            r * phi(z + r / 2.0)
+        } else if z < -r / 2.0 {
             ndtr(z + r) - ndtr(z)
         } else {
             above - past
@@ -421,7 +424,7 @@ fn range(k: f64, r: f64, of: Of) -> f64 {
     // `k` grows.
     let spread = (2.0 * k.ln()).max(0.0).sqrt();
     let (low, high) = (-9.0 - spread.min(30.0) - r.min(9.0), 9.0);
-    let count = ((high - low) * (1.0 + spread.min(40.0) / 2.0) / 1.5).ceil();
+    let count = ((high - low) * (1.0 + spread.min(40.0) / 2.0) / 2.5).ceil();
     let step = (high - low) / count;
     let mut sum = 0.0;
     for i in 0..count as u32 {
@@ -468,19 +471,20 @@ impl StudentizedRange {
         let high = reach(1.0).min((100.0 + 2.0 * (2.0 * k.ln()).sqrt()).ln() - q.ln());
         let mut sum = 0.0;
         if high > low {
-            let count = (high - low).ceil().clamp(16.0, 1000.0);
+            let count = ((high - low) / 2.0).ceil().clamp(12.0, 1000.0);
             let step = (high - low) / count;
             for i in 0..count as u32 {
                 let middle = low + step * (f64::from(i) + 0.5);
                 for (z, w) in rule.0.iter().zip(&rule.1) {
                     let u = middle + 0.5 * step * z;
-                    let s = u.exp();
+                    // Not as `q * s`, where `s` may underflow and the product not.
+                    let r = (u + q.ln()).exp();
                     let weight = w * fall(u).exp();
                     sum += weight
                         * if of == Of::Density {
-                            s * range(k, q * s, of)
+                            u.exp() * range(k, r, of)
                         } else {
-                            range(k, q * s, of)
+                            range(k, r, of)
                         };
                 }
             }
@@ -488,7 +492,13 @@ impl StudentizedRange {
         }
         // The probability of an `s` below those of the integral.
         if of == Of::Above && low == least {
-            sum += gammainc(half, half * (2.0 * least).exp());
+            let log_x = half.ln() + 2.0 * least;
+            sum += if log_x < -46.0 {
+                // `gammainc(half, x)` for an `x` that may underflow.
+                (half * log_x - gammaln(half + 1.0)).exp()
+            } else {
+                gammainc(half, log_x.exp())
+            };
         }
         sum
     }
