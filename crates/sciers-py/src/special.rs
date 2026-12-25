@@ -129,6 +129,15 @@ fn pbdn(py: Python<'_>, n: i64, re: f64, im: f64) -> Pair<'_> {
     pair(py, r)
 }
 
+/// The Fourier coefficients of a Mathieu function.
+#[pyfunction]
+fn mathieu_coef(py: Python<'_>, even: bool, m: usize, q: f64, count: usize) -> Out<'_> {
+    let mut c = py.detach(|| special::mathieu_coef(even, m, q));
+    let past = if c.is_empty() { f64::NAN } else { 0.0 };
+    c.resize(count, past);
+    array(py, c)
+}
+
 fn array<T: Item>(py: Python<'_>, values: Vec<T>) -> Out<'_> {
     let len = values.len();
     let array = Array::from_vec(values, &[len]).map_err(|e| to_py(py, e))?;
@@ -205,5 +214,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(gauss_points, &m)?)?;
     m.add_function(wrap_pyfunction!(lqmn, &m)?)?;
     m.add_function(wrap_pyfunction!(pbdn, &m)?)?;
+    m.add_function(wrap_pyfunction!(mathieu_coef, &m)?)?;
     Ok(m)
 }

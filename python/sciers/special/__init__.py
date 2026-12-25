@@ -15,6 +15,7 @@ from . import (
     _hypergeometric,
     _integrals,
     _legendre,
+    _mathieu,
     _orthogonal,
     _parabolic,
 )
@@ -27,6 +28,7 @@ from ._errors import *
 from ._hypergeometric import *
 from ._integrals import *
 from ._legendre import *
+from ._mathieu import *
 from ._orthogonal import *
 from ._parabolic import *
 
@@ -42,3 +44,4 @@ __all__ += _hypergeometric.__all__
 __all__ += _orthogonal.__all__
 __all__ += _legendre.__all__
 __all__ += _parabolic.__all__
+__all__ += _mathieu.__all__

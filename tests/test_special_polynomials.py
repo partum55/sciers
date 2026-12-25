@@ -250,3 +250,35 @@ def test_parabolic_complex_sequences():
     for call in (lambda: so.pbdn_seq(10**15, 1j), lambda: so.pbdv_seq(1e15, 1.0)):
         with pytest.raises((MemoryError, ValueError)):
             call()
+
+
+def test_mathieu():
+    m = rng.integers(0, 12, 100).astype(float)
+    x = rng.uniform(-200, 400, 100)
+    for q in (rng.uniform(0, 5, 100), rng.uniform(-10, 0, 100)):
+        for name in ("mathieu_a", "mathieu_b"):
+            close(getattr(so, name)(nm.asarray(m), nm.asarray(q)), getattr(sp, name)(m, q), rtol=1e-8, atol=1e-10)
+        for name in ("mathieu_cem", "mathieu_sem"):
+            ours = getattr(so, name)(nm.asarray(m), nm.asarray(q), nm.asarray(x))
+            for a, b in zip(ours, getattr(sp, name)(m, q, x)):
+                close(a, b, rtol=1e-7, atol=1e-8)
+    q, x = rng.uniform(0.01, 5, 100), rng.uniform(0, 1.5, 100)
+    for name in ("mathieu_modcem1", "mathieu_modcem2", "mathieu_modsem1", "mathieu_modsem2"):
+        order = np.maximum(m % 8, 1)
+        ours = getattr(so, name)(nm.asarray(order), nm.asarray(q), nm.asarray(x))
+        for a, b in zip(ours, getattr(sp, name)(order, q, x)):
+            close(a, b, rtol=1e-6, atol=1e-8)
+    # SciPy gives `a_4` here for `a_6`.
+    close(so.mathieu_a(6, 25.313740062177104), 49.27917882312198, rtol=1e-12)
+
+
+@pytest.mark.parametrize("q", [0, 0.5, 1, 5, 30, 200])
+def test_mathieu_coefficients(q):
+    for m in (0, 1, 2, 3, 7, 8):
+        close(so.mathieu_even_coef(m, q), sp.mathieu_even_coef(m, q), rtol=1e-7, atol=1e-9)
+        if m:
+            close(so.mathieu_odd_coef(m, q), sp.mathieu_odd_coef(m, q), rtol=1e-7, atol=1e-9)
+    with pytest.raises(ValueError):
+        so.mathieu_even_coef(1, -1.0)
+    with pytest.raises(ValueError):
+        so.mathieu_odd_coef(0, 1.0)

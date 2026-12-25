@@ -40,11 +40,13 @@ mod inverse;
 mod kelvin;
 mod kolmogorov;
 mod legendre;
+mod mathieu;
 mod noncentral;
 mod orthogonal;
 mod parabolic;
 mod reduce;
 mod struve;
+mod tridiagonal;
 mod wright;
 mod zeros;
 
@@ -102,6 +104,10 @@ pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
 pub use legendre::{
     Jet, Number, assoc_legendre_p, legendre_p, legendre_q, lpmv, lqmn, sph_legendre_p,
+};
+pub use mathieu::{
+    mathieu_a, mathieu_b, mathieu_cem, mathieu_coef, mathieu_modcem1, mathieu_modcem2,
+    mathieu_modsem1, mathieu_modsem2, mathieu_sem,
 };
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
@@ -448,6 +454,16 @@ impl Function {
                 Two(|n, x| $f(n as i64, x))
             };
         }
+        // A function of an order, `q` and `x`, with its derivative.
+        macro_rules! wave {
+            ($f:ident) => {
+                Function::Real {
+                    args: 3,
+                    results: 2,
+                    f: |x, y| (y[0], y[1]) = $f(x[0], x[1], x[2]),
+                }
+            };
+        }
         macro_rules! two {
             ($f:ident) => {
                 Function::Real {
@@ -484,6 +500,14 @@ impl Function {
                 x[2]
             )),
             "lpmv" => Three(lpmv),
+            "mathieu_a" => Two(mathieu_a),
+            "mathieu_b" => Two(mathieu_b),
+            "mathieu_cem" => wave!(mathieu_cem),
+            "mathieu_sem" => wave!(mathieu_sem),
+            "mathieu_modcem1" => wave!(mathieu_modcem1),
+            "mathieu_modcem2" => wave!(mathieu_modcem2),
+            "mathieu_modsem1" => wave!(mathieu_modsem1),
+            "mathieu_modsem2" => wave!(mathieu_modsem2),
             "pbdv" => Function::Real {
                 args: 2,
                 results: 2,

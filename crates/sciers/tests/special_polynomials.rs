@@ -98,3 +98,18 @@ fn parabolic_cylinder() {
     let (m, dm) = sp::pbwa(1.5, -2.0);
     near(-w * dm - dw * m, 1.0, 1e-12);
 }
+
+#[test]
+fn mathieu() {
+    // At `q = 0` they are sines and cosines.
+    assert_eq!(sp::mathieu_a(3.0, 0.0), 9.0);
+    let (value, slope) = sp::mathieu_sem(2.0, 0.0, 30.0);
+    near(value, 3f64.sqrt() / 2.0, 1e-14);
+    near(slope, 1.0, 1e-14);
+    // The Wronskian of the two kinds of the modified functions is `2 / pi`.
+    for x in [0.0, 0.7, 2.0] {
+        let (a, ad) = sp::mathieu_modcem1(3.0, 40.0, x);
+        let (b, bd) = sp::mathieu_modcem2(3.0, 40.0, x);
+        near(a * bd - ad * b, 2.0 / std::f64::consts::PI, 1e-9);
+    }
+}

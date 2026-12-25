@@ -7,6 +7,7 @@ from ._errors import *
 from ._hypergeometric import *
 from ._integrals import *
 from ._legendre import *
+from ._mathieu import *
 from ._orthogonal import *
 from ._parabolic import *
 
@@ -47,3 +48,4 @@ __all__ += ["hyp0f1", "hyp1f1", "hyp2f1", "hyperu", "log_wright_bessel", "wright
 __all__ += ["assoc_laguerre", "c_roots", "cg_roots", "chebyc", "chebys", "chebyt", "chebyu", "gegenbauer", "genlaguerre", "h_roots", "he_roots", "hermite", "hermitenorm", "j_roots", "jacobi", "js_roots", "l_roots", "la_roots", "laguerre", "legendre", "p_roots", "ps_roots", "s_roots", "sh_chebyt", "sh_chebyu", "sh_jacobi", "sh_legendre", "t_roots", "ts_roots", "u_roots", "us_roots"]
 __all__ += ["assoc_legendre_p", "assoc_legendre_p_all", "legendre_p", "legendre_p_all", "lpmv", "lqmn", "lqn", "sph_harm_y", "sph_harm_y_all", "sph_legendre_p", "sph_legendre_p_all"]
 __all__ += ["pbdn_seq", "pbdv", "pbdv_seq", "pbvv", "pbvv_seq", "pbwa"]
+__all__ += ["mathieu_a", "mathieu_b", "mathieu_cem", "mathieu_even_coef", "mathieu_modcem1", "mathieu_modcem2", "mathieu_modsem1", "mathieu_modsem2", "mathieu_odd_coef", "mathieu_sem"]
