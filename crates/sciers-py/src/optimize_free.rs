@@ -1,16 +1,16 @@
-//! The methods of `minimize` that take no derivatives: COBYLA and COBYQA.
+//! The methods of `minimize` that take no derivatives, COBYLA and COBYQA, and TNC.
 
 use numers::Array;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::optimize::{
-    Bounds, CobylaIterate, CobylaOptions, CobyqaOptions, LinearIntervals, LinearRows,
-    NonlinearInterval, cobyla, cobyqa,
+    Bounds, CobylaIterate, CobylaOptions, CobyqaOptions, Derivative, LinearIntervals, LinearRows,
+    NonlinearInterval, TncOptions, cobyla, cobyqa, tnc,
 };
 
 use crate::bridge::{Arg, to_python};
 use crate::caller::Caller;
-use crate::optimize::Dict;
+use crate::optimize::{Dict, Steps, differences};
 
 /// `A` with a row for each constraint, and `b`.
 type Rows = (Vec<Vec<f64>>, Vec<f64>);
@@ -164,8 +164,81 @@ fn quadratic_models<'py>(
     Ok(d)
 }
 
+#[pyfunction]
+#[pyo3(name = "tnc")]
+#[allow(clippy::too_many_arguments)]
+fn truncated_newton<'py>(
+    py: Python<'py>,
+    f: Bound<'py, PyAny>,
+    x0: Arg,
+    jac: Option<Bound<'py, PyAny>>,
+    steps: Steps,
+    limits: Option<(Vec<f64>, Vec<f64>)>,
+    callback: Option<Bound<'py, PyAny>>,
+    scale: Option<Vec<f64>>,
+    offset: Option<Vec<f64>>,
+    max_cg: Option<usize>,
+    max_fun: Option<usize>,
+    eta: f64,
+    stepmx: f64,
+    accuracy: f64,
+    fmin: f64,
+    ftol: f64,
+    xtol: f64,
+    pgtol: f64,
+    rescale: f64,
+    messages: u32,
+) -> Dict<'py> {
+    let caller = Caller::new(py);
+    let options = TncOptions {
+        bounds: limits.map(|(lower, upper)| Bounds { lower, upper }),
+        scale,
+        offset,
+        max_cg,
+        max_fun,
+        eta,
+        stepmx,
+        accuracy,
+        fmin,
+        ftol,
+        xtol,
+        pgtol,
+        rescale,
+        messages,
+    };
+    let mut f = |x: &Array| caller.scalar(&f, x);
+    // TNC gives its callback the point alone, and takes no answer.
+    let mut call = |x: &Array, _: f64| match &callback {
+        Some(callback) => {
+            let x = to_python(py, x.clone());
+            caller.keep(x.and_then(|x| callback.call1((x,))).map(|_| false))
+        }
+        None => Ok(false),
+    };
+    let mut exact = jac.map(|jac| {
+        let caller = &caller;
+        move |x: &Array| caller.vector(&jac, x)
+    });
+    let derivative = match &mut exact {
+        Some(jac) => Derivative::Exact(jac),
+        None => Derivative::Approx(differences(steps)?),
+    };
+    let r = tnc(&mut f, &x0.0, derivative, options, Some(&mut call));
+    drop(exact);
+    let r = caller.finish(r)?;
+    let d = PyDict::new(py);
+    d.set_item("x", to_python(py, r.x)?)?;
+    d.set_item("fun", r.fun)?;
+    d.set_item("jac", to_python(py, r.jac)?)?;
+    d.set_item("nit", r.nit)?;
+    d.set_item("nfev", r.nfev)?;
+    d.set_item("status", r.status as i32)?;
+    Ok(d)
+}
+
 pub(crate) fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(linear_models, m)?)?;
     m.add_function(wrap_pyfunction!(quadratic_models, m)?)?;
+    m.add_function(wrap_pyfunction!(truncated_newton, m)?)?;
     Ok(())
 }

@@ -53,6 +53,7 @@ mod simplex;
 mod slsqp;
 mod smooth;
 mod sqp;
+mod tnc;
 mod tridiagonal;
 mod trust;
 mod trust_constr;
@@ -91,6 +92,7 @@ pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
 pub use smooth::Curvature;
 pub use sqp::{ConstraintMatrix, Factorization};
+pub use tnc::{Tnc, TncOptions, TncStatus, tnc};
 pub use trust::{
     FinalJacobian, JacobianFn, JacobianMatrix, LeastSquares, Loss, LsmrOptions, Scale,
     TrustJacobian, TrustOptions, TrustSolver, trf,

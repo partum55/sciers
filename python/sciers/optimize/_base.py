@@ -504,9 +504,9 @@ _CODES = {
     "trust-constr": {},
     "cobyla": {},
     "cobyqa": {},
+    "tnc": {},
     **{name: {"maxiter": 1, "precision": 2, "not convex": 3} for name in _REGION},
 }
-_MISSING_METHODS = ("tnc",)
 
 
 _REGION_MESSAGES = ("Optimization terminated successfully.", "Maximum number of iterations has been exceeded.",
@@ -717,8 +717,6 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
                       constraints=constraints, callback=callback, **(options or {}))
     name = ("SLSQP" if constraints else "BFGS" if bounds is None else "L-BFGS-B") if method is None else method
     key = name.lower()
-    if key in _MISSING_METHODS:
-        raise NotImplementedError(f"minimize(method={name!r}) is not implemented")
     if key not in _CODES:
         raise ValueError(f"Unknown solver {method}")
     x0 = _nm.atleast_1d(_nm.asarray(x0))
@@ -749,6 +747,19 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
             options.setdefault("tol" if key == "cobyla" else "final_tr_radius", tol)
         solve = cobyla if key == "cobyla" else cobyqa
         return solve(fun, x0, args, bounds, constraints, callback, options)
+    if key == "tnc":
+        from ._tnc import tnc
+
+        options = dict(options or {})
+        if options.pop("return_all", False):
+            _warnings.warn(f"Method {name} does not support the return_all option.", RuntimeWarning, stacklevel=2)
+        if tol is not None:
+            for one in ("xtol", "ftol", "gtol"):
+                options.setdefault(one, tol)
+        limits = _limits(bounds, x0.size)
+        if limits and all(a == b for a, b in zip(*limits, strict=True)):
+            return _all_fixed(_with(fun, args), limits[0])
+        return tnc(fun, x0, args, jac, bounds, callback, options)
     if key == "trust-constr":
         from ._trust_constr import trust_constr
 

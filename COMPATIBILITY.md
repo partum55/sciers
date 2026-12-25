@@ -143,6 +143,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `minimize`: `trust-constr` | `trust_constr` with `RangeConstraint` | yes |
 | `minimize`: `COBYLA`; `fmin_cobyla` | `cobyla` | yes |
 | `minimize`: `COBYQA` | `cobyqa` with `LinearIntervals`, `NonlinearInterval` | yes |
+| `minimize`: `TNC`; `fmin_tnc` | `tnc` | yes |
 | `HessianUpdateStrategy`, `BFGS`, `SR1` | `HessianStrategy`, `QuasiNewtonHessian` | yes |
 | `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
@@ -223,6 +224,15 @@ Trust regions and Hessian update strategies:
   after the first.
 - **`disp`** prints one report at the end, not each call.
 
+`TNC`:
+
+- **A start outside the bounds is moved into them** before the first call. SciPy calls there first, and raises with
+  finite differences.
+- **Bounds with a lower one above the upper one raise `ValueError`** in `fmin_tnc` too, where SciPy returns `-1`.
+- **`scale` and `offset` have a value for each variable**, the fixed ones too, and may be lists.
+- **The printed log** writes `%g` numbers in another form.
+- **Iterations are limited** to ten times `maxfun + n`, which only a run that stopped calling the function could reach.
+
 Linear and integer programs:
 
 - **One solver runs every method.** SciPy calls HiGHS; sciers has its own primal simplex method with a presolve, scaling
@@ -256,7 +266,7 @@ Assignments:
 
 ### Not yet implemented
 
-The method `TNC` of `minimize`; `dogbox` in the least squares functions, and
+`dogbox` in the least squares functions, and
 `tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
 `toms748`; the complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
 optimizers; and the legacy `fmin` functions.

@@ -286,8 +286,6 @@ def test_minimize_interface():
     assert so.minimize(lambda x: (x - 1) ** 2, 5.0).x.tolist() == pytest.approx([1])
     b = so.Bounds([0, 0], [0.5, 2])
     assert so.minimize(rosen, [0.1, 0.1], bounds=b).x.tolist() == pytest.approx([0.5, 0.25], abs=1e-4)
-    with pytest.raises(NotImplementedError):
-        so.minimize(rosen, [0.0, 0.0], method="TNC")
     for call in (lambda f: f.minimize(rosen, [[1.0, 2.0]]), lambda f: f.minimize(rosen, [1.0, 2.0], method="x"),
                  lambda f: f.minimize(rosen, [1.0, 2.0], bounds=[(0, 1)] * 3),
                  lambda f: f.minimize(rosen, [1.0, 2.0], bounds=[(1, 0), (0, 1)])):
