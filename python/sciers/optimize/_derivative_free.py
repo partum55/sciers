@@ -26,13 +26,13 @@ __all__ = ["fmin_cobyla"]
 
 _EPS = 2.0**-52
 _REASONS = {
-    0: "the trust region radius reaches its lower bound",
-    1: "the target function value is achieved",
-    3: "the objective function has been evaluated MAXFUN times",
-    20: "the maximal number of trust region iterations has been reached",
-    -1: "NaN or Inf occurs in x",
-    -2: "the objective/constraint function returns NaN/+Inf",
-    7: "rounding errors are becoming damaging",
+    0: "the trust region radius reaches its lower bound.",
+    1: "the target function value is achieved.",
+    3: "the objective function has been evaluated MAXFUN times.",
+    20: "the maximal number of trust region iterations has been reached.",
+    -1: "NaN or Inf occurs in x.",
+    -2: "the objective/constraint function returns NaN/+Inf.",
+    7: "rounding errors are becoming damaging.",
     30: "the callback function requested termination",
 }
 
@@ -211,7 +211,7 @@ def cobyla(fun, x0, args, bounds, constraints, callback, options):
     d = _optimize.cobyla(calc, start, unequal, equal, (problem.low, problem.high), _wrapped(callback, problem.whole),
                          rhobeg, rhoend, max(maxiter, 0), ctol, target)
     status = d["status"]
-    message = f"Return from COBYLA because {_REASONS[status]}."
+    message = f"Return from COBYLA because {_REASONS[status]}"
     success = status in (0, 1)
     if d["maxcv"] > ctol:
         success = False
