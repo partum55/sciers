@@ -460,7 +460,8 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **`tol` of `lambertw`** changes nothing.
 - **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
 - **The hypergeometric functions** are more accurate than SciPy's where those lose digits. Of a few large parameters
-  `hyp2f1` has only about 7 digits, and some of SciPy's tests of its last digits fail. At a pole `c` with `a = c` or
+  `hyp2f1` has only about 7 digits, and some of SciPy's tests of its last digits fail. Of polynomials of degree near
+  500, rare cases are wrong in every digit, where SciPy loses fewer. At a pole `c` with `a = c` or
   `b = c` the series ends at that degree also for real `x`, where SciPy gives `(1 - x)^-b`. At infinite and NaN
   arguments the two do not always agree.
 - **`wright_bessel` and `log_wright_bessel`** have values where SciPy gives NaN, at large `b` and `x` and at huge `a`

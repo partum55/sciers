@@ -4,24 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- `optimize`: the Broyden family, `newton_krylov`, `df-sane` and the Jacobian classes, `toms748`, `fixed_point`,
-  `newton` of arrays and complex numbers, the global optimizers (`differential_evolution`, `dual_annealing`,
-  `basinhopping`, `brute`, `direct`, `shgo`) and the `fmin` functions. With them, all of `scipy.optimize`.
-- `special`: the hypergeometric functions, `wright_bessel`, `wrightomega`, the orthogonal polynomials and fractional
-  degrees, Legendre functions and spherical harmonics, parabolic cylinder, Mathieu, spheroidal and ellipsoidal
-  functions. With them, all of `scipy.special`.
+## [0.3.0] - 2026-12-25
+
+All of `scipy.optimize` and `scipy.special`.
+
+- **Rust API change:** `special::sici_array` is gone, as `Function::named("sici")` has two results, and `Function`
+  has the new variants `Real` and `Complex`.
+- `optimize`: `linprog` and `milp` with a sparse bounded-variable simplex and branch and bound in Rust (not HiGHS),
+  `linear_sum_assignment`, `quadratic_assignment` and `isotonic_regression`.
 - `optimize`: all the methods of `minimize` (`dogleg`, the `trust-` ones, `trust-constr`, `TNC`, `COBYLA`, `COBYQA`),
   `HessianUpdateStrategy`, `BFGS`, `SR1`, `fmin_cobyla`, `fmin_tnc`, `method="dogbox"` in least squares and the
   complex step `"cs"`.
-- `optimize`: `linprog` and `milp` with a sparse bounded-variable simplex and branch and bound in Rust (not HiGHS),
-  `linear_sum_assignment`, `quadratic_assignment` and `isotonic_regression`.
+- `optimize`: the Broyden family, `newton_krylov`, `df-sane` and the Jacobian classes, `toms748`, `fixed_point`,
+  `newton` of arrays and complex numbers, the global optimizers (`differential_evolution`, `dual_annealing`,
+  `basinhopping`, `brute`, `direct`, `shgo`) and the `fmin` functions.
 - `special`: inverses of the distributions, the noncentral chi-square, F and t distributions, `kolmogorov`,
   `smirnov`, `owens_t`, elliptic integrals and functions, further elementary and combinatorial functions, `errstate`,
-  `seterr` and `geterr`. **Rust API change:** `sici_array` is gone, as `Function::named("sici")` has two results,
-  and `Function` has the new variants `Real` and `Complex`.
+  `seterr` and `geterr`.
 - `special`: complex Bessel, Hankel, Airy and spherical Bessel functions, Kelvin and Struve functions, their
   derivatives, zeros and integrals, the gamma and error functions of complex numbers, `wofz`, `voigt_profile`, the
   Fresnel, sine, cosine and exponential integrals and `spence`; faster `ndtri` and `erfinv`.
+- `special`: the hypergeometric functions, `wright_bessel`, `wrightomega`, the orthogonal polynomials and fractional
+  degrees, Legendre functions and spherical harmonics, parabolic cylinder, Mathieu, spheroidal and ellipsoidal
+  functions. They are not NumPy ufuncs.
+- Known limits, listed with the other differences in `COMPATIBILITY.md`: `milp` can search for ever where whole
+  variables are unbounded and no solution exists, large linear programs are slower than with HiGHS, and `shgo` samples
+  by `"simplicial"` only.
 
 ## [0.2.0] - 2026-12-24
 
