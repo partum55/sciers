@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 - `stats`: `contingency` and `mstats`.
 - `stats`: the multivariate, matrix and random orthogonal and correlation distributions, `Covariance`,
   `random_table`, `vonmises_fisher`, `bayes_mvs` and `mvsdist`.
+- `stats`: the random variables (`Normal`, `Uniform`, `Logistic`, `Binomial`, `Mixture`, `make_distribution`,
+  `order_statistic`, `truncate`, `abs`, `exp`, `log`), `stats.sampling` and `stats.distributions`.
+- `integrate.tanhsinh` and `nsum`, `optimize.elementwise` and `differentiate`.
 - The functions of every element in `special` keep the mask of a masked array.
 - `special.logsumexp` of complex numbers.
 - `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.

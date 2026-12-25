@@ -17,6 +17,7 @@ import weakref
 import numers
 import numpy as np
 import sciers.cluster
+import sciers.differentiate
 import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
@@ -35,6 +36,7 @@ import scipy.sparse
 import scipy.spatial
 import scipy.special
 import scipy.stats
+import scipy.stats.sampling  # which the processes of workers do not import on their own
 from scipy._lib._array_api import xp_capabilities_table
 from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 
@@ -153,7 +155,8 @@ def solver(ours):
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
-           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc")
+           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate",
+           "stats.distributions")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1308,18 +1311,64 @@ EITHER[frozen] = ours._infrastructure.rv_frozen, scipy.stats.distributions.rv_fr
 scipy.stats.distributions.rv_frozen = frozen
 
 
-# ``make_distribution`` is not in sciers. It asks which methods of a distribution differ from those of
-# ``stats.rv_continuous``, so it gets SciPy's base classes, and for a distribution of sciers SciPy's of the same name.
-def make_distribution(dist, _make=scipy.stats.make_distribution):
-    stands = scipy.stats.rv_continuous, scipy.stats.rv_discrete
-    scipy.stats.rv_continuous, scipy.stats.rv_discrete = (EITHER[stand][1] for stand in stands)
-    try:
-        return _make(next((original for mine, original in DISTRIBUTIONS if mine is dist), dist))
-    finally:
-        scipy.stats.rv_continuous, scipy.stats.rv_discrete = stands
+# The classes of random variables: their public methods give NumPy's results, and the tests take some private names.
+for module in (ours._variable, ours._families):
+    for cls in {c for c in vars(module).values() if inspect.isclass(c) and c.__module__ == module.__name__
+                and issubclass(c, (ours._variable.UnivariateDistribution, ours._variable.Mixture))}:
+        for name, value in list(vars(cls).items()):
+            if inspect.isfunction(value) and not name.startswith("_"):
+                setattr(cls, name, numpy_result(value))
+# The tests call the domains and parameters too; not ``validation``, which changes the dictionary it is given.
+for cls in (ours._variable._Interval, ours._variable._RealInterval, ours._variable._IntegerInterval,
+            ours._variable._Parameter, ours._variable._RealParameter, ours._variable._Parameterization):
+    for name in ("contains", "get_numerical_endpoints", "draw"):
+        if name in vars(cls):
+            setattr(cls, name, numpy_result(vars(cls)[name]))
 
 
-scipy.stats.make_distribution = make_distribution
+def numpy_scalar(x):
+    x = out(x)
+    return x[()] if isinstance(x, np.ndarray) and x.ndim == 0 else x
+
+
+# The tests compare which parameters are valid with a mask of their own.
+ours._variable.UnivariateDistribution._invalid = property(
+    lambda self: numpy_scalar(self.__dict__["_invalid"]), lambda self, v: self.__dict__.__setitem__("_invalid", v))
+
+
+def assert_equal(actual, desired, *args, _plain=np.testing.assert_equal, **kwargs):
+    # ``test_continuous`` compares masks that it makes from the parameters with those of sciers.
+    if sys._getframe(1).f_globals.get("__name__", "").endswith("test_continuous"):
+        actual, desired = out(actual), out(desired)
+    _plain(actual, desired, *args, **kwargs)
+
+
+np.testing.assert_equal = assert_equal
+for theirs, mine, names in (
+    (scipy.stats._distribution_infrastructure, ours._variable,
+     ("_Domain", "_RealInterval", "_IntegerInterval", "_Parameter", "_Parameterization", "_RealParameter",
+      "UnivariateDistribution", "ContinuousDistribution", "DiscreteDistribution", "ShiftedScaledDistribution",
+      "_fiinfo", "_generate_domain_support", "_logexpxmexpy", *ours._variable.__all__)),
+    (scipy.stats._new_distributions, ours._families,
+     ("StandardNormal", "_LogUniform", "_Gamma", *ours._families.__all__)),
+):
+    for name in names:
+        if hasattr(mine, name):
+            setattr(theirs, name, getattr(mine, name))
+            if hasattr(scipy.stats, name):
+                setattr(scipy.stats, name, getattr(mine, name))
+scipy.stats._new_distributions.DiscreteDistribution = ours._variable.DiscreteDistribution
+
+# The generators of ``stats.sampling``: their methods give NumPy's results, and they draw from NumPy's generators.
+sciers.stats.sampling._check_random_state = ours._sampling._check_random_state = random_state
+for name in sciers.stats.sampling.__all__:
+    cls = getattr(sciers.stats.sampling, name)
+    for base in cls.__mro__:
+        if base.__module__.startswith("sciers"):
+            for key, value in list(vars(base).items()):
+                if inspect.isfunction(value) and not key.startswith("_") and not hasattr(value, "from_sciers"):
+                    setattr(base, key, numpy_result(value))
+    setattr(scipy.stats.sampling, name, cls)
 
 PRIVATE_TESTED = ("_logpdf", "_to_corr", "_process_parameters", "_process_parameters_psd")
 # The multivariate distributions and ``Covariance``: all their methods give NumPy's results, as do the private ones that
@@ -1592,7 +1641,7 @@ check_seed = importlib.import_module("sciers.stats._statistics._qmc").check_rand
 
 
 def shared_check(seed=None):
-    return seed if isinstance(seed, Shared) else check_seed(seed)
+    return seed if isinstance(seed, Shared | np.random.Generator | np.random.RandomState) else check_seed(seed)
 
 
 for name in ("_qmc", "_sensitivity"):

@@ -763,6 +763,12 @@ class normal_inverse_gamma_gen(multi_rv_generic):
 
     def logpdf(self, x, s2, mu=0, lmbda=1, a=1, b=1):
         """The logarithm of the density at ``x`` and ``s2``."""
+        # quadrature asks for one point at a time, and math is many times as fast at it as arrays are
+        if (all(isinstance(v, float) for v in (x, s2, mu, lmbda, a, b))
+                and s2 > 0 and lmbda > 0 and 0 < a < 1e300 and b > 0):
+            d = x - mu
+            return _nm.float64(0.5 * (math.log(lmbda) - math.log(2 * math.pi * s2)) + a * math.log(b) - math.lgamma(a)
+                               - (a + 1) * math.log(s2) - (2 * b + lmbda * d * d) / (2 * s2))
         invalid, (x, s2, mu, lmbda, a, b) = self._points(x, s2, mu, lmbda, a, b)
         with _nm.errstate(all="ignore"):
             out = _nm.asarray(0.5 * (_nm.log(lmbda) - _nm.log(2 * _nm.pi * s2))

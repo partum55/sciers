@@ -4,6 +4,7 @@ use sciers::Array;
 use sciers::stats::distributions::multivariate::{
     bivariate_normal_upper, normal_probability, patefield, unit_diagonal,
 };
+use sciers::stats::distributions::sampling::{Hinv, Inverted, Pinv};
 use sciers::stats::distributions::{
     Binom, Continuous, Discrete, Gamma, NcHypergeomFisher, NcHypergeomWallenius, Norm, Poisson,
     TruncNorm, Zipfian, function,
@@ -131,4 +132,23 @@ fn tables_and_correlations() {
     unit_diagonal(&mut m, 2);
     assert!((m[0] - 1.0).abs() < 1e-15 && (m[3] - 1.0).abs() < 1e-15);
     assert!((m[1] - m[2]).abs() < 1e-15);
+}
+
+#[test]
+fn generators_invert_the_exponential_distribution() -> sciers::Result<()> {
+    let mut pdf = |x: f64| Ok(if x < 0.0 { 0.0 } else { (-x).exp() });
+    let mut cdf = |x: f64| Ok(if x < 0.0 { 0.0 } else { -(-x).exp_m1() });
+    let domain = (0.0, f64::INFINITY);
+    let pinv = Pinv::new(&mut pdf, domain, 1.0, 5, 1e-10)?;
+    let of = Inverted {
+        cdf: &mut cdf,
+        pdf: Some(&mut pdf),
+        dpdf: None,
+    };
+    let hinv = Hinv::new(of, domain, 3, 1e-12, &[], 100_000)?;
+    for u in [1e-6, 0.3, 0.5, 0.999] {
+        assert!((-(-pinv.ppf(u)).exp_m1() - u).abs() < 1e-10);
+        assert!((-(-hinv.ppf(u)).exp_m1() - u).abs() < 1e-12);
+    }
+    Ok(())
 }

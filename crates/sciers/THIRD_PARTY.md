@@ -688,3 +688,39 @@ t, and the fits of `anderson`.
 The distributions of the Cramér-von Mises statistic are the series of Csörgő and Faraway (1996), as in SciPy's
 `_hypotests.py`, which takes them from their MAPLE code and from the R package `goftest` 1.1.1 with the permission of
 Adrian Baddeley.
+
+`elementwise.rs`, `integrate/tanhsinh.rs`, `optimize/elementwise.rs` and `differentiate.rs`, with their Python modules,
+follow `_lib/_elementwise_iterative_method.py`, `integrate/_tanhsinh.py`, `optimize/_chandrupatla.py`,
+`optimize/_bracket.py` and `differentiate/_differentiate.py`, under SciPy's licence. The solvers of the last three are,
+as SciPy says, after T. R. Chandrupatla (1997 and 1998); tanh-sinh quadrature is after H. Takahasi and M. Mori (1974)
+and D. H. Bailey's description of it.
+
+The classes of random variables, `_distributions/_variable.py` and `_families.py`, follow
+`stats/_distribution_infrastructure.py` and `stats/_new_distributions.py`, under SciPy's licence.
+
+`stats/distributions/sampling.rs` follows the methods `DAU`, `DGT`, `PINV`, `HINV`, `TDR` and `SROU` of UNU.RAN, as
+SciPy carries it in `subprojects/unuran`, under the notice below. `python/sciers/stats/sampling.py` follows
+`stats/_unuran/unuran_wrapper.pyx`, and `_distributions/_sampling.py` follows `stats/_sampling.py`, under SciPy's licence.
+
+```
+Copyright (c) 2000-2022 Wolfgang Hoermann and Josef Leydold
+Department of Statistics and Mathematics, WU Wien, Austria
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```

@@ -15,6 +15,8 @@
 #![forbid(unsafe_code)]
 
 pub mod cluster;
+pub mod differentiate;
+pub mod elementwise;
 pub mod fft;
 mod field;
 pub mod integrate;

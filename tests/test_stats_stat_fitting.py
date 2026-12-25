@@ -48,7 +48,8 @@ def test_fit(method):
     theirs = S.fit(S.norm, X, bounds, method=method)
     assert ours.success and theirs.success
     close(ours.params, theirs.params, rtol=1e-4)
-    close(ours.nllf(), theirs.nllf(), rtol=1e-6)
+    # the search of both is not seeded, and ends within 1e-6 of the least
+    close(ours.nllf(), theirs.nllf(), rtol=1e-5)
 
 
 def test_fit_discrete_and_bounds():

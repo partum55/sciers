@@ -38,6 +38,7 @@ mod elementary;
 mod kstwo;
 pub mod multivariate;
 mod numeric;
+pub mod sampling;
 mod stable;
 
 pub use closed::{

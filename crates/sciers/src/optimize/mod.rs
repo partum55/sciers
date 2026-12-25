@@ -39,6 +39,7 @@ mod diff;
 mod direct;
 mod dogbox;
 mod draws;
+pub mod elementwise;
 mod evolution;
 mod hessian;
 mod homology;

@@ -321,6 +321,17 @@ def test_vonmises_fisher_fit():
     same(st.vonmises_fisher.fit(x), sp.vonmises_fisher.fit(x), rtol=1e-9)
 
 
+def test_normal_inverse_gamma_of_one_point():
+    """Floats take a path of their own, which must give what arrays do."""
+    inf, nan = float("inf"), float("nan")
+    shapes = (0.4, 1.5, 2.5, 1.3)
+    for x, s2 in [(0.3, 1.2), (1e200, 1.0), (0.3, 1e-320), (0.3, 1e308), (inf, 1.0), (0.3, inf), (nan, 1.0),
+                  (0.3, -1.0), (0.3, 0.0)]:
+        one = st.normal_inverse_gamma.logpdf(x, s2, *shapes)
+        many = st.normal_inverse_gamma.logpdf(nm.asarray([x]), nm.asarray([s2]), *shapes)
+        nm.testing.assert_allclose(one, many[0], rtol=1e-13)
+
+
 def test_normal_inverse_gamma():
     shapes = [0.5, 2.0, 3.0, 4.0]
     x, s2 = [-1.0, 0.5, 2.0], [0.5, 1.0, -1.0]

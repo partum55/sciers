@@ -164,6 +164,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
 | `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
 | `isotonic_regression` | the same | yes |
+| `elementwise.find_root`, `find_minimum`, `bracket_root`, `bracket_minimum` | `optimize::elementwise` | `optimize.elementwise` |
 
 These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
 written anew from their papers: they find the same minima, in about as many steps.
@@ -326,6 +327,7 @@ option `symmetry`.
 | `quad` (without `weight=`) | `quad` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
 | `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
+| `tanhsinh`, `nsum` | `tanhsinh`, `nsum` | yes |
 
 `quad` and the solvers take the steps that SciPy takes, but for rounding.
 
@@ -342,7 +344,19 @@ option `symmetry`.
 
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum` and `lebedev_rule`.
+`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature` and `lebedev_rule`.
+
+## `differentiate`, and the elementwise solvers
+
+`differentiate.derivative`, `jacobian` and `hessian` (in Rust, `differentiate::derivative`), `integrate.tanhsinh` and
+`nsum`, and `optimize.elementwise` solve many problems at once: the function is called with the points of those that
+have not stopped. They take SciPy's steps, and give its statuses and counts of evaluations.
+
+### Differences
+
+- **`float32`** is computed in `float64` and rounded at every step: results can differ in the last unit, and the error
+  estimates, which are of the size of the rounding, by more.
+- **Sizes that do not fit in memory** (`maxlevel` over 24, `order` over 2000) raise `MemoryError`.
 
 ## `interpolate`
 
@@ -1072,10 +1086,34 @@ generator of `numers.random` gives the samples that SciPy's gives with that of N
   `multivariate_t.cdf` to `5e-5`, within the error of the integration; and the message of LAPACK for a singular spread
   of a matrix t.
 
-#### Not yet implemented
+### Random variables
 
-- `scipy.stats.distributions` and `scipy.stats.sampling`, and the newer classes (`Normal`, `Uniform`, `Mixture`,
-  `make_distribution`).
+`Normal`, `Uniform`, `Logistic`, `Binomial`, `Mixture`, `make_distribution`, `order_statistic`, `truncate`, `abs`, `exp`
+and `log` are in Python only; they compute what no formula gives with `tanhsinh`, `nsum` and `optimize.elementwise`.
+
+- **`repr`** shows numers' numbers, `numers.float64(1.0)` where SciPy shows `np.float64(1.0)`.
+- **`Binomial.cdf` between the integers** is that of the integer below; SciPy interpolates.
+- **`pmf` of a truncated or transformed continuous variable** is 0; SciPy raises `RecursionError`.
+- **Docstrings** of the classes that `make_distribution` makes are short, without examples.
+- **SciPy's tests that fail** check the `repr` above, or that a quadrature differs from a formula in the last bit.
+
+### `stats.sampling`
+
+The generators that SciPy takes from UNU.RAN are written in Rust after the same methods. `UNURANError` and the codes at
+the start of its messages are kept; most messages are worded differently.
+
+- **Samples of the rejection methods** (`TransformedDensityRejection`, `SimpleRatioUniforms`) differ from SciPy's for the
+  same seed, and so do the areas of the hat and the squeeze. `TransformedDensityRejection` chooses all its points at
+  the setup, at most 10000, and adds none while drawing.
+- **Numerical inversion** makes other intervals, so `intervals` differs and values agree with SciPy's only to within
+  `u_resolution`. Where the density has a pole the error can be above it: about `1e-8` for `beta(0.5, 0.5)` with
+  `NumericalInversePolynomial`.
+- **`FastGeneratorInversion` with `loc` or `scale`** gives the values of the distribution asked for. SciPy takes the
+  domain with them and then adds them again, in `ppf` of a distribution on a bounded or half-bounded support and in
+  `qrvs` of any.
+- **SciPy's tests that fail**: `test_threading_behaviour` needs one of the draws to reach a narrow stretch where the
+  density raises, which depends on UNU.RAN's stream; and the far tail of `crystalball` differs by `2.5e-7` of its value,
+  which is what `u_resolution` allows there.
 
 ## Not planned
 
