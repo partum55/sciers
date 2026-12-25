@@ -110,10 +110,7 @@ pub fn itj0y0(x: f64) -> (f64, f64) {
         j0y0_series(x)
     } else if x <= FAR {
         let (j, y) = j0y0_series(NEAR);
-        (
-            j + quadrature(j0, NEAR, x),
-            y + quadrature(y0, NEAR, x),
-        )
+        (j + quadrature(j0, NEAR, x), y + quadrature(y0, NEAR, x))
     } else if x.is_infinite() {
         (1.0, 0.0)
     } else {
