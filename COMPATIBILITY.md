@@ -991,7 +991,8 @@ classes with their argument checks, generic methods, samplers and fits are in Py
 - **The far tail of `norminvgauss`**: one of SciPy's tests expects `cdf(1500, 0.1, 0.09)` to leave a tail of
   `5.81e-11`; the integral of the density, also to 30 digits with mpmath, gives `6.354e-11`, which sciers returns.
 - **The last bits** differ in places, where some of SciPy's tests ask for closer agreement than sciers reaches:
-  moments of `irwinhall` (2 units of the last place) and `recipinvgauss.sf` far out (`1.2e-14`).
+  moments of `irwinhall` (2 units of the last place), `recipinvgauss.sf` far out (`1.2e-14`), and the median of
+  `rdist`, which is exactly 0 and SciPy's `-9e-16`.
 - **A discrete quantile** takes a probability within a few roundings of `q` as reaching it, and `isf` compares the
   upper tail with `q`; SciPy takes `ppf(1 - q)`, which can miss by one where `q` is exactly such a probability.
 - **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.

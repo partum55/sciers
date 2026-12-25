@@ -755,9 +755,10 @@ impl Kernel for Argus {
     fn summary(&self) -> [f64; 4] {
         let chi = self.chi;
         let phi = argus_phi(chi);
-        // Both parts of the quotient underflow near 0, where the limit is `3 pi / 16`.
+        // Both parts of the quotient underflow near 0, where it is
+        // `3 pi (1 + chi^2 / 20) / 16`.
         let mean = if chi < 1e-5 {
-            3.0 * PI / 16.0
+            3.0 * PI / 16.0 * (1.0 + chi * chi / 20.0)
         } else {
             (PI / 8.0).sqrt() * chi * ive(1.0, chi * chi / 4.0) / phi
         };

@@ -512,6 +512,8 @@ def test_tails_and_special_shapes():
     np.testing.assert_allclose(st.levy_stable.cdf([-1.0, 3.0], 1, 1), st.landau.cdf([-1.0, 3.0]), rtol=0)
     np.testing.assert_allclose(st.levy_stable.pdf(-3.0, 1, -1), st.landau.pdf(3.0), rtol=0)
     np.testing.assert_allclose(st.argus.sf(0.5, 1e-6), 0.75**1.5 * (1 + 0.3 * (0.5e-6)**2), rtol=1e-15)
+    # The variance near chi = 0, from the series of the mean.
+    np.testing.assert_allclose(st.argus.var(1e-6), sp.argus.var(1e-6), rtol=1e-13)
     assert np.isnan(st.nct.mean(0.9, 0.3))
     assert np.array(st.skewnorm.pdf(0.3, 0)) == np.array(st.norm.pdf(0.3))
     assert st.norminvgauss.isf(st.norminvgauss.sf(0.0, 1, 0.5), 1, 0.5) == 0.0
