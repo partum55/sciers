@@ -583,3 +583,18 @@ for any direct, indirect, incidental, special, exemplary or consequential damage
 of use, data or profits, or business interruption) however caused and on any theory of liability, whether in contract,
 strict liability or tort (including negligence or otherwise) arising in any way out of the use of this software, even if
 advised of the possibility of such damage.
+
+The tests of hypotheses and measures of association follow, under the same licences, `_stats_py.py`, `_morestats.py`,
+`_mannwhitneyu.py`, `_wilcoxon.py`, `_stats_mstats_common.py`, `_ksstats.py` (the Kolmogorov-Smirnov distribution of
+one sample, after Durbin's matrix, as Marsaglia, Tsang and Wang compute it, Pelz and Good's series and Smirnov's sum),
+`_hypotests.py` (Somers' D, the tests of Cramér and von Mises, Boschloo's and Barnard's tests), `_page_trend_test.py`,
+`_correlation.py`, `_binomtest.py`, `_multicomp.py`, `contingency.py` and the weighted tau of `_stats.pyx`.
+
+Written from the mathematics, not from another program: Shapiro and Wilk's test (from the formulas and constants of
+Royston, Statistics and Computing 2, 1992, and Applied Statistics 44, 1995), the binomial and hypergeometric
+probabilities (Loader's saddle point expansion), the distributions of the rank statistics, the studentized range and
+Dunnett's multivariate t, and the fits of `anderson`.
+
+The distributions of the Cramér-von Mises statistic are the series of Csörgő and Faraway (1996), as in SciPy's
+`_hypotests.py`, which takes them from their MAPLE code and from the R package `goftest` 1.1.1 with the permission of
+Adrian Baddeley.

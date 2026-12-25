@@ -67,7 +67,7 @@ fn central(x: &[f64], center: f64, order: f64) -> f64 {
 
 /// [`PRECISION`] if the values differ from `center` by little more than rounding, at a precision
 /// of `eps`.
-fn precision(x: &[f64], center: f64, eps: f64) -> u8 {
+pub(crate) fn precision(x: &[f64], center: f64, eps: f64) -> u8 {
     let far = x.iter().fold(0.0_f64, |m, &v| m.max((v - center).abs()));
     if x.len() > 1 && far / center.abs() < 10.0 * eps {
         PRECISION
