@@ -36,6 +36,7 @@ mod continuous;
 mod discrete;
 mod elementary;
 mod kstwo;
+pub mod multivariate;
 mod numeric;
 mod stable;
 
