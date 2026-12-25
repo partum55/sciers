@@ -6,12 +6,12 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::optimize::{
-    self, Bounds, Draws, Evolution, EvolutionOptions, EvolutionStatus, Generation,
-    InitialPopulation, Mutation, Strategy,
+    self, Annealing, AnnealingOptions, AnnealingStop, Bounds, Draws, Evolution, EvolutionOptions,
+    EvolutionStatus, Generation, InitialPopulation, LocalMinimum, Mutation, Strategy,
 };
 
 use crate::bridge::{Arg, to_python};
-use crate::caller::Caller;
+use crate::caller::{Caller, to_number};
 use crate::optimize::Dict;
 
 /// The generator of the caller: its methods give lists.
@@ -236,7 +236,121 @@ fn differential_evolution<'py>(
     Ok((status, r.bounds.lower, r.bounds.upper, state))
 }
 
+/// One point of a problem as an array, after letting Ctrl-C through.
+fn point<'py>(
+    caller: &Caller<'py>,
+    py: Python<'py>,
+    x: &[f64],
+) -> numers::Result<Bound<'py, PyAny>> {
+    caller.keep(py.check_signals())?;
+    let x = Array::from_vec(x.to_vec(), &[x.len()])?;
+    caller.keep(to_python(py, x))
+}
+
+/// `(x, fun, nfev, njev, nhev)` of a local minimization.
+type Local<'py> = (Bound<'py, PyAny>, f64, usize, usize, usize);
+
+struct Annealer<'a, 'py> {
+    caller: &'a Caller<'py>,
+    object: Bound<'py, PyAny>,
+}
+
+impl Annealing for Annealer<'_, '_> {
+    fn energy(&mut self, x: &[f64]) -> numers::Result<f64> {
+        let x = point(self.caller, self.object.py(), x)?;
+        self.caller.keep(
+            self.object
+                .call_method1("energy", (x,))
+                .and_then(|y| to_number(&y)),
+        )
+    }
+
+    fn minimize(&mut self, x: &[f64], _bounds: &Bounds) -> numers::Result<LocalMinimum> {
+        let x = point(self.caller, self.object.py(), x)?;
+        let call = || {
+            let y = self.object.call_method1("minimize", (x,))?;
+            let (x, fun, nfev, njev, nhev): Local<'_> = y.extract()?;
+            Ok(LocalMinimum {
+                x: floats(&x)?,
+                fun,
+                nfev,
+                njev,
+                nhev,
+            })
+        };
+        self.caller.keep(call())
+    }
+
+    fn found(&mut self, x: &[f64], fun: f64, context: u8) -> numers::Result<bool> {
+        let x = point(self.caller, self.object.py(), x)?;
+        self.caller.keep(
+            self.object
+                .call_method1("found", (x, fun, context))
+                .and_then(|y| y.is_truthy()),
+        )
+    }
+}
+
+/// `(x, fun, nit, nfev, njev, nhev, stop)`
+type Annealed7<'py> = (Bound<'py, PyAny>, f64, usize, usize, usize, usize, u8);
+
+#[pyfunction]
+#[pyo3(signature = (problem, draws, lower, upper, maxiter, initial_temp, restart_temp_ratio, visit, accept, maxfun,
+                    no_local_search, x0))]
+#[allow(clippy::too_many_arguments)]
+fn dual_annealing<'py>(
+    py: Python<'py>,
+    problem: Bound<'py, PyAny>,
+    draws: Bound<'py, PyAny>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    maxiter: usize,
+    initial_temp: f64,
+    restart_temp_ratio: f64,
+    visit: f64,
+    accept: f64,
+    maxfun: usize,
+    no_local_search: bool,
+    x0: Option<Vec<f64>>,
+) -> PyResult<Annealed7<'py>> {
+    let caller = Caller::new(py);
+    let options = AnnealingOptions {
+        maxiter,
+        initial_temp,
+        restart_temp_ratio,
+        visit,
+        accept,
+        maxfun,
+        no_local_search,
+        x0,
+    };
+    let mut object = Annealer {
+        caller: &caller,
+        object: problem,
+    };
+    let mut draws = Random {
+        caller: &caller,
+        source: draws,
+    };
+    let bounds = Bounds { lower, upper };
+    let r = optimize::dual_annealing(&mut object, &bounds, &options, &mut draws);
+    let r = caller.finish(r)?;
+    let stop = match r.stop {
+        AnnealingStop::MaxIterations => 0,
+        AnnealingStop::Callback => 1,
+        AnnealingStop::MaxCallsAnnealing => 2,
+        AnnealingStop::MaxCallsLocal => 3,
+        AnnealingStop::MaxCallsDual => 4,
+    };
+    let x = to_python(
+        py,
+        Array::from_vec(r.x.clone(), &[r.x.len()]).map_err(|e| crate::error::to_py(py, e))?,
+    )?;
+    Ok((x, r.fun, r.nit, r.nfev, r.njev, r.nhev, stop))
+}
+
 pub(crate) fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(differential_evolution, m)?)?;
+    m.add_function(wrap_pyfunction!(dual_annealing, m)?)?;
     Ok(())
 }

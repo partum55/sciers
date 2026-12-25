@@ -2,7 +2,8 @@
 
 use numers::random::Generator;
 use sciers::optimize::{
-    Bounds, Evolution, EvolutionOptions, EvolutionStatus, InitialPopulation, differential_evolution,
+    AnnealingOptions, AnnealingStop, Bounds, Evolution, EvolutionOptions, EvolutionStatus,
+    InitialPopulation, differential_evolution, dual_annealing,
 };
 
 /// Least at (1, 1).
@@ -59,5 +60,29 @@ fn evolution() -> sciers::Result<()> {
     let r = differential_evolution(&mut nothing, &square(), &options, &mut rng)?;
     assert_eq!(r.status, EvolutionStatus::MaxIterations);
     assert!(r.last.fun.is_infinite());
+    Ok(())
+}
+
+#[test]
+fn annealing() -> sciers::Result<()> {
+    let mut f = |x: &[f64]| Ok(valley(x)[0]);
+    let options = AnnealingOptions {
+        maxiter: 100,
+        ..AnnealingOptions::default()
+    };
+    let r = dual_annealing(&mut f, &square(), &options, &mut Generator::from_u64(0))?;
+    assert_eq!(r.stop, AnnealingStop::MaxIterations);
+    assert!(r.fun < 1e-8 && r.nit == 100);
+
+    let mut nothing = |_: &[f64]| Ok(f64::NAN);
+    assert!(
+        dual_annealing(
+            &mut nothing,
+            &square(),
+            &options,
+            &mut Generator::from_u64(0)
+        )
+        .is_err()
+    );
     Ok(())
 }

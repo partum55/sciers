@@ -27,6 +27,7 @@
 //! same steps. See `THIRD_PARTY.md`. [`slsqp()`] and [`nnls()`] are written from the published
 //! methods.
 
+mod annealing;
 mod assignment;
 mod cobyla;
 mod cobyqa;
@@ -67,6 +68,9 @@ mod trust_region;
 mod vector;
 mod vectorized;
 
+pub use annealing::{
+    Annealed, Annealing, AnnealingOptions, AnnealingStop, LocalMinimum, dual_annealing,
+};
 pub use assignment::linear_sum_assignment;
 pub use cobyla::{
     Cobyla, CobylaCallback, CobylaIterate, CobylaOptions, CobylaStatus, ConstrainedFn, LinearRows,

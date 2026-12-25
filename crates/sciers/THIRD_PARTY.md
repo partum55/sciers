@@ -425,6 +425,8 @@ follows `_spectral.py` and the line searches for it in `_linesearch.py`; `toms74
 
 `optimize::differential_evolution` and `python/sciers/optimize/_global.py` follow
 `scipy/optimize/_differentialevolution.py` (added by Andrew Nelson, 2014), under SciPy's licence above.
+`optimize::dual_annealing` follows `_dual_annealing.py` (Copyright (c) 2018 Sylvain Gubian and Yang Xiang), under the
+same licence.
 
 ## special
 

@@ -142,3 +142,47 @@ def test_de_errors():
         ours.differential_evolution(lambda x: x, BOUNDS)
     with pytest.raises(ZeroDivisionError):
         ours.differential_evolution(lambda x: 1 / 0, BOUNDS)
+
+
+@pytest.mark.parametrize("options", [
+    {"rng": 1}, {"rng": 2, "no_local_search": True}, {"seed": 3}, {"rng": 4, "maxfun": 500},
+    {"rng": 7, "x0": [1.0, 2.0, 1.0], "initial_temp": 100.0, "visit": 2.0, "accept": -10.0},
+    {"rng": 9, "minimizer_kwargs": {"method": "Nelder-Mead", "bounds": BOUNDS}},
+])
+def test_dual_annealing(options):
+    a = ours.dual_annealing(waves, BOUNDS, maxiter=50, **options)
+    b = theirs.dual_annealing(waves, BOUNDS, maxiter=50, **options)
+    assert (a.success, a.message, a.nit) == (b.success, b.message, b.nit)
+    # Jumps of up to 1e8 folded back into the bounds amplify the rounding of exp and log.
+    np.testing.assert_allclose(np.asarray(a.x), b.x, atol=1e-5)
+    np.testing.assert_allclose(a.fun, b.fun, rtol=1e-5)
+
+
+def test_dual_annealing_callback_and_errors():
+    seen = []
+
+    def stop(x, value, context):
+        seen.append(context)
+        return True
+
+    r = ours.dual_annealing(waves, BOUNDS, rng=3, callback=stop)
+    assert not r.success and seen == [0] and "stop early" in r.message[0]
+    for kwargs, match in [({"restart_temp_ratio": 1.0}, "ratio"), ({"x0": [0.0]}, "does not match"),
+                          ({"initial_temp": -1.0}, "positive")]:
+        with pytest.raises(ValueError, match=match):
+            ours.dual_annealing(waves, BOUNDS, **kwargs)
+    for bounds in ([(0, np.inf)], [(1, 1)], [(np.nan, 1)]):
+        with pytest.raises(ValueError, match=r"ounds"):
+            ours.dual_annealing(waves, bounds)
+    assert ours.dual_annealing(waves, BOUNDS, maxiter=0, rng=0).nit == 0
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_dual_annealing_without_a_finite_value(value):
+    with pytest.raises(ValueError, match="Stopping algorithm"):
+        ours.dual_annealing(lambda x: value, BOUNDS, rng=0)
+
+
+def test_dual_annealing_nan_is_never_the_best():
+    r = ours.dual_annealing(lambda x: float("nan") if x[0] < 0 else waves(x), BOUNDS, rng=0, maxiter=100)
+    assert np.isfinite(r.fun) and r.x[0] >= 0

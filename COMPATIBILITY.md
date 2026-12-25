@@ -149,7 +149,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `toms748`, `newton`, `root_scalar` | the same, and `secant`, `newton_complex`, `newton_array` | yes |
 | `fixed_point` | the same | yes |
-| `differential_evolution` | the same | yes |
+| `differential_evolution`, `dual_annealing` | the same | yes |
 | `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
 | `root(method='df-sane')` | `df_sane` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
@@ -291,12 +291,15 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 - **Integer variables of `differential_evolution` stay within their bounds.** SciPy scales them by the bounds as given,
   and can return 4 for the bounds `(-3, 3.7)`. So with `integrality` the runs differ.
 - `differential_evolution` has no `init='sobol'` or `'halton'` (they need `scipy.stats.qmc`).
+- **The best point of `dual_annealing` is never one where the objective is NaN or `+inf`**; SciPy keeps NaN for good
+  if the point given as `x0` has it. `maxiter=0` returns and a temperature that is not positive raises `ValueError`:
+  SciPy loops for ever.
 
 ### Not yet implemented
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; `shgo`, `dual_annealing`, `basinhopping`, `brute` and `direct`; `init='sobol'`
+`x0=` with `method='revised simplex'`; `shgo`, `basinhopping`, `brute` and `direct`; `init='sobol'`
 and `'halton'` of `differential_evolution`; and the legacy `fmin` functions.
 
 ## `integrate`

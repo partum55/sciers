@@ -14,7 +14,7 @@ import numers as _nm
 from .._sciers import _optimize
 from . import _base
 
-__all__ = ["differential_evolution"]
+__all__ = ["differential_evolution", "dual_annealing"]
 
 _UNSET = object()
 
@@ -340,3 +340,81 @@ def _polish(result, problem, polish, lower, upper, integral, constraints):
         result.x = found.x
         result.jac = found.get("jac", None)
         result.population_energies[0] = found.fun
+
+
+_ANNEALING_MESSAGES = ("Maximum number of iteration reached",
+                       "Callback function requested to stop early by returning True",
+                       "Maximum number of function call reached during annealing",
+                       "Maximum number of function call reached during local search",
+                       "Maximum number of function call reached during dual annealing")
+
+
+class _Annealing:
+    """The problem as the core calls it."""
+
+    def __init__(self, func, args, lower, upper, minimizer_kwargs, callback):
+        self.func, self.args, self.callback = func, args, callback
+        self.calls = 0
+        kwargs = dict(minimizer_kwargs or {})
+        kwargs.pop("args", None)
+        if not kwargs:
+            iterations = min(max(6 * len(lower), 100), 1000)
+            kwargs = {"method": "L-BFGS-B", "options": {"maxiter": iterations},
+                      "bounds": list(zip(lower, upper, strict=True))}
+        else:
+            for name, count in (("jac", 1), ("hess", 1), ("hessp", 2)):
+                given = kwargs.get(name)
+                if callable(given):
+                    kwargs[name] = _with_args(given, args, count)
+        self.kwargs = kwargs
+
+    def energy(self, x):
+        self.calls += 1
+        value = self.func(x, *self.args)
+        if value is None:
+            raise ValueError("Objective function is returning None")
+        return value
+
+    def minimize(self, x):
+        before = self.calls
+        found = _base.minimize(self.energy, x, **self.kwargs)
+        point = _nm.asarray(found.x, dtype=float).ravel()
+        return (point, float(_nm.asarray(found.fun).item()), self.calls - before, found.get("njev", 0),
+                found.get("nhev", 0))
+
+    def found(self, x, value, context):
+        return None if self.callback is None else self.callback(x, value, context)
+
+
+def _with_args(f, args, count):
+    """A derivative of ``count`` arguments with ``args`` after them."""
+    if count == 1:
+        return lambda x: f(x, *args)
+    return lambda x, p: f(x, p, *args)
+
+
+def dual_annealing(func, bounds, args=(), maxiter=1000, minimizer_kwargs=None, initial_temp=5230.0,
+                   restart_temp_ratio=2e-5, visit=2.62, accept=-5.0, maxfun=1e7, seed=_UNSET, no_local_search=False,
+                   callback=None, x0=None, *, rng=_UNSET):
+    """The global minimum of ``func`` within finite ``bounds`` by dual annealing.
+
+    Generalized simulated annealing, with a local minimization (L-BFGS-B, or as ``minimizer_kwargs`` say) from the
+    points that improve on the best. ``callback(x, f, context)`` stops it by returning ``True``.
+    """
+    if isinstance(bounds, _base.Bounds):
+        lower, upper = _nm.broadcast_arrays(_nm.atleast_1d(bounds.lb), _nm.atleast_1d(bounds.ub))
+    else:
+        pairs = _nm.asarray(bounds, dtype=float)
+        if pairs.ndim != 2 or pairs.shape[1] != 2:
+            raise ValueError("Bounds do not have the same dimensions")
+        lower, upper = pairs[:, 0], pairs[:, 1]
+    lower, upper = lower.astype(float).tolist(), upper.astype(float).tolist()
+    if x0 is not None:
+        x0 = _nm.asarray(x0, dtype=float).ravel().tolist()
+    problem = _Annealing(func, tuple(args), lower, upper, minimizer_kwargs, callback)
+    calls = 2**62 if not maxfun < 2**62 else max(int(maxfun), 0)
+    x, value, nit, nfev, njev, nhev, stop = _optimize.dual_annealing(
+        problem, _Draws(_generator(rng, seed)), lower, upper, max(int(maxiter), 0), float(initial_temp),
+        float(restart_temp_ratio), float(visit), float(accept), calls, bool(no_local_search), x0)
+    return _base.OptimizeResult(success=stop == 0, status=0, x=x, fun=value, nit=nit, nfev=nfev, njev=njev, nhev=nhev,
+                                message=[_ANNEALING_MESSAGES[stop]])
