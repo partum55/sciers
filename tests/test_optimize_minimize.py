@@ -55,12 +55,13 @@ def run(lib, wrap, f, grad, hess, x0, **kwargs):
         return lib.minimize(f, x0, jac=wrapped(wrap, grad), **more)
 
 
-def same(a, b, counts=True, x=1e-6):
+def same(a, b, counts=True, x=1e-6, products=0):
     assert (b.success, b.status, b.message) == (a.success, a.status, a.message)
     np.testing.assert_allclose(np_(b.x), a.x, rtol=x, atol=x)
     assert b.fun == pytest.approx(a.fun, rel=1e-6, abs=1e-10)
     if counts:
-        assert (b.nit, b.nfev, b.njev, b.nhev) == (a.nit, a.nfev, a.njev, a.nhev)
+        assert (b.nit, b.nfev, b.njev) == (a.nit, a.nfev, a.njev)
+        assert abs(b.nhev - a.nhev) <= products
 
 
 STARTS = [[-1.2, 1.0], [2.0, 3.0, -1.0, 0.5], np.linspace(-1, 1.5, 9)]
@@ -81,7 +82,8 @@ def test_region_methods_without_the_matrix(method, hess):
     x0 = [-1.2, 1.0, 0.3, 2.0]
     more = {"hessp": rosen_hessp} if hess is None else {}
     a, b = both(rosen, rosen_grad, hess, x0, method=method, **more)
-    same(a, b, x=1e-4)
+    # SciPy's Lanczos iteration takes 96 or 99 products with SR1, by the kernels of its BLAS.
+    same(a, b, x=1e-4, products=3 if method == "trust-krylov" else 0)
 
 
 @pytest.mark.parametrize("method", REGION)

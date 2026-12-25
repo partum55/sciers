@@ -458,7 +458,10 @@ def test_least_squares(f, x0, loss):
         if f is residuals or "bounds" in kw:
             np.testing.assert_allclose(np.asarray(r.x), r2.x, rtol=1e-3, atol=1e-3)
         if kw.get("max_nfev") or f is residuals:
-            assert (r.status, r.message, r.success) == (r2.status, r2.message, r2.success)
+            # The last gradient can be within rounding of ``gtol``: SciPy stops by it (1) or by ``ftol`` (2) by the
+            # kernels of its BLAS.
+            assert r.success == r2.success
+            assert (r.status, r.message) == (r2.status, r2.message) or {r.status, r2.status} == {1, 2}
             assert abs(r.nfev - r2.nfev) <= 3
         np.testing.assert_array_equal(np.asarray(r.active_mask), r2.active_mask)
         assert set(r2) <= set(r)
