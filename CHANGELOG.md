@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `special.logsumexp` of complex numbers.
+- `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.
+
 ## [0.3.0] - 2026-12-25
 
 All of `scipy.optimize` and `scipy.special`.

@@ -31,11 +31,19 @@ __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv
            "y1", "yv", "zeta", "zetac"]
 
 
+def _asarray(a):
+    out = _nm.asarray(a)
+    # numers 2.0 makes a list of empty arrays float64, whatever their dtypes are.
+    if out.size == 0 and isinstance(a, (list, tuple)):
+        out = out.astype(_nm.result_type(out, *[x.dtype for x in a if hasattr(x, "dtype")]))
+    return out
+
+
 def _arrays(name, args, has_complex=False, takes_complex=False):
     """The arguments as arrays of the dtype of the result. ``has_complex`` says that SciPy's function takes complex
     numbers, ``takes_complex`` that ours does too.
     """
-    args = [a if isinstance(a, (bool, int, float, complex)) else _nm.asarray(a) for a in args]
+    args = [a if isinstance(a, (bool, int, float, complex)) else _asarray(a) for a in args]
     dtype = _nm.result_type(*args)
     if dtype.kind == "c":
         if takes_complex:
@@ -242,17 +250,25 @@ def _axes(axis):
 def logsumexp(a, axis=None, b=None, keepdims=False, return_sign=False):
     """``log(sum(b * exp(a)))`` over an axis, a tuple of them or all, without overflow on the way.
 
-    With ``return_sign``, the logarithm of the magnitude of the sum and its sign; without, a negative sum gives NaN.
+    With ``return_sign``, the logarithm of the magnitude of the sum and its sign; without, a negative sum gives NaN,
+    and a complex one has its phase, in ``(-pi, pi]``, as the imaginary part.
     """
-    arrays = _arrays("logsumexp", [a] if b is None else [a, b], True)
+    arrays = _arrays("logsumexp", [a] if b is None else [a, b], True, True)
     y, sign = _special.logsumexp(arrays[0], _axes(axis), None if b is None else arrays[1])
     if keepdims:
         shape = _nm.broadcast_shapes(*(x.shape for x in arrays))
         gone = range(len(shape)) if axis is None else [i % len(shape) for i in _axes(axis)]
         shape = tuple(1 if i in gone else n for i, n in enumerate(shape))
         y, sign = y.reshape(shape), sign.reshape(shape)
+    complex_sum = sign.dtype.kind == "c"
     if return_sign:
+        if complex_sum:
+            # SciPy gives no phase to an infinite sum.
+            y = y.real
+            sign = _nm.where(y == _nm.inf, _nm.asarray(complex(_nm.nan, _nm.nan), dtype=sign.dtype), sign)
         return y[()], sign[()]
+    if complex_sum:
+        return (y + 1j * _nm.angle(sign).astype(y.real.dtype))[()]
     return _nm.where(sign < 0, _nm.asarray(_nm.nan, dtype=y.dtype), y)[()]
 
 

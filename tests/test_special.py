@@ -204,7 +204,7 @@ def test_dtypes_and_shapes():
 
 
 def test_complex_arguments():
-    for f in (so.logsumexp, so.zeta):
+    for f in (so.zeta,):
         with pytest.raises(NotImplementedError, match="complex"):
             f([1j])
     with pytest.raises(TypeError, match="complex"):
@@ -279,3 +279,19 @@ def test_stub_matches():
                 names.add(node.target.id)
     assert set(so.__all__) == names
     assert all(getattr(so, name).__doc__ for name in so.__all__)
+
+
+@pytest.mark.parametrize("a, b", [
+    ([1j, 1 + 2j, -3.0], None), ([1000 + 1j, 1000 - 2j], None), ([0j, 1e-20j - 40], None), ([1 + 1j, 2], [1j, -1.0]),
+    ([1 + 1j, 2 + 1j], [0, 0]), ([-np.inf, 1j], None), ([[1j, 2], [3, 4j]], None), ([np.inf, 1j], None),
+    ([complex(np.inf, 1.0), 2.0], None),
+])
+def test_logsumexp_of_complex_numbers(a, b):
+    a = np.asarray(a, dtype=complex)
+    b = None if b is None else np.asarray(b)
+    for kw in ({}, {"axis": 0}, {"keepdims": True}):
+        np.testing.assert_allclose(so.logsumexp(a, b=b, **kw), sp.logsumexp(a, b=b, **kw), rtol=1e-12, atol=1e-15)
+        for mine, theirs in zip(so.logsumexp(a, b=b, return_sign=True, **kw), sp.logsumexp(a, b=b, return_sign=True, **kw)):
+            np.testing.assert_allclose(mine, theirs, rtol=1e-12, atol=1e-15)
+    empty = [np.zeros(0), np.zeros(0, complex)]
+    assert so.logsumexp(empty, axis=0).dtype == sp.logsumexp(empty, axis=0).dtype

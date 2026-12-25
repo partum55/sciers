@@ -428,6 +428,7 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **Arrays of exact integers are `int64`**: beyond it, `factorial2`, `factorialk` and `stirling2` raise
   `NotImplementedError` where SciPy gives objects, as `factorial` does beyond 20!. Scalars are exact at every size.
 - **NumPy's `longdouble` is not read.**
+- **The mask of masked arrays** is dropped, so SciPy's three tests of `mstats` t tests of fully masked data fail.
 - **Noncentral distributions** have their values deep in the tails, where some of SciPy's are 0, NaN or wrong. The
   chi-square and F ones are NaN for a noncentrality above 2e9.
 - **Their inverses, and others**, give the root where SciPy gives the bound of its search although there is one. Where
@@ -918,6 +919,16 @@ Differences from SciPy:
   a column of an array value by value and sciers adds it in pairs, which is nearer the true sum.
 - `binned_statistic*` knows the functions of numers, such as `nm.std`, as it knows their names. Those of NumPy are
   called like any function: `np.std` of complex values then gives a complex array.
+
+SciPy's own distributions and multivariate functions, which its tests run on `special`, `linalg` and `fft` of sciers,
+differ in the last digits:
+
+- `multivariate_t.cdf` and `dunnett` choose their lattice rule with an FFT, among generators whose errors are equal to
+  1e-15: another rounding picks another one, with another estimate. Two tests compare with that of SciPy's.
+- `skewnorm.moment(4, 0)` is 1 unit of the last place from 3, as `gamma(2.5)` is from its value.
+- Tests of `recipinvgauss.cdf` and `beta.entropy` ask for more digits than are left after their terms cancel, though
+  `ndtr` and `betaln` of sciers are nearer the true values than SciPy's.
+- A singular covariance matrix for a matrix t distribution gives another message.
 
 Not yet implemented:
 

@@ -369,3 +369,8 @@ def test_layouts_and_ownership(rng):
     want = np.asarray(y).copy()
     del x
     np.testing.assert_array_equal(np.asarray(y), want)
+
+
+def test_det_of_a_singular_matrix_with_huge_pivots():
+    a = np.diag([1e200, 1e200, 0.0])
+    assert sp.det(a) == sl.det(a) == 0
