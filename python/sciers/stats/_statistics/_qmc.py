@@ -210,6 +210,7 @@ class QMCEngine(ABC):
         self.rng_seed = copy.deepcopy(self.rng)
         self.num_generated = 0
         self.optimization_method = None
+        self._optimization = optimization  # SciPy's distributions make more engines like a given one
         if optimization is not None:
             name = optimization.lower()
             if name == "lloyd":
