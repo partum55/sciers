@@ -80,3 +80,8 @@ def test_other_measures():
     np.testing.assert_allclose(O.update_discrepancy(nm.asarray(new), mine, start),
                                O.discrepancy(nm.asarray(np.vstack([sample, new]))), rtol=1e-9)
     close(O.scale(mine, -1, [1, 2, 3]), S.scale(sample, -1, [1, 2, 3]))
+
+
+def test_more_points_than_the_sequence_has():
+    with pytest.raises(ValueError, match="At most"):
+        O.Sobol(2).random_base2(10**18)

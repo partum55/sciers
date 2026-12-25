@@ -365,6 +365,8 @@ class Sobol(QMCEngine):
 
     def random_base2(self, m):
         """``2**m`` points, which keep the sequence balanced."""
+        if m > self.bits:  # ``2**m`` itself could be too large to compute
+            raise ValueError(f"At most 2**{self.bits}={2**self.bits} distinct points can be generated.")
         total = self.num_generated + 2**m
         if total & (total - 1):
             raise ValueError("The balance properties of Sobol' points require n to be a power of 2. "
