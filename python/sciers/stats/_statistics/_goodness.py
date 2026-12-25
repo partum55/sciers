@@ -7,6 +7,7 @@ import numers as _nm
 from ... import special
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
+from ._resampling import MonteCarloMethod, permutation_test
 from ._result import SignificanceResult, bunch, code, renamed_method, samples_of
 
 __all__ = ["anderson", "anderson_ksamp", "chisquare", "cramervonmises", "cramervonmises_2samp", "epps_singleton_2samp",
@@ -240,9 +241,8 @@ def anderson(x, dist="norm", *, method=None):
     if dist not in ("norm", "expon", "gumbel_l", "gumbel_r", "logistic"):
         raise ValueError("Invalid distribution; dist must be in {'norm', 'expon', 'gumbel_l', 'gumbel_r', 'logistic', "
                          "'weibull_min'}.")
-    if type(method).__name__ == "MonteCarloMethod":
-        raise NotImplementedError("resampling methods are not supported yet")
-    if method not in (None, "interpolate"):
+    simulated = isinstance(method, MonteCarloMethod)
+    if not simulated and method not in (None, "interpolate"):
         raise ValueError("`method` must be either 'interpolate' or an instance of `MonteCarloMethod`.")
     x = _nm.asarray(x, dtype=_nm.float64)
     if x.ndim != 1:
@@ -252,6 +252,8 @@ def anderson(x, dist="norm", *, method=None):
     statistic, loc, scale, critical, levels = _rs.anderson(x.tolist(), dist)
     statistic = _nm.float64(statistic)
     critical, levels = _nm.asarray(critical), _nm.asarray(levels)
+    if simulated:
+        return SignificanceResult(statistic, _anderson_simulated(x, dist, method))
     if method == "interpolate":
         return SignificanceResult(statistic, _nm.float64(_nm.interp(statistic, critical, levels / 100)))
     warnings.warn("As of SciPy 1.17, users must choose a p-value calculation method by providing the `method` "
@@ -262,6 +264,20 @@ def anderson(x, dist="norm", *, method=None):
                   "other attributes will no longer be available, and a p-value will always be computed according to "
                   "one of the available `method` options.", FutureWarning, stacklevel=2)
     return AndersonResult(statistic, critical, levels, fit_result=_AndersonFit(loc, scale))
+
+
+def _anderson_simulated(x, dist, method):
+    """The p-value of :func:`anderson` by :func:`goodness_of_fit`."""
+    from ... import stats
+
+    arguments = method._asdict()
+    for name in ("rvs", "batch"):
+        if arguments.pop(name, False):
+            warnings.warn(f"The `{name}` attribute of a `MonteCarloMethod` object passed as the `method` parameter of "
+                          "`scipy.stats.anderson` is ignored.", UserWarning, stacklevel=3)
+    arguments["n_mc_samples"] = arguments.pop("n_resamples")
+    known = {"known_params": {"loc": 0}} if dist == "expon" else {}
+    return stats.goodness_of_fit(getattr(stats, dist), x, statistic="ad", **known, **arguments).pvalue
 
 
 _VARIANTS = {"midrank": 0, "right": 1, "continuous": 2}
@@ -288,17 +304,22 @@ def anderson_ksamp(samples, midrank=_GIVEN, *, variant=_GIVEN, method=None):
         variant = "midrank" if midrank is _GIVEN or midrank else "right"
     if variant not in _VARIANTS:
         raise ValueError("`variant` must be one of 'midrank', 'right', or 'continuous'.")
+    def anderson_darling(*parts):
+        out, *_ = _axis.apply("anderson_ksamp", list(parts), [_VARIANTS[variant]], axis=None)
+        return _nm.float64(out[0])
+
     if method is not None:
-        raise NotImplementedError("resampling methods are not supported yet")
-    out, *_ = _axis.apply("anderson_ksamp", samples, [_VARIANTS[variant]], axis=None)
-    statistic = _nm.float64(out[0])
+        found = permutation_test(samples, anderson_darling, alternative="greater", **method._asdict())
+    statistic = anderson_darling(*samples)
     m = len(samples) - 1
     b0 = _nm.array([0.675, 1.281, 1.645, 1.96, 2.326, 2.573, 3.085])
     b1 = _nm.array([-0.245, 0.25, 0.678, 1.149, 1.822, 2.364, 3.615])
     b2 = _nm.array([-0.105, -0.305, -0.362, -0.391, -0.396, -0.345, -0.154])
     critical = b0 + b1 / m**0.5 + b2 / m
     levels = _nm.array([0.25, 0.1, 0.05, 0.025, 0.01, 0.005, 0.001])
-    if statistic < critical.min():
+    if method is not None:
+        p = found.pvalue
+    elif statistic < critical.min():
         p = levels.max()
         warnings.warn(f"p-value capped: true value larger than {p}. Consider specifying `method` (e.g. "
                       "`method=stats.PermutationMethod()`.)", UserWarning, stacklevel=2)

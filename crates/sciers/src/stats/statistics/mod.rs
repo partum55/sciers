@@ -18,11 +18,14 @@ mod density;
 mod dist;
 mod fit;
 mod hypothesis;
+mod mgc;
 mod multi;
 mod null;
 mod order;
+mod qmc;
 mod reduce;
 mod summary;
+mod survival;
 mod tables;
 
 use numers::{Array, Result};
@@ -34,12 +37,18 @@ pub use hypothesis::{
     CONSTANT, Center, Exactness, NEARLY_CONSTANT, NO_FREEDOM, RankBy, TIED, TOO_LARGE, Test,
     UNEQUAL_SUMS, Zeros, page_trend, somers_d, t_test_from_stats,
 };
+pub use mgc::{GraphCorrelation, graph_correlation, graph_correlation_null};
 pub use multi::{Dunnett, Tukey, dunnett, dunnett_isf, studentized_range_isf, tukey_hsd};
 pub use order::{Method, Spacing, Ties};
+pub use qmc::{
+    Discrepancy, SOBOL_DIMENSIONS, Sobol, categorize, discrepancy, swapped_discrepancy,
+    update_discrepancy, van_der_corput,
+};
 pub use reduce::{
     FAILED, INSIDE, NanPolicy, OUTSIDE, PRECISION, Reduced, SMALL, Statistic, TOO_BIG, reduce,
 };
 pub use summary::{Circle, Summary, Within};
+pub use survival::{Survival, logrank, survival};
 pub use tables::{
     Contingency, Unconditional, binomial_test, chi2_contingency, expected_frequencies,
     fisher_exact, poisson_means_test, proportion_interval, unconditional_exact,

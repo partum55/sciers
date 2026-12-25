@@ -153,7 +153,7 @@ def solver(ours):
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
-           "sparse.csgraph", "stats")
+           "sparse.csgraph", "stats", "stats.qmc")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1421,3 +1421,188 @@ sciers.stats._statistics._kde.gaussian_kde = scipy.stats.gaussian_kde = scipy.st
         "integrate_kde", "resample", "marginal")}})
 if theirs in xp_capabilities_table:
     xp_capabilities_table[scipy.stats.gaussian_kde] = xp_capabilities_table[theirs]
+
+
+# A NumPy generator of a test goes in as one of numers in the same state, which draws the same numbers.
+GENERATORS = {}
+
+
+def generator(x):
+    if isinstance(x, np.random.Generator):
+        if id(x) not in GENERATORS:
+            ss = x.bit_generator.seed_seq
+            sequence = numers.random.SeedSequence(ss.entropy, spawn_key=ss.spawn_key, pool_size=ss.pool_size,
+                                                  n_children_spawned=ss.n_children_spawned)
+            ours = numers.random.Generator(getattr(numers.random, type(x.bit_generator).__name__)(sequence))
+            ours.bit_generator.state = x.bit_generator.state
+            GENERATORS[id(x)] = x, ours
+        return GENERATORS[id(x)][1]
+    if isinstance(x, np.random.RandomState):
+        ours = numers.random.RandomState(0)
+        ours.set_state(x.get_state())
+        return ours
+    return into(x)
+
+
+DEPTH = [0]
+
+
+def outermost(f):
+    """A method of a class of sciers whose results a test gets as NumPy's; sciers itself gets its own."""
+    @functools.wraps(f)
+    def g(self, *args, **kwargs):
+        DEPTH[0] += 1
+        try:
+            result = f(self, *map(generator, args), **{k: generator(v) for k, v in kwargs.items()})
+        finally:
+            DEPTH[0] -= 1
+        return result if DEPTH[0] else out(result)
+
+    g.from_sciers = True
+    return g
+
+
+for name in sciers.stats.qmc.__all__:
+    cls = getattr(sciers.stats.qmc, name)
+    if not inspect.isclass(cls):
+        continue
+    for method_name in ("__init__", "random", "random_base2", "integers", "fill_space"):
+        if method_name in vars(cls):
+            setattr(cls, method_name, outermost(vars(cls)[method_name]))
+    original = getattr(scipy.stats._qmc, name)
+    if isinstance(original, abc.ABCMeta):
+        original.register(cls)  # SciPy's modules that imported theirs before take ours for it
+    setattr(scipy.stats.qmc, name, cls)
+    setattr(scipy.stats._qmc, name, cls)
+for name in ("van_der_corput", "n_primes", "primes_from_2_to"):
+    setattr(scipy.stats._qmc, name, swapped(getattr(sciers.stats._statistics._qmc, name), getattr(scipy.stats._qmc, name)))
+scipy.stats._qmc.update_discrepancy = scipy.stats.qmc.update_discrepancy
+infrastructure = importlib.import_module("scipy.stats._distribution_infrastructure")
+
+
+def spawn_either(rng, n, _spawn=infrastructure._rng_spawn):
+    """SciPy's code spawns from an engine's generator by NumPy's private names."""
+    return rng.spawn(n) if isinstance(rng, numers.random.Generator) else _spawn(rng, n)
+
+
+infrastructure._rng_spawn = spawn_either
+
+
+def into(x, _into=into):
+    if isinstance(x, scipy.stats.CensoredData):
+        return sciers.stats.CensoredData(x._uncensored, left=x._left, right=x._right, interval=x._interval)
+    if isinstance(x, SCIPY_DISTRIBUTIONS):
+        return our_distribution(x)
+    return _into(x)
+
+
+SCIPY_DISTRIBUTIONS = (scipy.stats.rv_continuous, scipy.stats.rv_discrete, type(scipy.stats.norm()))
+
+
+def our_distribution(x):
+    """sciers' distribution of the same name, frozen as SciPy's is; a subclass of a test's own stays."""
+    if not isinstance(x, (scipy.stats.rv_continuous, scipy.stats.rv_discrete)):
+        return our_distribution(x.dist)(*x.args, **x.kwds)
+    if not type(x).__module__.startswith("scipy."):
+        return x
+    ours = getattr(sciers.stats, x.name, None)
+    if ours is None:
+        raise NotImplementedError(f"sciers.stats has no distribution {x.name}")
+    return ours
+
+
+class Shared:
+    """A test's NumPy generator as sciers draws from it: the test sees it advance, as with SciPy."""
+
+    def __init__(self, theirs):
+        self.theirs = theirs
+
+    def __deepcopy__(self, memo):
+        return Shared(copy.deepcopy(self.theirs, memo))
+
+    def __getattr__(self, name):
+        if name == "randint" and isinstance(self.theirs, np.random.Generator):
+            name = "integers"
+        value = getattr(self.theirs, name)
+        if not callable(value):
+            return value
+
+        def draw(*args, **kwargs):
+            found = value(*map(out, args), **{k: out(v) for k, v in kwargs.items()})
+            return [Shared(g) for g in found] if name == "spawn" else numers.asarray(found)
+
+        return draw
+
+
+def sharing(f):
+    @functools.wraps(f)
+    def g(*args):
+        if isinstance(args[-1], (np.random.Generator, np.random.RandomState)):
+            return Shared(args[-1])
+        return args[-1] if isinstance(args[-1], Shared) else f(*args)
+
+    return g
+
+
+def shared_default_rng(seed=None, _make=numers.random.default_rng):
+    if isinstance(seed, (np.random.Generator, np.random.RandomState)):
+        return Shared(seed)
+    return seed if isinstance(seed, Shared) else _make(seed)
+
+
+numers.random.default_rng = shared_default_rng
+resampling = importlib.import_module("sciers.stats._statistics._resampling")
+given, random_state_of = resampling._given, resampling._random_state
+
+
+def shared_given(function, rng, random_state):
+    for x in (rng, random_state):
+        if isinstance(x, (np.random.Generator, np.random.RandomState)):
+            return Shared(x)
+    return given(function, rng, random_state)
+
+
+check_seed = importlib.import_module("sciers.stats._statistics._qmc").check_random_state
+
+
+def shared_check(seed=None):
+    return seed if isinstance(seed, Shared) else check_seed(seed)
+
+
+for name in ("_qmc", "_sensitivity"):
+    importlib.import_module(f"sciers.stats._statistics.{name}").check_random_state = shared_check
+for name in ("_resampling", "_means", "_ranktests", "_association", "_categorical", "_goodness", "_fitting", "_mgc",
+             "_sensitivity"):
+    module = importlib.import_module(f"sciers.stats._statistics.{name}")
+    if hasattr(module, "_given"):
+        module._given = shared_given
+    if hasattr(module, "_random_state"):
+        module._random_state = sharing(random_state_of)
+    if hasattr(module, "DegenerateDataWarning"):
+        module.DegenerateDataWarning = scipy.stats.DegenerateDataWarning
+
+
+def numpy_attributes(cls):
+    """A test reads the arrays of a result of sciers as NumPy's; sciers itself, in a method, gets its own."""
+    def get(self, name):
+        value = object.__getattribute__(self, name)
+        return value if DEPTH[0] or name.startswith("__") or callable(value) else out(value)
+
+    cls.__getattribute__ = get
+    for method_name in ("evaluate", "confidence_interval", "bootstrap", "nllf"):
+        if method_name in vars(cls):
+            setattr(cls, method_name, outermost(vars(cls)[method_name]))
+
+
+for module, names in (("_resampling", ("BootstrapResult", "MonteCarloTestResult", "PermutationTestResult",
+                                       "PowerResult")),
+                      ("_survival", ("EmpiricalDistributionFunction", "ECDFResult", "LogRankResult")),
+                      ("_sensitivity", ("SobolResult", "BootstrapSobolResult")),
+                      ("_fitting", ("FitResult", "GoodnessOfFitResult"))):
+    for name in names:
+        numpy_attributes(getattr(importlib.import_module(f"sciers.stats._statistics.{module}"), name))
+# SciPy's tests build these themselves and give them to sciers, or ask for the class of what sciers returns.
+for name in ("PermutationMethod", "MonteCarloMethod", "BootstrapMethod"):
+    ours = getattr(sciers.stats, name)
+    for private in ("scipy.stats", "scipy.stats._resampling", "scipy.stats._stats_py"):
+        setattr(importlib.import_module(private), name, ours)

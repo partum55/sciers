@@ -73,6 +73,7 @@ def bunch(name, fields, extra=""):
 
 
 SignificanceResult = bunch("SignificanceResult", "statistic pvalue")
+ConfidenceInterval = bunch("ConfidenceInterval", "low high")
 
 
 def significance(statistic, pvalue):

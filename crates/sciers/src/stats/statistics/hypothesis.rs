@@ -881,7 +881,8 @@ fn wilcoxon(
     let tied: f64 = sizes.iter().map(|&t| t * t * t - t).sum();
     let error = ((spread - tied / 2.0) / 24.0).sqrt();
     let two = alternative == Alternative::TwoSided;
-    let statistic = if two { plus.min(minus) } else { plus };
+    // The sum of no ranks is -0.
+    let statistic = if two { plus.min(minus) } else { plus } + 0.0;
     let ties = sizes.iter().any(|&t| t > 1.0);
     let plain = !ties && zero_count == 0;
     // Few differences are tried with every choice of their signs.

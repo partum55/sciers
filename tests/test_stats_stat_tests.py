@@ -385,10 +385,8 @@ def test_single_precision():
 
 def test_refused():
     x = nm.arange(5.0)
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ValueError, match="method"):
         O.pearsonr(x, x, method=S.PermutationMethod())
-    with pytest.raises(NotImplementedError):
-        O.fisher_exact(nm.asarray([[1, 2, 3], [4, 5, 6]]))
     with pytest.raises(NotImplementedError):
         O.anderson(x, "weibull_min")
     with pytest.raises(MemoryError):

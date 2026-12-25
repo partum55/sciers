@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
   discrete distributions and 23 continuous ones, with their functions in the Rust core.
 - `stats`: the functions that describe samples, transform them and estimate from them, with `gaussian_kde`.
 - `stats`: the hypothesis tests, correlation and regression, 56 functions.
+- `stats`: `bootstrap`, `permutation_test`, `monte_carlo_test`, `stats.qmc`, `sobol_indices`, `fit`, `ecdf`,
+  `logrank`, `CensoredData`, probability plots and graph correlation; `integrate.qmc_quad`, and `sobol` and `halton`
+  starts of `differential_evolution`.
 - `special.logsumexp` of complex numbers.
 - `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.
 

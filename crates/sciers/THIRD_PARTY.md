@@ -584,6 +584,39 @@ of use, data or profits, or business interruption) however caused and on any the
 strict liability or tort (including negligence or otherwise) arising in any way out of the use of this software, even if
 advised of the possibility of such damage.
 
+`scipy/stats` is also followed by the engines and discrepancies of quasi-Monte Carlo (`_qmc.py`, `_qmc_cy.pyx`,
+`_sobol.pyx`), the resampling methods (`_resampling.py`, `_bws_test.py`), `_fit.py`, `_survival.py`,
+`_censored_data.py`, `_sensitivity_analysis.py` and multiscale graph correlation (`_mgc.py`, which SciPy took from
+mgcpy, and the local correlations of `_stats.pyx`); `integrate.qmc_quad` follows `scipy/integrate/_quadrature.py`.
+All are under SciPy's licence above. In `_qmc.py`, the sieve of primes was taken into SciPy with the written consent of
+its author, Bruno Astrolino (P.T. Roy on StackOverflow), and the search of the neighbors of the Poisson disk sampling
+with that of its author, Shamis on StackOverflow, both for use under the 3-clause BSD licence.
+
+The direction numbers of the Sobol' sequence, `sobol_joe_kuo.bin`, are those of `new-joe-kuo-6.21201` of Stephen Joe and
+Frances Kuo (https://web.maths.unsw.edu.au/~fkuo/sobol/), packed into bits:
+
+Copyright (c) 2008, Frances Y. Kuo and Stephen Joe
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+  disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+  disclaimer in the documentation and/or other materials provided with the distribution.
+* Neither the names of the copyright holders nor the names of the University of New South Wales and the University of
+  Waikato and its contributors may be used to endorse or promote products derived from this software without specific
+  prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 ## stats: distributions
 
 The classes of distributions, `python/sciers/stats/_distributions/`, follow `_distn_infrastructure.py` of

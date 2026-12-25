@@ -5,9 +5,11 @@ import warnings
 import numers as _nm
 
 from . import _axis
+from ._order import rankdata
+from ._resampling import PermutationMethod, _broadcast_arrays, permutation_test, resampled
 from ._result import SignificanceResult, bunch, code, renamed_method, samples_of
 
-__all__ = ["ansari", "bartlett", "brunnermunzel", "fligner", "friedmanchisquare", "kruskal", "levene",
+__all__ = ["ansari", "bartlett", "brunnermunzel", "bws_test", "fligner", "friedmanchisquare", "kruskal", "levene",
            "mannwhitneyu", "median_test", "mood", "quantile_test", "ranksums", "wilcoxon"]
 
 _TOO_LARGE, _NO_FREEDOM = 16, 32
@@ -29,10 +31,8 @@ MedianTestResult = bunch("MedianTestResult", "statistic pvalue median table")
 
 
 def _method(method, name="method"):
-    """The number of ``method``; resampling objects are not supported yet."""
-    if type(method).__name__ in ("PermutationMethod", "MonteCarloMethod"):
-        raise NotImplementedError("resampling methods are not supported yet")
-    if method not in _METHODS:
+    """The number of ``method``."""
+    if not isinstance(method, str) or method not in _METHODS:
         raise ValueError(f"`{name}` must be one of {{'auto', 'asymptotic', 'exact'}}, or a `PermutationMethod`.")
     return _METHODS[method]
 
@@ -54,6 +54,15 @@ def mannwhitneyu(x, y, use_continuity=True, alternative="two-sided", axis=0, met
     if alternative not in ("two-sided", "less", "greater"):
         raise ValueError("`alternative` must be one of {'two-sided', 'less', 'greater'}.")
     number = code(alternative)
+    if isinstance(method, PermutationMethod):
+        def run(samples, axis):
+            def statistic(x, y, axis):
+                return mannwhitneyu(x, y, use_continuity, alternative, axis, "asymptotic").statistic
+
+            result = permutation_test(samples, statistic, axis=axis, alternative=alternative, **method._asdict())
+            return result.statistic, result.pvalue
+
+        return MannwhitneyuResult(*resampled(run, (x, y), axis=axis, nan_policy=nan_policy, keepdims=keepdims))
     params = [number, use_continuity, _method(method)]
     (x, y), dtype = samples_of((x, y))
     (u, p, z), _ = _test("mannwhitney", [x, y], params, axis=axis, nan_policy=nan_policy, keepdims=keepdims,
@@ -62,6 +71,46 @@ def mannwhitneyu(x, y, use_continuity=True, alternative="two-sided", axis=0, met
     if method == "asymptotic":
         result.zstatistic = z
     return result
+
+
+def bws_test(x, y, *, alternative="two-sided", axis=0, method=None):
+    """Baumgartner, Weiss and Schindler's test that two samples have one distribution, by permutation of their ranks."""
+    x, y = _nm.atleast_1d(_nm.asarray(x)), _nm.atleast_1d(_nm.asarray(y))
+    ndim = max(x.ndim, y.ndim)
+    if axis is None:
+        x, y, axis = x.reshape(-1), y.reshape(-1), 0
+    elif hasattr(axis, "__len__") or int(axis) != axis:
+        raise ValueError("`axis` must be an integer or None.")
+    elif not -ndim <= axis < ndim:
+        raise ValueError("`axis` is not compatible with the shapes of the inputs.")
+    axis = int(axis)
+    x, y = _broadcast_arrays([x, y], axis)
+    x, y = _nm.moveaxis(x, axis, -1), _nm.moveaxis(y, axis, -1)
+    if x.shape[-1] < 2 or y.shape[-1] < 2:
+        raise ValueError("`x` and `y` must contain at least two observations each.")
+    ranks = rankdata(_nm.concatenate((x, y), axis=-1), axis=-1).astype(_axis.floating(x, y))
+    x, y = (_nm.moveaxis(r, -1, axis) for r in (ranks[..., :x.shape[-1]], ranks[..., x.shape[-1]:]))
+    alternative = alternative.lower()
+    if alternative not in ("two-sided", "less", "greater"):
+        raise ValueError("`alternative` must be one of {'two-sided', 'less', 'greater'}.")
+    method = PermutationMethod() if method is None else method
+    if not isinstance(method, PermutationMethod):
+        raise ValueError("`method` must be an instance of `scipy.stats.PermutationMethod`")  # noqa: TRY004 - SciPy raises this
+
+    def statistic(x, y, axis):
+        x, y = _nm.sort(x, axis=axis), _nm.sort(y, axis=axis)
+        n, m = x.shape[axis], y.shape[axis]
+        total = []
+        for values, size, other in ((x, n, m), (y, m, n)):
+            i = _nm.arange(1, size + 1, dtype=values.dtype)
+            gap = values - (m + n) / size * i
+            square = gap * gap if alternative == "two-sided" else gap * _nm.abs(gap)
+            scale = i / (size + 1) * (1 - i / (size + 1)) * other * (m + n) / size
+            total.append(1 / size * _nm.sum(square / scale, axis=axis))
+        return (total[0] + total[1]) / 2 if alternative == "two-sided" else (total[0] - total[1]) / 2
+
+    return permutation_test((x, y), statistic, axis=axis, alternative="less" if alternative == "less" else "greater",
+                            **method._asdict())
 
 
 def ranksums(x, y, alternative="two-sided", *, axis=0, nan_policy="propagate", keepdims=False):
@@ -87,6 +136,34 @@ def wilcoxon(x, y=None, zero_method="wilcox", correction=False, alternative="two
     if str(alternative).lower() not in ("two-sided", "less", "greater"):
         raise ValueError("`alternative` must be one of {'two-sided', 'less', 'greater'}.")
     number = code(str(alternative).lower())
+    if isinstance(method, PermutationMethod):
+        def run(samples, axis):
+            if y is None:
+                d = samples[0]
+            else:
+                d = samples[0] - samples[1]
+            if d.dtype.kind != "f":
+                d = d.astype(_nm.float64)
+
+            def ranks(d, axis):
+                return wilcoxon(d, zero_method=zero_method, correction=correction, alternative="greater",
+                                method="asymptotic", axis=axis).statistic
+
+            result = permutation_test((d,), ranks, permutation_type="samples", axis=axis,
+                                      alternative=str(alternative).lower(), **method._asdict())
+            r_plus = result.statistic
+            if str(alternative).lower() == "two-sided":
+                n = _nm.count_nonzero(d, axis=axis) if str(zero_method).lower() == "wilcox" else d.shape[axis]
+                total = n * (n + 1) / 2
+                if str(zero_method).lower() == "pratt":
+                    zeros = _nm.count_nonzero(d == 0, axis=axis)
+                    total = total - zeros * (zeros + 1) / 2
+                r_plus = _axis.scalar(_nm.minimum(r_plus, total - r_plus).astype(d.dtype))
+            return r_plus, result.pvalue
+
+        samples = (x,) if y is None else (x, y)
+        return WilcoxonResult(*resampled(run, samples, axis=axis, nan_policy=nan_policy, keepdims=keepdims,
+                                         paired=True))
     if method == "approx":
         method = "asymptotic"
     params = [number, _ZEROS[str(zero_method).lower()], correction, _method(method)]
@@ -156,6 +233,17 @@ def ansari(x, y, alternative="two-sided", *, axis=0, method="auto", nan_policy="
     """Ansari and Bradley's test that two distributions have the same scale."""
     if alternative not in ("two-sided", "greater", "less"):
         raise ValueError("'alternative' must be 'two-sided', 'greater', or 'less'.")
+    if isinstance(method, PermutationMethod):
+        def run(samples, axis):
+            def statistic(x, y, axis):
+                return ansari(x, y, axis=axis, method="asymptotic").statistic
+
+            # A larger ratio of scales gives a smaller statistic.
+            opposite = {"less": "greater", "greater": "less"}.get(alternative, "two-sided")
+            result = permutation_test(samples, statistic, axis=axis, alternative=opposite, **method._asdict())
+            return result.statistic, result.pvalue
+
+        return AnsariResult(*resampled(run, (x, y), axis=axis, nan_policy=nan_policy, keepdims=keepdims))
     params = [code(alternative), _method(method)]
     (x, y), dtype = samples_of((x, y))
     (statistic, p), _ = _test("ansari", [x, y], params, axis=axis, nan_policy=nan_policy, keepdims=keepdims,
