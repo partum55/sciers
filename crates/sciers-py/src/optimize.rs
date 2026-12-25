@@ -718,7 +718,14 @@ fn jacobian_at<'c, 'py: 'c>(
     jac: &Bound<'py, PyAny>,
     x: &Array,
 ) -> PyResult<JacobianMatrix<'c>> {
-    let j = jac.call1((to_python(py, x.clone())?,))?;
+    matrix_of(caller, jac.call1((to_python(py, x.clone())?,))?)
+}
+
+/// A matrix that a function gave.
+pub(crate) fn matrix_of<'c, 'py: 'c>(
+    caller: &'c Caller<'py>,
+    j: Bound<'py, PyAny>,
+) -> PyResult<JacobianMatrix<'c>> {
     Ok(if j.cast::<PyTuple>().is_ok() {
         JacobianMatrix::Sparse(j.extract::<Matrix>()?.0)
     } else if j.hasattr("matvec")? {

@@ -48,8 +48,10 @@ mod scalar;
 mod simplex;
 mod slsqp;
 mod smooth;
+mod sqp;
 mod tridiagonal;
 mod trust;
+mod trust_constr;
 mod trust_region;
 mod vector;
 
@@ -79,9 +81,15 @@ pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, r
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
 pub use smooth::Curvature;
+pub use sqp::{ConstraintMatrix, Factorization};
 pub use trust::{
     FinalJacobian, JacobianFn, JacobianMatrix, LeastSquares, Loss, LsmrOptions, Scale,
     TrustJacobian, TrustOptions, TrustSolver, trf,
+};
+pub use trust_constr::{
+    HessianFn, RangeBounds, RangeConstraint, RangeFunction, RangeJacobian, SecondDerivative,
+    TrustConstraintCallback, TrustConstraintOptions, TrustConstraintState, TrustConstraintStatus,
+    trust_constr,
 };
 pub use trust_region::{RegionMethod, TrustRegionOptions, trust_region};
 

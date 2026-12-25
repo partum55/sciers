@@ -18,7 +18,7 @@ from ..sparse import issparse as _issparse
 from ..sparse.linalg import LinearOperator as _LinearOperator
 from ..sparse.linalg import aslinearoperator as _aslinearoperator
 from ..sparse.linalg._interface import _native
-from ._hessian import HessianUpdateStrategy
+from ._hessian import BFGS, HessianUpdateStrategy
 
 __all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
            "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
@@ -115,7 +115,8 @@ class NonlinearConstraint:
 
     def __init__(self, fun, lb, ub, jac="2-point", hess=None, keep_feasible=False, finite_diff_rel_step=None,
                  finite_diff_jac_sparsity=None):
-        self.fun, self.lb, self.ub, self.jac, self.hess = fun, lb, ub, jac, hess
+        self.fun, self.lb, self.ub, self.jac = fun, lb, ub, jac
+        self.hess = BFGS() if hess is None else hess
         self.keep_feasible, self.finite_diff_rel_step = keep_feasible, finite_diff_rel_step
         self.finite_diff_jac_sparsity = finite_diff_jac_sparsity
 
@@ -500,9 +501,10 @@ _CODES = {
     "powell": {"maxfev": 1, "maxiter": 2, "nan": 3, "out of bounds": 4},
     "newton-cg": {"maxiter": 1, "precision": 2, "nan": 3, "not convex": 3},
     "slsqp": {},
+    "trust-constr": {},
     **{name: {"maxiter": 1, "precision": 2, "not convex": 3} for name in _REGION},
 }
-_MISSING_METHODS = ("tnc", "cobyla", "cobyqa", "trust-constr")
+_MISSING_METHODS = ("tnc", "cobyla", "cobyqa")
 
 
 _REGION_MESSAGES = ("Optimization terminated successfully.", "Maximum number of iterations has been exceeded.",
@@ -563,8 +565,8 @@ def _split_constraint(con, x0):
         def jac(x):
             return A
     else:
-        if (con.finite_diff_jac_sparsity is not None or con.finite_diff_rel_step is not None or con.hess is not None
-                or con.keep_feasible):
+        if (con.finite_diff_jac_sparsity is not None or con.finite_diff_rel_step is not None
+                or not isinstance(con.hess, BFGS) or con.keep_feasible):
             _warnings.warn("Constraint options `finite_diff_jac_sparsity`, `finite_diff_rel_step`, `keep_feasible`, "
                            "and `hess`are ignored by this method.", OptimizeWarning, stacklevel=4)
         fun, jac = con.fun, con.jac if callable(con.jac) else None
@@ -722,18 +724,27 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         raise ValueError("'x0' must only have one dimension.")
     x0 = x0.astype(float) if x0.dtype.kind != "c" else x0
     for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell") and bool(jac)),
-                        ("use Hessian information (hess)", key not in ("newton-cg", *_REGION) and hess is not None),
+                        ("use Hessian information (hess)",
+                         key not in ("newton-cg", "trust-constr", *_REGION) and hess is not None),
                         ("use Hessian-vector product information (hessp)",
-                         key not in ("newton-cg", "trust-ncg", "trust-krylov") and hessp is not None)):
+                         key not in ("newton-cg", "trust-constr", "trust-ncg", "trust-krylov") and hessp is not None)):
         if given:
             _warnings.warn(f"Method {name} does not {what}.", RuntimeWarning, stacklevel=2)
-    if constraints and key != "slsqp":
+    if constraints and key not in ("slsqp", "trust-constr"):
         _warnings.warn(f"Method {name} cannot handle constraints.", RuntimeWarning, stacklevel=2)
     if bounds is not None and key in ("bfgs", "cg", "newton-cg", *_REGION):
         _warnings.warn(f"Method {name} cannot handle bounds.", RuntimeWarning, stacklevel=2)
     if jac is True:
         memo = _Memo(fun)
         fun, jac = memo.value, memo.derivative
+    if key == "trust-constr":
+        from ._trust_constr import trust_constr
+
+        options = dict(options or {})
+        if tol is not None:
+            for name in ("xtol", "gtol", "barrier_tol"):
+                options.setdefault(name, tol)
+        return trust_constr(_with(fun, args), x0, jac, hess, hessp, args, bounds, constraints, callback, options)
     f, limits = _with(fun, args), _limits(bounds, x0.size)
     options = dict(options or {})
     disp, all_points = options.pop("disp", False), options.pop("return_all", False)

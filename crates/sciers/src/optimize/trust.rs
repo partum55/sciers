@@ -266,7 +266,7 @@ enum Jacobian<'a> {
 }
 
 /// The row of each stored entry goes from `ptr[i]` to `ptr[i + 1]`; the columns and the values.
-fn entries(a: &Compressed) -> Result<(Vec<usize>, Vec<usize>, Vec<f64>)> {
+pub(super) fn entries(a: &Compressed) -> Result<(Vec<usize>, Vec<usize>, Vec<f64>)> {
     let wide = |x: &Array| -> Result<Vec<usize>> {
         let x = x.astype(DType::I64)?;
         let x = x.to_vec::<i64>().expect("cast to this dtype");

@@ -328,6 +328,10 @@ from the published methods; none of HiGHS's code was read or is here.
 `_trustregion_exact.py` of `scipy/optimize`; the Hessians behind it follow `_differentiable_functions.py`, and
 `QuasiNewtonHessian` follows `_hessian_update_strategy.py`. All under SciPy's licence above.
 
+`optimize::trust_constr` follows `scipy/optimize/_trustregion_constr` (Antonio Horta Ribeiro and SciPy's developers), and
+the handling of its constraints `_constraints.py` and `_differentiable_functions.py`, under SciPy's licence above; the
+Python module `optimize/_trust_constr.py` follows the arguments, reports and messages there.
+
 `RegionMethod::Krylov` is written from the method of N. I. M. Gould, S. Lucidi, M. Roma and Ph. L. Toint (SIAM J. Optim. 9,
 1999), with the tolerances and the early stop of trlib (`scipy/optimize/_trlib`):
 
