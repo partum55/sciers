@@ -421,6 +421,11 @@ under SciPy's licence above), and `python/sciers/optimize/_nonlin.py` follows it
 follows `_spectral.py` and the line searches for it in `_linesearch.py`; `toms748`, `newton_array` and `fixed_point` follow
 `_zeros_py.py` and `_minpack_py.py` there.
 
+## optimize: global optimizers
+
+`optimize::differential_evolution` and `python/sciers/optimize/_global.py` follow
+`scipy/optimize/_differentialevolution.py` (added by Andrew Nelson, 2014), under SciPy's licence above.
+
 ## special
 
 `special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and

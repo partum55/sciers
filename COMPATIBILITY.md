@@ -149,6 +149,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
 | `brentq`, `brenth`, `ridder`, `bisect`, `toms748`, `newton`, `root_scalar` | the same, and `secant`, `newton_complex`, `newton_array` | yes |
 | `fixed_point` | the same | yes |
+| `differential_evolution` | the same | yes |
 | `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
 | `root(method='df-sane')` | `df_sane` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
@@ -283,11 +284,20 @@ Assignments:
 - **`quadratic_assignment` draws other random numbers**, from `numers.random`: `'2opt'` without a full
   `partial_guess`, `P0='randomized'` and `shuffle_input` give other permutations than SciPy with the same seed.
 
+Global optimizers. A seed gives the random numbers of SciPy, and so its run, but for these:
+
+- **NaN counts as infinitely bad** in `differential_evolution`, of the objective or of a constraint. SciPy keeps a
+  member with NaN as the best one and never leaves it, or takes a NaN constraint as satisfied.
+- **Integer variables of `differential_evolution` stay within their bounds.** SciPy scales them by the bounds as given,
+  and can return 4 for the bounds `(-3, 3.7)`. So with `integrality` the runs differ.
+- `differential_evolution` has no `init='sobol'` or `'halton'` (they need `scipy.stats.qmc`).
+
 ### Not yet implemented
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
+`x0=` with `method='revised simplex'`; `shgo`, `dual_annealing`, `basinhopping`, `brute` and `direct`; `init='sobol'`
+and `'halton'` of `differential_evolution`; and the legacy `fmin` functions.
 
 ## `integrate`
 

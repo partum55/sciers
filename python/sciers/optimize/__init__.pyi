@@ -1,6 +1,7 @@
 from ._assignment import *
 from ._base import *
 from ._derivative_free import *
+from ._global import *
 from ._hessian import *
 from ._isotonic import *
 from ._linprog import *

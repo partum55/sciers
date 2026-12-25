@@ -1,0 +1,342 @@
+"""The global optimizers of ``scipy.optimize``.
+
+``rng`` takes a generator of ``numers.random`` or of NumPy, or a seed for ``default_rng``; the older ``seed`` takes a
+generator or a seed for ``RandomState``. Without either, the global state of ``numers.random`` is used. The streams are
+those of NumPy and they are drawn from in SciPy's order, so a seed gives the run that SciPy would give.
+"""
+
+import inspect as _inspect
+import multiprocessing as _multiprocessing
+import warnings as _warnings
+
+import numers as _nm
+
+from .._sciers import _optimize
+from . import _base
+
+__all__ = ["differential_evolution"]
+
+_UNSET = object()
+
+# The order of `Mutation` in the core.
+_RULES = {"best1": 0, "rand1": 1, "randtobest1": 2, "currenttobest1": 3, "best2": 4, "rand2": 5}
+_STRATEGIES = {name + crossover: (rule, crossover == "exp")
+               for name, rule in _RULES.items() for crossover in ("bin", "exp")}
+
+
+class _Draws:
+    """A generator as the core draws from it."""
+
+    def __init__(self, rng):
+        self.rng = rng
+
+    def uniform(self, n):
+        return self.rng.uniform(size=n).tolist()
+
+    def integers(self, high, n):
+        draw = getattr(self.rng, "integers", None) or self.rng.randint
+        return draw(high, size=n).tolist()
+
+    def permutation(self, n):
+        return self.rng.permutation(n).tolist()
+
+    def normal(self, n):
+        return self.rng.normal(size=n).tolist()
+
+
+def _intermediate(callback):
+    """``callback`` as a function of the intermediate result, whichever of the two signatures it has."""
+    if callback is None:
+        return None
+    try:
+        keyword = set(_inspect.signature(callback).parameters) == {"intermediate_result"}
+    except (TypeError, ValueError):
+        keyword = False
+    if keyword:
+        return lambda result: callback(intermediate_result=result)
+    return lambda result: callback(result.x.copy(), result.convergence)
+
+
+def _generator(rng, seed):
+    if rng is not _UNSET:
+        if seed is not _UNSET:
+            raise TypeError("got multiple values for argument now known as `rng`. Specify one of `rng` or `seed`.")
+        if rng is None or hasattr(rng, "uniform"):
+            return _nm.random.default_rng() if rng is None else rng
+        return _nm.random.default_rng(rng)
+    if seed is _UNSET or seed is None:
+        return _nm.random
+    if hasattr(seed, "uniform"):
+        return seed
+    return _nm.random.RandomState(seed)
+
+
+def _finite_limits(bounds):
+    """The lower and the upper limits as two lists."""
+    wrong = "bounds should be a sequence containing finite real valued (min, max) pairs for each value in x"
+    if isinstance(bounds, _base.Bounds):
+        lb, ub = _nm.broadcast_arrays(_nm.atleast_1d(bounds.lb), _nm.atleast_1d(bounds.ub))
+    else:
+        limits = _nm.asarray(bounds, dtype=float)
+        if limits.ndim != 2 or limits.shape[1] != 2:
+            raise ValueError(wrong)
+        lb, ub = limits[:, 0], limits[:, 1]
+    if lb.ndim != 1 or not (_nm.isfinite(lb).all() and _nm.isfinite(ub).all()):
+        raise ValueError(wrong)
+    return lb.tolist(), ub.tolist()
+
+
+class _Constraint:
+    """One constraint as a function, and by how much points break it."""
+
+    def __init__(self, constraint, x0):
+        if isinstance(constraint, _base.NonlinearConstraint):
+            def fun(x):
+                return _nm.atleast_1d(constraint.fun(x))
+        elif isinstance(constraint, _base.LinearConstraint):
+            A = constraint.A if _base._issparse(constraint.A) else _nm.atleast_2d(constraint.A)
+
+            def fun(x):
+                y = A @ x
+                return _nm.asarray(y)[:, 0] if x.ndim == 1 and y.ndim == 2 else y
+        elif isinstance(constraint, _base.Bounds):
+            def fun(x):
+                return x
+        else:
+            raise ValueError("`constraint` of an unknown type is passed.")  # noqa: TRY004 (SciPy raises it)
+        self.fun = fun
+        self.num_constr = fun(x0).size
+        self.lb, self.ub = (_nm.asarray(v, dtype=float) for v in (constraint.lb, constraint.ub))
+        if self.lb.ndim == 0:
+            self.lb = _nm.full(self.num_constr, self.lb)
+        if self.ub.ndim == 0:
+            self.ub = _nm.full(self.num_constr, self.ub)
+
+    def violation(self, x):
+        value = self.fun(_nm.asarray(x))
+        try:
+            low = _nm.maximum(self.lb - value.T, 0)
+            high = _nm.maximum(value.T - self.ub, 0)
+        except ValueError as error:
+            raise RuntimeError(_WRONG_SHAPE) from error
+        return (low + high).T
+
+
+_WRONG_SHAPE = ("An array returned from a Constraint has the wrong shape. If `vectorized is False` the Constraint "
+                "should return an array of shape (M,). If `vectorized is True` then the Constraint must return an "
+                "array of shape (M, S), where S is the number of solution vectors and M is the number of constraint "
+                "components in a given Constraint object.")
+
+
+class _Evolution:
+    """The problem as the core calls it."""
+
+    def __init__(self, func, args, mapper, vectorized, constraints, strategy, rng, callback, disp, tol):
+        self.func, self.args, self.mapper, self.vectorized = func, args, mapper, vectorized
+        self.constraints, self.strategy, self.rng = constraints, strategy, rng
+        self.callback, self.disp, self.tol = callback, disp, tol
+
+    def one(self, x):
+        return self.func(x, *self.args)
+
+    def energies(self, points):
+        count = points.shape[0]
+        try:
+            if self.vectorized:
+                values = _nm.atleast_1d(self.func(points.T, *self.args))
+            else:
+                values = list(self.mapper(self.one, list(points)))
+            values = _nm.asarray(values, dtype=float).squeeze()
+        except (TypeError, ValueError) as error:
+            raise RuntimeError("The map-like callable must be of the form f(func, iterable), returning a sequence of "
+                               "numbers the same length as 'iterable'") from error
+        if values.size != count:
+            if self.vectorized:
+                raise RuntimeError("The vectorized function must return an array of shape (S,) when given an array of "
+                                   "shape (len(x), S)")
+            raise RuntimeError("func(x, *args) must return a scalar value")
+        return values.reshape(count)
+
+    def violations(self, points):
+        if not self.vectorized:
+            return _nm.concatenate([self.violations_of(x, 1) for x in points], axis=0)
+        return self.violations_of(points, points.shape[0])
+
+    def violations_of(self, x, count):
+        """``(count, M)``: the violations of one point, or of the rows of ``x``."""
+        columns = []
+        for constraint in self.constraints:
+            c = constraint.violation(x.T).T
+            if c.shape[-1] != constraint.num_constr or (count > 1 and c.shape[0] != count):
+                raise RuntimeError(_WRONG_SHAPE)
+            columns.append(c.reshape(count, constraint.num_constr).astype(float))
+        return _nm.concatenate(columns, axis=1)
+
+    def mutate(self, candidate, population):
+        trial = _nm.asarray(self.strategy(candidate, population, rng=self.rng), dtype=float)
+        if trial.shape != (population.shape[1],):
+            raise RuntimeError("strategy must have signature f(candidate: int, population: np.ndarray, rng=None) "
+                               "returning an array of shape (N,)")
+        return trial
+
+    def result(self, state, message, success):
+        state = dict(state)
+        convergence = state.pop("convergence")
+        res = _base.OptimizeResult(x=state["x"], fun=state["fun"], nfev=state["nfev"], nit=state["nit"],
+                                   message=message, success=success, population=state["population"],
+                                   population_energies=state["population_energies"])
+        if self.constraints:
+            res.constr = [c.violation(res.x) for c in self.constraints]
+            res.constr_violation = _nm.max(_nm.concatenate(res.constr))
+            res.maxcv = res.constr_violation
+            if res.maxcv > 0:
+                res.success = False
+        return res, convergence
+
+    def generation(self, state):
+        if self.disp:
+            print(f"differential_evolution step {state['nit']}: f(x)= {state['fun']}")
+        if self.callback is None:
+            return False
+        res, convergence = self.result(state, "in progress", True)
+        res.convergence = self.tol / (convergence + 2.0**-52)
+        try:
+            return bool(self.callback(res))
+        except StopIteration:
+            return True
+
+
+def differential_evolution(func, bounds, args=(), strategy="best1bin", maxiter=1000, popsize=15, tol=0.01,
+                           mutation=(0.5, 1), recombination=0.7, seed=_UNSET, callback=None, disp=False, polish=True,
+                           init="latinhypercube", atol=0, updating="immediate", workers=1, constraints=(), x0=None, *,
+                           integrality=None, vectorized=False, rng=_UNSET):
+    """The global minimum of ``func`` within ``bounds`` by differential evolution (Storn and Price).
+
+    Each generation makes a trial vector for every member of a population of ``popsize * len(x)`` points and keeps it
+    where it is better. It ends when the values agree to ``atol + tol * |mean|``. With ``polish`` the best member is
+    then refined by L-BFGS-B, or by ``trust-constr`` under constraints. NaN, of the objective or of a constraint,
+    counts as infinitely bad.
+    """
+    if not callable(strategy) and strategy not in _STRATEGIES:
+        raise ValueError("Please select a valid mutation strategy")
+    if updating not in ("immediate", "deferred"):
+        raise ValueError("`updating` must be 'immediate' or 'deferred'")
+    if workers != 1 and updating == "immediate":
+        _warnings.warn("differential_evolution: the 'workers' keyword has overridden updating='immediate' to "
+                       "updating='deferred'", UserWarning, stacklevel=2)
+        updating = "deferred"
+    if vectorized and workers != 1:
+        _warnings.warn("differential_evolution: the 'workers' keyword overrides the 'vectorized' keyword",
+                       stacklevel=2)
+        vectorized = False
+    if vectorized and updating == "immediate":
+        _warnings.warn("differential_evolution: the 'vectorized' keyword has overridden updating='immediate' to "
+                       "updating='deferred'", UserWarning, stacklevel=2)
+        updating = "deferred"
+
+    scales = _nm.atleast_1d(_nm.asarray(mutation, dtype=float)).tolist()
+    if len(scales) > 2 or not scales:
+        raise ValueError("`mutation` must be a number or a pair of numbers")
+    lower, upper = _finite_limits(bounds)
+    n = len(lower)
+
+    if isinstance(init, str):
+        if init in ("sobol", "halton"):
+            raise NotImplementedError(f"init='{init}' needs scipy.stats.qmc, which sciers does not have")
+        if init not in ("latinhypercube", "random"):
+            raise ValueError("The population initialization method must be one of 'latinhypercube' or 'random', or an "
+                             "array of shape (S, N) where N is the number of parameters and S>5")
+    else:
+        init = _nm.asarray(init, dtype=float)
+        if init.ndim != 2 or init.shape[1] != n or init.shape[0] < 5:
+            raise ValueError("The population supplied needs to have shape (S, len(x)), where S > 4.")
+
+    integral = []
+    if integrality is not None:
+        flags = _nm.broadcast_to(_nm.asarray(integrality).astype(bool), (n,)).tolist()
+        integral = flags if any(flags) else []
+
+    generator = _generator(rng, seed)
+    wrapped = []
+    if constraints is not None:
+        given = constraints if hasattr(constraints, "__len__") else [constraints]
+        if len(given):
+            middle = _nm.asarray([0.5 * (a + b) for a, b in zip(lower, upper, strict=True)])
+            wrapped = [_Constraint(c, middle) for c in given]
+
+    pool = None
+    if callable(workers):
+        mapper = workers
+    elif workers == 1:
+        mapper = map
+    else:
+        pool = _multiprocessing.Pool(None if int(workers) == -1 else int(workers))
+        mapper = pool.map
+    args = tuple(args)
+    problem = _Evolution(func, args, mapper, vectorized, wrapped, strategy, generator,
+                         _intermediate(callback), disp, tol)
+    try:
+        status, lower, upper, state = _optimize.differential_evolution(
+            problem, _Draws(generator), lower, upper, None if callable(strategy) else _STRATEGIES[strategy],
+            1000 if maxiter is None else max(int(maxiter), 0), max(int(popsize), 0), float(tol), float(atol),
+            (scales[0], scales[-1]), float(recombination), init, updating == "deferred",
+            None if x0 is None else _nm.asarray(x0, dtype=float).ravel().tolist(), integral, bool(vectorized),
+            bool(wrapped), bool(disp) or callback is not None)
+        message = ("Optimization terminated successfully.", "Maximum number of iterations has been exceeded.",
+                   "callback function requested stop early")[status]
+        result, _ = problem.result(state, message, status == 0)
+        if polish and not (integral and all(integral)):
+            _polish(result, problem, polish, lower, upper, integral, constraints)
+    finally:
+        if pool is not None:
+            pool.terminate()
+
+    if wrapped:
+        result.constr = [c.violation(result.x) for c in wrapped]
+        result.constr_violation = _nm.max(_nm.concatenate(result.constr))
+        result.maxcv = result.constr_violation
+        if result.maxcv > 0:
+            result.success = False
+            result.message = f"The solution does not satisfy the constraints, MAXCV = {result.maxcv}"
+    return result
+
+
+def _polish(result, problem, polish, lower, upper, integral, constraints):
+    """Refines ``result`` in place by a local minimization; what is an integer stays."""
+    lower, upper = _nm.asarray(lower), _nm.asarray(upper)
+    for i, flag in enumerate(integral):
+        if flag:
+            lower[i] = upper[i] = result.x[i]
+    method = "trust-constr" if problem.constraints else "L-BFGS-B"
+    if problem.constraints and _nm.any(problem.violations_of(result.x, 1) > 0):
+        _warnings.warn("differential evolution didn't find a solution satisfying the constraints, attempting to polish "
+                       "from the least infeasible solution", UserWarning, stacklevel=3)
+    if callable(polish):
+        run, kwargs = polish, {"constraints": constraints}
+
+        def one(x):
+            return problem.func(x, *problem.args)
+    else:
+        run = _base.minimize
+        kwargs = {"method": method}
+        if problem.constraints:
+            kwargs["constraints"] = constraints
+
+        def one(x):
+            if problem.vectorized:
+                return problem.func(_nm.atleast_2d(x).T, *problem.args)
+            return next(iter(problem.mapper(problem.one, [_nm.asarray(x)])))
+
+        if problem.disp:
+            print(f"Polishing solution with '{method}'")
+    found = run(one, result.x.copy(), bounds=_base.Bounds(lb=lower, ub=upper), **kwargs)
+    # SciPy's results are dictionaries too.
+    if not (isinstance(found, dict) and {"x", "fun", "success"} <= found.keys()):
+        raise ValueError("The result from a user defined polishing function should return an OptimizeResult.")
+    result.nfev += found.get("nfev", 0)
+    # A NaN passes neither comparison, so it is never taken.
+    if found.fun < result.fun and found.success and _nm.all(found.x <= upper) and _nm.all(lower <= found.x):
+        result.fun = found.fun
+        result.x = found.x
+        result.jac = found.get("jac", None)
+        result.population_energies[0] = found.fun

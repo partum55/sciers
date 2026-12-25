@@ -1,0 +1,144 @@
+"""The global optimizers, against SciPy. A seed gives the same random numbers in both, so the runs are compared whole."""
+
+import numers as nm
+import numpy as np
+import pytest
+import sciers.optimize as ours
+import scipy.optimize as theirs
+
+
+def waves(x):
+    """Many local minima; the same sum for NumPy and for numers."""
+    x = np.asarray(x)
+    return float(((x - 0.3) ** 2).sum() + 0.1 * np.sin(20 * x).sum())
+
+
+def columns(x):
+    x = np.asarray(x)
+    return ((x - 0.3) ** 2).sum(0) + 0.1 * np.sin(20 * x).sum(0)
+
+
+BOUNDS = [(-2, 2)] * 3
+RULES = [f"{rule}{crossover}" for rule in ("best1", "rand1", "randtobest1", "currenttobest1", "best2", "rand2")
+         for crossover in ("bin", "exp")]
+
+
+def same(a, b):
+    assert (a.nit, a.nfev, a.success, a.message) == (b.nit, b.nfev, b.success, b.message)
+    np.testing.assert_allclose(np.asarray(a.x), b.x, atol=1e-7)
+    np.testing.assert_allclose(a.fun, b.fun, rtol=1e-12)
+
+
+def both(func=waves, bounds=BOUNDS, **kwargs):
+    a = ours.differential_evolution(func, bounds, **kwargs)
+    b = theirs.differential_evolution(func, bounds, **kwargs)
+    same(a, b)
+    return a, b
+
+
+@pytest.mark.parametrize("strategy", RULES)
+@pytest.mark.parametrize("updating", ["immediate", "deferred"])
+def test_de_strategies(strategy, updating):
+    a, b = both(strategy=strategy, updating=updating, rng=3, maxiter=15, polish=False)
+    np.testing.assert_allclose(np.asarray(a.population), b.population, atol=1e-12)
+
+
+@pytest.mark.parametrize("options", [
+    {"rng": 1},
+    {"seed": 5},
+    {"rng": 1, "init": "random", "popsize": 5},
+    {"rng": 2, "x0": [0.1, 0.1, 0.1], "maxiter": 3, "mutation": 0.6, "recombination": 0.9},
+    {"rng": 4, "tol": 0.0, "atol": 0.05},
+])
+def test_de_options(options):
+    both(**options)
+
+
+def test_de_vectorized():
+    both(columns, rng=1, vectorized=True, updating="deferred")
+
+
+def test_de_callable_strategy_and_workers():
+    def strategy(candidate, population, rng=None):
+        i = rng.permutation(len(population))[:3]
+        return population[i[0]] + 0.5 * (population[i[1]] - population[i[2]])
+
+    both(strategy=strategy, rng=9, polish=False, maxiter=10)
+    with pytest.warns(UserWarning, match="overridden"):
+        both(rng=9, workers=map, maxiter=10)
+
+
+def test_de_generator_is_advanced():
+    g, h = np.random.default_rng(11), np.random.default_rng(11)
+    a = ours.differential_evolution(waves, BOUNDS, rng=g, polish=False, maxiter=5)
+    b = theirs.differential_evolution(waves, BOUNDS, rng=h, polish=False, maxiter=5)
+    same(a, b)
+    assert g.random() == h.random()
+
+
+def constraint(module, kind):
+    return {"linear": lambda: module.LinearConstraint([[1, 1, 1]], -np.inf, 0.2),
+            "nonlinear": lambda: module.NonlinearConstraint(lambda x: x[0] ** 2 + x[1] ** 2, -np.inf, 0.3),
+            "bounds": lambda: module.Bounds([-1, -1, -1], [0.1, 0.1, 0.1])}[kind]()
+
+
+@pytest.mark.parametrize("kind", ["linear", "nonlinear", "bounds"])
+@pytest.mark.parametrize("updating", ["immediate", "deferred"])
+def test_de_constraints(kind, updating):
+    kwargs = {"rng": 7, "updating": updating, "polish": False, "maxiter": 40}
+    a = ours.differential_evolution(waves, BOUNDS, constraints=constraint(ours, kind), **kwargs)
+    b = theirs.differential_evolution(waves, BOUNDS, constraints=constraint(theirs, kind), **kwargs)
+    same(a, b)
+    np.testing.assert_allclose(a.maxcv, b.maxcv, atol=1e-12)
+
+
+def test_de_callback():
+    logs = []
+    for module in (ours, theirs):
+        logs.append([])
+
+        def stop(intermediate_result):
+            logs[-1].append((intermediate_result.nit, intermediate_result.nfev, intermediate_result.fun,
+                        intermediate_result.convergence))
+            if intermediate_result.nit == 4:
+                raise StopIteration
+
+        r = module.differential_evolution(waves, BOUNDS, rng=2, callback=stop, polish=False)
+        assert not r.success and r.message == "callback function requested stop early"
+    np.testing.assert_allclose(logs[0], logs[1], rtol=1e-10)
+
+
+def test_de_integers_stay_within_bounds():
+    # SciPy scales integers by the bounds as given, and returns 4 here.
+    r = ours.differential_evolution(lambda x: -x[0], [(-3, 3.7)], integrality=[True], rng=1)
+    assert r.x[0] == 3
+    r = ours.differential_evolution(waves, BOUNDS, integrality=[True, False, True], rng=2)
+    assert r.success and all(float(v).is_integer() for v in (r.x[0], r.x[2]))
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("updating", ["immediate", "deferred"])
+def test_de_without_a_finite_value(value, updating):
+    r = ours.differential_evolution(lambda x: value, BOUNDS, updating=updating, maxiter=3, rng=0)
+    assert not r.success and r.nit == 3
+
+
+def test_de_nan_is_never_the_best():
+    r = ours.differential_evolution(lambda x: float("nan") if x[0] < 0 else waves(x), BOUNDS, rng=0)
+    assert r.success and r.x[0] >= 0 and np.isfinite(r.fun)
+
+
+def test_de_errors():
+    for kwargs, match in [({"strategy": "nope"}, "valid mutation strategy"), ({"mutation": 3}, "mutation constant"),
+                          ({"init": "nope"}, "initialization"), ({"init": nm.zeros((3, 3))}, "S > 4"),
+                          ({"x0": [9, 0, 0]}, "outside the specified bounds")]:
+        with pytest.raises(ValueError, match=match):
+            ours.differential_evolution(waves, BOUNDS, **kwargs)
+    with pytest.raises(ValueError, match="bounds should be"):
+        ours.differential_evolution(waves, [(0, np.inf)])
+    with pytest.raises(NotImplementedError):
+        ours.differential_evolution(waves, BOUNDS, init="sobol")
+    with pytest.raises(RuntimeError, match="must return a scalar"):
+        ours.differential_evolution(lambda x: x, BOUNDS)
+    with pytest.raises(ZeroDivisionError):
+        ours.differential_evolution(lambda x: 1 / 0, BOUNDS)

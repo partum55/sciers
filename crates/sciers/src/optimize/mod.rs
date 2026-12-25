@@ -34,6 +34,8 @@ mod cobyqa_model;
 mod cobyqa_step;
 mod diff;
 mod dogbox;
+mod draws;
+mod evolution;
 mod hessian;
 mod hybrid;
 mod isotonic;
@@ -73,6 +75,11 @@ pub use cobyla::{
 pub use cobyqa::{Cobyqa, CobyqaOptions, CobyqaStatus, LinearIntervals, NonlinearInterval, cobyqa};
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
 pub use dogbox::dogbox;
+pub use draws::Draws;
+pub use evolution::{
+    Evolution, EvolutionOptions, EvolutionStatus, Evolved, Generation, InitialPopulation, Mutation,
+    Strategy, differential_evolution,
+};
 pub use hessian::{HessianStrategy, HessianUpdate, InitialScale, QuasiNewtonHessian};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
 pub use isotonic::{Isotonic, isotonic_regression};

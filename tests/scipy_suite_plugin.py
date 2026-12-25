@@ -1128,3 +1128,13 @@ def out(x, _out=out):
     if isinstance(x, sciers.optimize._base._ArrayResult):
         return type(x)(*map(_out, x))
     return _out(x)
+
+
+# -- scipy.optimize: global optimizers ---------------------------------------------------------------------------------
+
+
+def out(x, _out=out):
+    """A polishing function of a test gets bounds, which it expects as SciPy's."""
+    if isinstance(x, sciers.optimize.Bounds):
+        return scipy.optimize.Bounds(_out(x.lb), _out(x.ub), x.keep_feasible)
+    return _out(x)

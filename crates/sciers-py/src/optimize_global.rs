@@ -1,0 +1,242 @@
+//! The global optimizers for `sciers/optimize`. The Python side hands over one object that holds the functions of the
+//! problem and another that draws the random numbers.
+
+use numers::Array;
+use pyo3::exceptions::PyTypeError;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use sciers::optimize::{
+    self, Bounds, Draws, Evolution, EvolutionOptions, EvolutionStatus, Generation,
+    InitialPopulation, Mutation, Strategy,
+};
+
+use crate::bridge::{Arg, to_python};
+use crate::caller::Caller;
+use crate::optimize::Dict;
+
+/// The generator of the caller: its methods give lists.
+struct Random<'a, 'py> {
+    caller: &'a Caller<'py>,
+    source: Bound<'py, PyAny>,
+}
+
+impl<'py> Random<'_, 'py> {
+    fn call<T>(&self, method: &str, args: impl pyo3::call::PyCallArgs<'py>) -> numers::Result<T>
+    where
+        T: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
+    {
+        self.caller.keep(
+            self.source
+                .call_method1(method, args)
+                .and_then(|y| y.extract()),
+        )
+    }
+}
+
+impl Draws for Random<'_, '_> {
+    fn uniform(&mut self, n: usize) -> numers::Result<Vec<f64>> {
+        self.call("uniform", (n,))
+    }
+
+    fn integers(&mut self, high: usize, n: usize) -> numers::Result<Vec<usize>> {
+        self.call("integers", (high, n))
+    }
+
+    fn permutation(&mut self, n: usize) -> numers::Result<Vec<usize>> {
+        self.call("permutation", (n,))
+    }
+
+    fn normal(&mut self, n: usize) -> numers::Result<Vec<f64>> {
+        self.call("normal", (n,))
+    }
+}
+
+/// `count` rows of points as an array.
+fn rows(points: &[f64], n: usize) -> numers::Result<Array> {
+    Array::from_vec(points.to_vec(), &[points.len() / n, n])
+}
+
+/// The numbers of an array of `float64`.
+fn floats(y: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
+    let array = y.extract::<Arg>()?.0;
+    array
+        .to_vec::<f64>()
+        .ok_or_else(|| PyTypeError::new_err("expected real numbers of double precision"))
+}
+
+struct Problem<'a, 'py> {
+    caller: &'a Caller<'py>,
+    object: Bound<'py, PyAny>,
+    n: usize,
+    constrained: bool,
+    report: bool,
+}
+
+impl<'py> Problem<'_, 'py> {
+    fn points(&self, points: &[f64]) -> numers::Result<Bound<'py, PyAny>> {
+        let py = self.object.py();
+        self.caller.keep(py.check_signals())?;
+        let points = rows(points, self.n)?;
+        self.caller.keep(to_python(py, points))
+    }
+}
+
+impl Evolution for Problem<'_, '_> {
+    fn energies(&mut self, points: &[f64]) -> numers::Result<Vec<f64>> {
+        let points = self.points(points)?;
+        self.caller.keep(
+            self.object
+                .call_method1("energies", (points,))
+                .and_then(|y| floats(&y)),
+        )
+    }
+
+    fn violations(&mut self, points: &[f64]) -> numers::Result<Option<Vec<f64>>> {
+        if !self.constrained {
+            return Ok(None);
+        }
+        let points = self.points(points)?;
+        self.caller.keep(
+            self.object
+                .call_method1("violations", (points,))
+                .and_then(|y| floats(&y).map(Some)),
+        )
+    }
+
+    fn mutate(
+        &mut self,
+        candidate: usize,
+        population: &[f64],
+        _draws: &mut dyn Draws,
+    ) -> numers::Result<Vec<f64>> {
+        let population = self.points(population)?;
+        self.caller.keep(
+            self.object
+                .call_method1("mutate", (candidate, population))
+                .and_then(|y| floats(&y)),
+        )
+    }
+
+    fn generation(&mut self, state: &Generation) -> numers::Result<bool> {
+        if !self.report {
+            return Ok(false);
+        }
+        let py = self.object.py();
+        let call = || {
+            let state = generation_dict(py, state, self.n)?;
+            self.object
+                .call_method1("generation", (state,))?
+                .is_truthy()
+        };
+        self.caller.keep(call())
+    }
+}
+
+fn generation_dict<'py>(py: Python<'py>, g: &Generation, n: usize) -> Dict<'py> {
+    let d = PyDict::new(py);
+    let array = |x: &[f64]| to_python(py, Array::from_vec(x.to_vec(), &[x.len()]).expect("1-D"));
+    d.set_item("x", array(&g.x)?)?;
+    d.set_item("fun", g.fun)?;
+    d.set_item("nfev", g.nfev)?;
+    d.set_item("nit", g.nit)?;
+    d.set_item("convergence", g.convergence)?;
+    let population = rows(&g.population, n).map_err(|e| crate::error::to_py(py, e))?;
+    d.set_item("population", to_python(py, population)?)?;
+    d.set_item("population_energies", array(&g.energies)?)?;
+    Ok(d)
+}
+
+/// `(status, lower, upper, state)`
+type Evolved<'py> = (u8, Vec<f64>, Vec<f64>, Bound<'py, PyDict>);
+
+#[pyfunction]
+#[pyo3(signature = (problem, draws, lower, upper, strategy, maxiter, popsize, tol, atol, mutation, recombination,
+                    initial, deferred, x0, integrality, vectorized, constrained, report))]
+#[allow(clippy::too_many_arguments)]
+fn differential_evolution<'py>(
+    py: Python<'py>,
+    problem: Bound<'py, PyAny>,
+    draws: Bound<'py, PyAny>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    strategy: Option<(u8, bool)>,
+    maxiter: usize,
+    popsize: usize,
+    tol: f64,
+    atol: f64,
+    mutation: (f64, f64),
+    recombination: f64,
+    initial: Bound<'py, PyAny>,
+    deferred: bool,
+    x0: Option<Vec<f64>>,
+    integrality: Vec<bool>,
+    vectorized: bool,
+    constrained: bool,
+    report: bool,
+) -> PyResult<Evolved<'py>> {
+    let caller = Caller::new(py);
+    let strategy = match strategy {
+        None => Strategy::Custom,
+        Some((rule, exponential)) => {
+            let rule = [
+                Mutation::Best1,
+                Mutation::Rand1,
+                Mutation::RandToBest1,
+                Mutation::CurrentToBest1,
+                Mutation::Best2,
+                Mutation::Rand2,
+            ][rule as usize];
+            if exponential {
+                Strategy::Exponential(rule)
+            } else {
+                Strategy::Binomial(rule)
+            }
+        }
+    };
+    let initial = match initial.extract::<String>() {
+        Ok(name) if name == "random" => InitialPopulation::Random,
+        Ok(_) => InitialPopulation::LatinHypercube,
+        Err(_) => InitialPopulation::Points(floats(&initial)?),
+    };
+    let options = EvolutionOptions {
+        strategy,
+        maxiter,
+        popsize,
+        tol,
+        atol,
+        mutation,
+        recombination,
+        initial,
+        deferred,
+        x0,
+        integrality,
+        vectorized,
+    };
+    let n = lower.len();
+    let mut object = Problem {
+        caller: &caller,
+        object: problem,
+        n,
+        constrained,
+        report,
+    };
+    let mut draws = Random {
+        caller: &caller,
+        source: draws,
+    };
+    let bounds = Bounds { lower, upper };
+    let r = optimize::differential_evolution(&mut object, &bounds, &options, &mut draws);
+    let r = caller.finish(r)?;
+    let status = match r.status {
+        EvolutionStatus::Converged => 0,
+        EvolutionStatus::MaxIterations => 1,
+        EvolutionStatus::Stopped => 2,
+    };
+    let state = generation_dict(py, &r.last, n)?;
+    Ok((status, r.bounds.lower, r.bounds.upper, state))
+}
+
+pub(crate) fn add(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(differential_evolution, m)?)?;
+    Ok(())
+}
