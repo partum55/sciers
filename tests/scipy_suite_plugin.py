@@ -598,13 +598,13 @@ def scalar_array(self, dtype=None, copy=None):
     return array
 
 
-ORIGINALS = {}  # SciPy's class of each stand-in
+DISTRIBUTIONS = {}  # SciPy's class of each stand-in
 
 
 class StandIn(abc.ABCMeta):
     def __instancecheck__(cls, x):
         # Also what SciPy's own modules, which imported its classes before, still make.
-        return super().__instancecheck__(x) or isinstance(x, ORIGINALS.get(cls, ()))
+        return super().__instancecheck__(x) or isinstance(x, DISTRIBUTIONS.get(cls, ()))
 
 
 def stand_in(ours):
@@ -663,9 +663,9 @@ for name in [*sciers.sparse.__all__, "_compressed_sparse_stack"]:
             continue
         new = stand_in(ours)
         if hasattr(scipy.sparse, name):
-            ORIGINALS[new] = getattr(scipy.sparse, name)
-            if isinstance(ORIGINALS[new], abc.ABCMeta):
-                ORIGINALS[new].register(new)  # and SciPy's modules take the stand-in for theirs
+            DISTRIBUTIONS[new] = getattr(scipy.sparse, name)
+            if isinstance(DISTRIBUTIONS[new], abc.ABCMeta):
+                DISTRIBUTIONS[new].register(new)  # and SciPy's modules take the stand-in for theirs
     elif inspect.isfunction(ours):
         def new(*args, _name=name, _ours=ours, **kwargs):
             return sparse_call(_name, _ours, args, kwargs)
@@ -909,9 +909,9 @@ for name in ("LinearOperator", "IdentityOperator", "MatrixLinearOperator", "_Cus
     home = scipy.sparse.linalg if name == "LaplacianNd" else private_interface
     ours = sys.modules["sciers.sparse.linalg._special" if name == "LaplacianNd" else "sciers.sparse.linalg._interface"]
     new = operator_stand(getattr(ours, name))
-    ORIGINALS[new] = getattr(home, name)
-    if ORIGINALS[new] in xp_capabilities_table:  # where SciPy's tests look up with which array libraries it works
-        xp_capabilities_table[new] = xp_capabilities_table[ORIGINALS[new]]
+    DISTRIBUTIONS[new] = getattr(home, name)
+    if DISTRIBUTIONS[new] in xp_capabilities_table:  # where SciPy's tests look up with which array libraries it works
+        xp_capabilities_table[new] = xp_capabilities_table[DISTRIBUTIONS[new]]
     for module in (scipy.sparse.linalg, fake_interface):
         if hasattr(module, name):
             setattr(module, name, new)
@@ -1296,7 +1296,7 @@ for name in ("rv_continuous", "rv_discrete", "rv_histogram"):
     MUNP[stand] = AnyMethod(mine._munp, original._munp)
     for theirs in (scipy.stats, scipy.stats.distributions):
         setattr(theirs, name, stand)
-ORIGINALS = [(getattr(ours, n), getattr(scipy.stats, n)) for n in ours.__all__
+DISTRIBUTIONS = [(getattr(ours, n), getattr(scipy.stats, n)) for n in ours.__all__
              if hasattr(scipy.stats, n) and not n.startswith("rv_")]
 for theirs in (scipy.stats, scipy.stats.distributions):
     for name in ours.__all__:
@@ -1314,7 +1314,7 @@ def make_distribution(dist, _make=scipy.stats.make_distribution):
     stands = scipy.stats.rv_continuous, scipy.stats.rv_discrete
     scipy.stats.rv_continuous, scipy.stats.rv_discrete = (EITHER[stand][1] for stand in stands)
     try:
-        return _make(next((original for mine, original in ORIGINALS if mine is dist), dist))
+        return _make(next((original for mine, original in DISTRIBUTIONS if mine is dist), dist))
     finally:
         scipy.stats.rv_continuous, scipy.stats.rv_discrete = stands
 
