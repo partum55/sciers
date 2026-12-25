@@ -1100,6 +1100,80 @@ fn cut(y: f64, cumulative: bool) -> f64 {
     panels(integrand, 1.0, 32) / PI
 }
 
+/// Chebyshev points of a piece of the tables of [`Landau`].
+const NODES: usize = 20;
+
+/// A function on consecutive pieces of width 1 from `start`, from its values at the Chebyshev
+/// points of each.
+struct Pieces {
+    start: f64,
+    values: Vec<[f64; NODES]>,
+}
+
+/// The point `i` of `NODES` on `[-1, 1]`.
+fn node(i: usize) -> f64 {
+    (PI * (i as f64 + 0.5) / NODES as f64).cos()
+}
+
+impl Pieces {
+    fn new(start: f64, count: u32, f: impl Fn(f64) -> f64) -> Pieces {
+        let values = (0..count)
+            .map(|piece| {
+                let middle = start + f64::from(piece) + 0.5;
+                std::array::from_fn(|i| f(middle + 0.5 * node(i)))
+            })
+            .collect();
+        Pieces { start, values }
+    }
+
+    /// The interpolating polynomial at `x`, in its barycentric form. `None` outside the pieces.
+    fn at(&self, x: f64) -> Option<f64> {
+        let offset = x - self.start;
+        if !(offset >= 0.0 && offset < self.values.len() as f64) {
+            return None;
+        }
+        let values = &self.values[offset as usize];
+        let t = 2.0 * offset.fract() - 1.0;
+        let (mut top, mut bottom) = (0.0, 0.0);
+        for (i, &value) in values.iter().enumerate() {
+            let apart = t - node(i);
+            if apart == 0.0 {
+                return Some(value);
+            }
+            let weight = (1.0 - node(i) * node(i)).sqrt() / apart;
+            let weight = if i % 2 == 0 { weight } else { -weight };
+            top += weight * value;
+            bottom += weight;
+        }
+        Some(top / bottom)
+    }
+}
+
+/// [`saddle`] and [`cut`], each the density or the probability (`cumulative`), from tables of
+/// their smooth parts, which are made at the first use: each integral takes about 0.1 ms.
+fn tabulated(y: f64, cumulative: bool) -> f64 {
+    // `saddle + s` in `y`; and `cut` times `y^2` or `y`, its leading power, in `log2 y`.
+    static TABLES: [LazyLock<Pieces>; 4] = [
+        LazyLock::new(|| Pieces::new(-8.0, 12, |y| saddle(y, false) + (-y - 1.0).exp())),
+        LazyLock::new(|| Pieces::new(-8.0, 12, |y| saddle(y, true) + (-y - 1.0).exp())),
+        LazyLock::new(|| Pieces::new(2.0, 20, |u| cut(u.exp2(), false) * u.exp2() * u.exp2())),
+        LazyLock::new(|| Pieces::new(2.0, 20, |u| cut(u.exp2(), true) * u.exp2())),
+    ];
+    let index = usize::from(cumulative);
+    if y <= 4.0 {
+        match TABLES[index].at(y) {
+            Some(value) => value - (-y - 1.0).exp(),
+            None => saddle(y, cumulative),
+        }
+    } else {
+        match TABLES[2 + index].at(y.log2()) {
+            Some(value) if cumulative => value / y,
+            Some(value) => value / (y * y),
+            None => cut(y, cumulative),
+        }
+    }
+}
+
 impl Kernel for Landau {
     fn density(&self, x: f64) -> f64 {
         self.log_density(x).exp()
@@ -1109,9 +1183,9 @@ impl Kernel for Landau {
         if x.is_infinite() {
             f64::NEG_INFINITY
         } else if y <= 4.0 {
-            saddle(y, false) - SCALE.ln()
+            tabulated(y, false) - SCALE.ln()
         } else {
-            cut(y, false).ln() - SCALE.ln()
+            tabulated(y, false).ln() - SCALE.ln()
         }
     }
     fn below(&self, x: f64) -> f64 {
@@ -1119,9 +1193,9 @@ impl Kernel for Landau {
         if x.is_infinite() {
             if x > 0.0 { 1.0 } else { 0.0 }
         } else if y <= 4.0 {
-            saddle(y, true).exp()
+            tabulated(y, true).exp()
         } else {
-            1.0 - cut(y, true)
+            1.0 - tabulated(y, true)
         }
     }
     fn above(&self, x: f64) -> f64 {
@@ -1129,7 +1203,7 @@ impl Kernel for Landau {
         if x.is_infinite() || y <= 4.0 {
             1.0 - self.below(x)
         } else {
-            cut(y, true)
+            tabulated(y, true)
         }
     }
     fn differential_entropy(&self) -> f64 {
