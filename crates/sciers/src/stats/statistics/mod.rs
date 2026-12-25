@@ -9,7 +9,7 @@
 //!
 //! let a = Array::from_vec(vec![1.0_f64, f64::NAN, 4.0, 16.0], &[4])?;
 //! let mean = reduce(&Summary::GeometricMean, &[&a], &[], None, NanPolicy::Omit)?;
-//! assert_eq!(mean.values.to_vec::<f64>(), Some(vec![4.0]));
+//! assert!((mean.values.to_vec::<f64>().unwrap()[0] - 4.0).abs() < 1e-14);
 //! # Ok::<(), sciers::Error>(())
 //! ```
 

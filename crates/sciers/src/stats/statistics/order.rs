@@ -288,7 +288,8 @@ pub(crate) fn quantile(y: &[f64], n: usize, p: f64, method: Method) -> f64 {
             (y[index((p * last).floor(), n)] + y[index((p * last).ceil(), n)]) / 2.0
         }
         Method::RoundOutward | Method::RoundInward | Method::RoundNearest => {
-            let (left, right): (fn(f64) -> f64, fn(f64) -> f64) = match method {
+            type Round = fn(f64) -> f64;
+            let (left, right): (Round, Round) = match method {
                 Method::RoundOutward => (f64::floor, f64::ceil),
                 Method::RoundInward => (f64::ceil, f64::floor),
                 _ => (f64::round_ties_even, f64::round_ties_even),
@@ -338,7 +339,13 @@ pub(crate) fn quantiles(
         return;
     };
     // Values of weight zero go to the end, and do not count.
-    let value = |i: usize| if weights[i] == 0.0 { f64::INFINITY } else { x[i] };
+    let value = |i: usize| {
+        if weights[i] == 0.0 {
+            f64::INFINITY
+        } else {
+            x[i]
+        }
+    };
     let mut at: Vec<usize> = (0..x.len()).collect();
     at.sort_by(|&i, &j| ascending(&value(i), &value(j)));
     let y: Vec<f64> = at.iter().map(|&i| value(i)).collect();
@@ -460,9 +467,7 @@ pub(crate) fn differential_entropy(x: &[f64], m: usize, method: Spacing) -> f64 
         m => m,
     };
     match method {
-        Spacing::Vasicek | Spacing::Auto => {
-            sum_by(n, &|i| (nf / (2.0 * mf) * gap(i)).ln()) / nf
-        }
+        Spacing::Vasicek | Spacing::Auto => sum_by(n, &|i| (nf / (2.0 * mf) * gap(i)).ln()) / nf,
         Spacing::VanEs => {
             let spread = sum_by(n - m, &|i| ((nf + 1.0) / mf * (x[i + m] - x[i])).ln());
             let harmonic = sum_by(n - m + 1, &|k| 1.0 / (k + m) as f64);

@@ -110,17 +110,21 @@ pub fn gaussian_kernel_estimate(
         .map_err(|_| Error::Memory("the result does not fit in memory".into()))?;
     out.resize(m, 0.0);
     let chunks: Vec<&mut f64> = out.iter_mut().collect();
-    par::for_each(chunks, n.saturating_mul(m).saturating_mul(4 * d), |j, out| {
-        let here = &at[j * d..(j + 1) * d];
-        let exponent = |i: usize| {
-            let square: f64 = (0..d).map(|k| (points[i * d + k] - here[k]).powi(2)).sum();
-            -square / 2.0
-        };
-        *out = if log {
-            logsum(n, |i| exponent(i) + log_norm + weights[i].ln())
-        } else {
-            sum_by(n, &|i| exponent(i).exp() * weights[i]) * norm
-        };
-    });
+    par::for_each(
+        chunks,
+        n.saturating_mul(m).saturating_mul(4 * d),
+        |j, out| {
+            let here = &at[j * d..(j + 1) * d];
+            let exponent = |i: usize| {
+                let square: f64 = (0..d).map(|k| (points[i * d + k] - here[k]).powi(2)).sum();
+                -square / 2.0
+            };
+            *out = if log {
+                logsum(n, |i| exponent(i) + log_norm + weights[i].ln())
+            } else {
+                sum_by(n, &|i| exponent(i).exp() * weights[i]) * norm
+            };
+        },
+    );
     store::<f64>(out, &[m])
 }

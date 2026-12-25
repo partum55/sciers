@@ -143,7 +143,7 @@ def _fill(statistic, numbers, values, total, dtype):
         warnings.simplefilter("ignore", RuntimeWarning)
         try:
             empty = statistic([])
-        except Exception:
+        except Exception:  # noqa: BLE001, whatever it raises for no values
             empty = _nm.nan
     if _nm.asarray(empty).dtype.kind == "c":
         result = result.astype(_nm.complex128)

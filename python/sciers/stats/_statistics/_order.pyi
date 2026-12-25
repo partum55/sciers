@@ -1,6 +1,9 @@
 from typing import Any, NamedTuple
 
-__all__: list[str]
+__all__ = [
+    "cumfreq", "estimated_cdf", "percentileofscore", "quantile", "rankdata", "relfreq", "scoreatpercentile",
+    "tiecorrect",
+]
 
 class CumfreqResult(NamedTuple):
     cumcount: Any

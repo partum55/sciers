@@ -168,9 +168,8 @@ fn kernel_estimate<'py>(
     factor: Arg,
     log: bool,
 ) -> Out<'py> {
-    let r = py.detach(|| {
-        stats::gaussian_kernel_estimate(&points.0, &weights.0, &at.0, &factor.0, log)
-    });
+    let r =
+        py.detach(|| stats::gaussian_kernel_estimate(&points.0, &weights.0, &at.0, &factor.0, log));
     to_python(py, r.map_err(|e| to_py(py, e))?)
 }
 

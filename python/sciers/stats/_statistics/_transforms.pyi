@@ -1,6 +1,6 @@
 from typing import Any
 
-__all__: list[str]
+__all__ = ["boxcox", "boxcox_llf", "boxcox_normmax", "yeojohnson", "yeojohnson_llf", "yeojohnson_normmax"]
 
 def boxcox(x: Any, lmbda: float | None = ..., alpha: float | None = ..., optimizer: Any = ..., *,
            nan_policy: str = ...) -> Any: ...

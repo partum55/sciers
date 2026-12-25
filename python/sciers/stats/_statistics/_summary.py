@@ -58,7 +58,7 @@ def hmean(a, axis=0, dtype=None, *, weights=None, nan_policy="propagate", keepdi
 def pmean(a, p, *, axis=0, dtype=None, weights=None, nan_policy="propagate", keepdims=False):
     """The power mean of exponent ``p``, ``mean(a**p)**(1/p)``; the geometric mean for ``p = 0``."""
     if not isinstance(p, (int, float, _nm.integer)):
-        raise ValueError("Power mean only defined for exponent of type int or float.")
+        raise ValueError("Power mean only defined for exponent of type int or float.")  # noqa: TRY004, SciPy's
     if p == 0:
         return gmean(a, axis=axis, dtype=dtype, weights=weights, nan_policy=nan_policy, keepdims=keepdims)
     if math.isinf(p):
@@ -68,7 +68,10 @@ def pmean(a, p, *, axis=0, dtype=None, weights=None, nan_policy="propagate", kee
 
 def mode(a, axis=0, nan_policy="propagate", keepdims=False):
     """The most frequent value along ``axis``, the smallest of them, and how often it occurs."""
-    data = _axis.split_mask(a)[0]
+    try:
+        data = _axis.split_mask(a)[0]
+    except TypeError:
+        raise TypeError("Argument `a` is not recognized as numeric. Cannot interpret objects as numbers.") from None
     if data.dtype.kind not in "iufc":
         raise TypeError("Argument `a` is not recognized as numeric. Support for input that cannot be coerced to a "
                         "numeric array was removed in SciPy 1.11.0. Please consider `np.unique`.")
@@ -200,10 +203,10 @@ def _trimmed(name, a, low, high, include, ddof, axis, nan_policy, keepdims, dtyp
               ddof)
     (result,), flags = _axis.reduce(name, [a], params, axis=axis, nan_policy=nan_policy, keepdims=keepdims,
                                     dtype=dtype)
-    if flags & _axis._OUTSIDE:
-        # As SciPy: an error if no value is within the limits, or if a slice has none where omitted NaNs make it take
-        # the slices one by one.
-        if not flags & _axis._INSIDE or nan_policy == "omit" and _nm.isnan(_axis.split_mask(a)[0]).any():
+    # As SciPy: an error if no value is within the limits, or if a slice has none where omitted NaNs make it take the
+    # slices one by one.
+    if flags & _axis._OUTSIDE and (not flags & _axis._INSIDE
+                                   or nan_policy == "omit" and _nm.isnan(_axis.split_mask(a)[0]).any()):
             raise ValueError("No array values within given limits")
     return result
 
@@ -338,9 +341,9 @@ def sigmaclip(a, low=4.0, high=4.0, *, nan_policy="propagate"):
 
 def _zmap(scores, compare, axis, ddof, nan_policy, constant):
     arrays = [_axis.split_mask(x)[0] for x in (scores, compare)]
+    dtype = _axis.floating(*arrays)
     if axis is not None:
         _axis.check_axis(axis, arrays[1].ndim)
-    dtype = _axis.floating(*arrays)
     if axis is not None and arrays[0].ndim != arrays[1].ndim:
         # The mean and deviation of ``compare`` by themselves, broadcast with ``scores`` as arrays are.
         data = _nm.ma.asarray(compare).astype(dtype)
@@ -381,9 +384,9 @@ def gzscore(a, *, axis=0, ddof=0, nan_policy="propagate"):
 def gstd(a, axis=0, ddof=1, *, keepdims=False, nan_policy="propagate"):
     """The geometric standard deviation: the exponential of the standard deviation of the logarithms."""
     data, mask = _axis.split_mask(a)
+    dtype = _axis.floating(data)
     if axis is not None:
         _axis.check_axis(axis, data.ndim)
-    dtype = _axis.floating(data)
     with _nm.errstate(divide="ignore", invalid="ignore"):
         logs = _nm.log(data.astype(dtype))
     if mask is not None:
@@ -508,8 +511,11 @@ def lmoment(sample, order=None, *, axis=0, sorted=False, standardize=True, nan_p
     """The L-moments of ``sample`` of the orders ``order``, 1 to 4 by default, as ratios to the second above the
     second if ``standardize``. An array of orders gives an array whose first axis goes over them.
     """
-    data = _axis.split_mask(sample)[0]
-    if data.dtype.kind not in "biuf":
+    try:
+        data = _axis.split_mask(sample)[0]
+    except TypeError:
+        data = None  # objects, which numers does not hold
+    if data is None or data.dtype.kind not in "biuf":
         raise ValueError("`sample` must be an array of real numbers.")
     orders = _nm.arange(1, 5) if order is None else _nm.asarray(order)
     if orders.dtype.kind not in "iu" or orders.size == 0 or orders.ndim > 1 or (orders <= 0).any():

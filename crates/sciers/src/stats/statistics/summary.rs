@@ -478,7 +478,11 @@ impl Statistic for Summary {
                     Circle::Variance => 1.0 - r,
                     Circle::Deviation => {
                         let v = (-2.0 * r.ln()).sqrt() + 0.0;
-                        if normalize { v } else { v * (period / (2.0 * PI)) }
+                        if normalize {
+                            v
+                        } else {
+                            v * (period / (2.0 * PI))
+                        }
                     }
                 };
             }

@@ -1,6 +1,10 @@
 from typing import Any, NamedTuple
 
-__all__: list[str]
+__all__ = [
+    "describe", "expectile", "gmean", "gstd", "gzscore", "hmean", "iqr", "kstat", "kstatvar", "kurtosis", "lmoment",
+    "median_abs_deviation", "mode", "moment", "obrientransform", "pmean", "sem", "sigmaclip", "skew", "tmax", "tmean",
+    "tmin", "trim1", "trim_mean", "trimboth", "tsem", "tstd", "tvar", "variation", "zmap", "zscore",
+]
 
 class DescribeResult(NamedTuple):
     nobs: Any

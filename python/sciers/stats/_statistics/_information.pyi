@@ -1,6 +1,9 @@
 from typing import Any
 
-__all__: list[str]
+__all__ = [
+    "circmean", "circstd", "circvar", "differential_entropy", "directional_stats", "energy_distance", "entropy",
+    "wasserstein_distance", "wasserstein_distance_nd",
+]
 
 class DirectionalStats:
     mean_direction: Any

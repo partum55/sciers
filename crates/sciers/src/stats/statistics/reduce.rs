@@ -185,7 +185,9 @@ pub fn reduce(
                     });
                 }
                 if at.contains(&(i as usize)) {
-                    return Err(Error::Value("`axis` must contain only distinct elements".into()));
+                    return Err(Error::Value(
+                        "`axis` must contain only distinct elements".into(),
+                    ));
                 }
                 at.push(i as usize);
             }
@@ -218,7 +220,10 @@ pub fn reduce(
     // A value that is masked is not there.
     let has_nan = |l: &Lanes| {
         let hidden = |i: usize| l.mask.as_ref().is_some_and(|m| m[i] != 0.0);
-        l.data.iter().enumerate().any(|(i, x)| x.is_nan() && !hidden(i))
+        l.data
+            .iter()
+            .enumerate()
+            .any(|(i, x)| x.is_nan() && !hidden(i))
     };
     if nan == NanPolicy::Raise && lanes.iter().any(has_nan) {
         return Err(Error::Value("The input contains nan values".into()));
@@ -232,7 +237,10 @@ pub fn reduce(
     let work = lanes.iter().map(|l| l.data.len()).sum::<usize>() + total;
     let chunks: Vec<&mut [f64]> = out.chunks_mut(m.max(1)).collect();
     par::for_each(chunks, work.saturating_mul(8), |i, out| {
-        flags.fetch_or(one(statistic, &lanes, paired, nan, i, out), Ordering::Relaxed);
+        flags.fetch_or(
+            one(statistic, &lanes, paired, nan, i, out),
+            Ordering::Relaxed,
+        );
     });
     let mut shape = rest;
     shape.push(m);

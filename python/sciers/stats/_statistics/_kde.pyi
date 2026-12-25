@@ -1,6 +1,6 @@
 from typing import Any
 
-__all__: list[str]
+__all__ = ["gaussian_kde"]
 
 class gaussian_kde:
     dataset: Any

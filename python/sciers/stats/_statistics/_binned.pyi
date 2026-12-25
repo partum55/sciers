@@ -1,6 +1,6 @@
 from typing import Any, NamedTuple
 
-__all__: list[str]
+__all__ = ["binned_statistic", "binned_statistic_2d", "binned_statistic_dd"]
 
 class BinnedStatisticResult(NamedTuple):
     statistic: Any

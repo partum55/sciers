@@ -563,3 +563,23 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## stats: statistics
+
+`stats::statistics` and `python/sciers/stats/_statistics` follow `scipy/stats`: the handling of `axis`, `nan_policy`
+and small samples (`_axis_nan_policy.py`), the statistics and their messages (`_stats_py.py`, `_morestats.py`,
+`_quantile.py`, `_entropy.py`, `_variation.py`), `_binned_statistic.py`, `_kde.py` (by Robert Kern, copyright 2004-2005
+by Enthought, Inc.) and the kernel sums of `_stats.pyx`. All are under SciPy's licence above. `_stats_py.py` also has:
+
+Copyright 2002 Gary Strangman. All rights reserved.
+Copyright 2002-2016 The SciPy Developers.
+
+The original code from Gary Strangman was heavily adapted for use in SciPy by Travis Oliphant. The original code came
+with the following disclaimer:
+
+This software is provided "as-is". There are no expressed or implied warranties of any kind, including, but not limited
+to, the warranties of merchantability and fitness for a given application. In no event shall Gary Strangman be liable
+for any direct, indirect, incidental, special, exemplary or consequential damages (including, but not limited to, loss
+of use, data or profits, or business interruption) however caused and on any theory of liability, whether in contract,
+strict liability or tort (including negligence or otherwise) arising in any way out of the use of this software, even if
+advised of the possibility of such damage.
