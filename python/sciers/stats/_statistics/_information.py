@@ -177,6 +177,13 @@ class DirectionalStats:
                 f"mean_resultant_length={self.mean_resultant_length})")
 
 
+def _length(vectors):
+    """The Euclidean lengths along the last axis, which is kept. ``linalg.norm`` of numers 2.0 gives 0 for a vector
+    of NaNs.
+    """
+    return _nm.sqrt((vectors * vectors).sum(axis=-1, keepdims=True))
+
+
 def directional_stats(samples, *, axis=0, normalize=True):
     """The mean direction of vectors, the last axis of ``samples``, over ``axis``, and the length of the mean of their
     unit vectors.
@@ -186,11 +193,11 @@ def directional_stats(samples, *, axis=0, normalize=True):
         raise ValueError(f"samples must at least be two-dimensional. Instead samples has shape: {samples.shape!r}")
     samples = _nm.moveaxis(samples.astype(_axis.floating(samples)), axis, 0)
     if normalize:
-        samples = samples / _nm.linalg.norm(samples, axis=-1, keepdims=True)
+        samples = samples / _length(samples)
     if samples.shape[0]:
         mean = samples.mean(axis=0)
     else:
         mean = _nm.full(samples.shape[1:], _nm.nan, dtype=samples.dtype)
-    length = _nm.linalg.norm(mean, axis=-1, keepdims=True)
+    length = _length(mean)
     length_1 = _nm.squeeze(length, -1)
     return DirectionalStats(mean / length, _axis.scalar(length_1))

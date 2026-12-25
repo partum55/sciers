@@ -475,7 +475,10 @@ impl Statistic for Summary {
                 let s = sum_by(x.len(), &|i| (x[i] * scale).sin());
                 let c = sum_by(x.len(), &|i| (x[i] * scale).cos());
                 let r = ((s / n).powi(2) + (c / n).powi(2)).sqrt();
-                let r = if r > 1.0 { 1.0 } else { r };
+                // Equal angles have a resultant of length 1, which rounding may miss.
+                let equal = (x.first())
+                    .is_some_and(|&a| (a * scale).is_finite() && x.iter().all(|&v| v == a));
+                let r = if r > 1.0 || equal { 1.0 } else { r };
                 out[0] = match what {
                     Circle::Mean => {
                         let at = s.atan2(c) * (period / (2.0 * PI)) - low;

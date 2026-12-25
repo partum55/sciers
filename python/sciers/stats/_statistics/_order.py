@@ -48,6 +48,8 @@ _UNWEIGHTED = ("harrell-davis", "_lower", "_midpoint", "_higher", "_nearest", "r
 
 def _quantiles(name, x, p, weights, method, axis, nan_policy, keepdims):
     """The shared part of ``quantile`` and ``estimated_cdf``, whose arguments are ``p`` or ``y``."""
+    # A number of Python takes the precision of ``x``, as in NumPy's operations.
+    weak = type(p) in (int, float)
     x, p = _nm.asarray(x), _nm.asarray(p)
     weights = None if weights is None else _nm.asarray(weights)
     if x.dtype.kind not in "iuf":
@@ -58,7 +60,7 @@ def _quantiles(name, x, p, weights, method, axis, nan_policy, keepdims):
         raise ValueError("`y` must have real dtype.")
     if weights is not None and weights.dtype.kind not in "iuf":
         raise ValueError("`weights` must have real dtype.")
-    dtype = _axis.floating(x, p, weights)
+    dtype = _axis.floating(x, None if weak else p, weights)
     ndim = max(x.ndim, p.ndim)
     flat = axis is None
     if flat:
