@@ -273,8 +273,8 @@ Assignments:
 ### Not yet implemented
 
 `tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
-`toms748`; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
-optimizers; and the legacy `fmin` functions.
+`toms748`; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
+`x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
 
