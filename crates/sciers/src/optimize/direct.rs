@@ -456,7 +456,10 @@ pub fn direct(
     boxes.evaluate(1)?;
     boxes.fun = boxes.values[1];
 
-    let (mut eps, adapted) = (options.eps.abs(), (options.eps < 0.0).then(|| -options.eps));
+    let (mut eps, adapted) = (
+        options.eps.abs(),
+        (options.eps < 0.0).then_some(-options.eps),
+    );
     let positive = |tol: f64| if tol <= 0.0 { -1.0 } else { tol };
     let (vol_tol, len_tol) = (positive(options.vol_tol), positive(options.len_tol));
     let scale = if options.f_min == 0.0 {

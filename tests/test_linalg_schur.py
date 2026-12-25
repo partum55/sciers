@@ -438,7 +438,12 @@ def test_functions(name, dtype):
         assert mine.shape == theirs.shape
         assert mine.dtype.kind == theirs.dtype.kind, (mine.dtype, theirs.dtype)
         rtol = 2e-2 if np.dtype(dtype).char in "fF" else 1e-7
-        near(mine, theirs, rtol)
+        if dtype == np.int64 and name in ("sqrtm", "logm") and n >= 5:
+            # -1 is an eigenvalue many times over, on the cut, so rounding picks the branch of each: SciPy's own result
+            # changes with the processor. What holds is that the function is undone.
+            near(mine @ mine if name == "sqrtm" else sl.expm(mine), a, rtol)
+        else:
+            near(mine, theirs, rtol)
 
 
 @pytest.mark.parametrize("name", [n for n, a in HARD.items() if len(a) <= 12 and np.abs(a).max() < 1e10])
@@ -593,8 +598,11 @@ def test_eig_of_a_pair_far_apart_in_scale():
     b = np.random.default_rng(3).standard_normal((8, 8))
     alpha, beta = np.asarray(ours.eig(nm.asarray(a * 1e300), nm.asarray(b * 1e-300), homogeneous_eigvals=True)[0])
     assert np.isfinite(alpha).all() and np.isfinite(beta).all()
-    np.testing.assert_allclose(np.sort_complex((alpha / 1e300) / (beta / 1e-300)),
-                               np.sort_complex(sl.eig(a, b)[0]), rtol=1e-10)
+    def ordered(z):
+        # Not ``sort_complex``: rounding decides which of a conjugate pair has the smaller real part.
+        return z[np.lexsort((z.imag, z.real.round(6)))]
+
+    np.testing.assert_allclose(ordered((alpha / 1e300) / (beta / 1e-300)), ordered(sl.eig(a, b)[0]), rtol=1e-10)
 
 
 def test_schur_of_a_complex_constant_matrix():
