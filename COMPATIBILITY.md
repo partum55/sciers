@@ -951,7 +951,6 @@ Differences from SciPy:
 - The functions of `ecdf` give NaN at NaN, where SciPy's give the value of the last step.
 - The statistic of `fisher_exact` by a resampling `method`, the probability of the table, can differ from SciPy's in
   the last bits, those of `gammaln`.
-- `optimization="lloyd"` of the `qmc` engines is not implemented, so SciPy's tests of it fail.
 - The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
   caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
   no warning of an integral that did not converge. A few tests of SciPy use it.

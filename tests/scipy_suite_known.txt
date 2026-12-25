@@ -3410,10 +3410,6 @@ stats.test_multicomp.TestDunnett::test_against_R_multicomp_glht[two-sided-case2]
 stats.test_multicomp.TestDunnett::test_warnings
 stats.test_multivariate.TestMatrixT::test_bad_input
 stats.test_multivariate.TestMultivariateT::test_against_analytical[3]
-stats.test_qmc.TestHalton::test_optimizers[lloyd-<lambda>]
-stats.test_qmc.TestLHS::test_optimizers[lloyd-<lambda>]
-stats.test_qmc.TestPoisson::test_optimizers[lloyd-<lambda>]
-stats.test_qmc.TestSobol::test_optimizers[lloyd-<lambda>]
 stats.test_rank.TestRankData::test_rankdata_object_string
 stats.test_stats.TestFisherExact::test_resampling_2x2
 stats.test_stats.TestKSTwoSamples::testLargeBoth[numpy]

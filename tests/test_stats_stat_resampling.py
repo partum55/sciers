@@ -191,3 +191,10 @@ def test_paired_samples_along_an_axis():
         ours = getattr(O, name)(nm.asarray(x.tolist()), nm.asarray(x.tolist()), method=O.PermutationMethod(99, rng=1))
         theirs = getattr(S, name)(x, x, method=S.PermutationMethod(99, rng=1))
         np.testing.assert_allclose(np.asarray(ours.pvalue.tolist()), theirs.pvalue)
+
+
+def test_wilcoxon_of_many_positive_differences():
+    """The exact distribution of 2999 differences, whose p-value is below the smallest double."""
+    found = O.wilcoxon(nm.arange(1.0, 3000.0), method="exact")
+    assert str(float(found.statistic)) == "0.0"
+    assert found.pvalue == 0
