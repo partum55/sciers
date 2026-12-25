@@ -615,7 +615,12 @@ class vonmises_gen(rv_continuous):
         return kappa >= 0
 
     def _rvs(self, kappa, size=None, random_state=None):
-        return random_state.vonmises(0.0, kappa, size=size)
+        # The sampler of ``RandomState`` does not end where the square of ``kappa`` overflows. That far out the
+        # distribution is normal, of variance ``1 / kappa``, so the draws of a smaller ``kappa`` are scaled.
+        capped = _nm.minimum(kappa, 1e15)
+        with _nm.errstate(divide="ignore"):
+            narrower = _nm.where(kappa > 1e15, _nm.sqrt(1e15 / _nm.asarray(kappa)), 1.0)
+        return random_state.vonmises(0.0, capped, size=size) * narrower
 
     def rvs(self, *args, **kwds):
         return _nm.mod(super().rvs(*args, **kwds) + _nm.pi, 2 * _nm.pi) - _nm.pi

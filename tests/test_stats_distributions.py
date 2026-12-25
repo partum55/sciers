@@ -517,3 +517,9 @@ def test_tails_and_special_shapes():
     assert np.isnan(st.nct.mean(0.9, 0.3))
     assert np.array(st.skewnorm.pdf(0.3, 0)) == np.array(st.norm.pdf(0.3))
     assert st.norminvgauss.isf(st.norminvgauss.sf(0.0, 1, 0.5), 1, 0.5) == 0.0
+
+
+@pytest.mark.parametrize("kappa", [1e300, np.inf])
+def test_von_mises_sample_of_huge_concentration(kappa):
+    # The legacy sampler, as NumPy's, draws here without end.
+    assert np.abs(np.array(st.vonmises.rvs(kappa, size=5, random_state=1))).max() < 1e-100
