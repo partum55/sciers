@@ -990,8 +990,6 @@ The distributions and multivariate functions differ from SciPy's in the last dig
 Not yet implemented:
 
 - `optimization="lloyd"` of the `qmc` engines, which needs Qhull.
-- `anderson` with `dist="weibull_min"`.
-- `ks_1samp`, `kstest` and `cramervonmises` of a distribution name that `sciers.stats` does not have, but `"norm"`.
 - Complex data, but in `binned_statistic*`.
 - `gaussian_kde.integrate_box` in two or more dimensions.
 - `longdouble`, which numers does not have.

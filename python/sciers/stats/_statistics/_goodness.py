@@ -217,8 +217,8 @@ def cramervonmises_2samp(x, y, method="auto", *, axis=0, nan_policy="propagate",
 class _AndersonFit:
     """The distribution that :func:`anderson` fitted: its parameters."""
 
-    def __init__(self, loc, scale):
-        self.params = FitParams(loc, scale)
+    def __init__(self, params):
+        self.params = params
         self.success = True
         self.message = "`anderson` successfully fit the distribution to the data."
 
@@ -226,9 +226,70 @@ class _AndersonFit:
         return f"FitResult(params={self.params!r}, success={self.success}, message={self.message!r})"
 
 
+# the critical values of Lockhart and Stephens (1994) for the Weibull distribution of shape `m`, from SciPy: a row for
+# each `1 / m` of 0, 0.05, ..., 0.5, a column for each of the levels
+_WEIBULL_CRITICAL = ((0.292, 0.395, 0.467, 0.522, 0.617, 0.711, 0.836, 0.931),
+                     (0.295, 0.399, 0.471, 0.527, 0.623, 0.719, 0.845, 0.941),
+                     (0.298, 0.403, 0.476, 0.534, 0.631, 0.728, 0.856, 0.954),
+                     (0.301, 0.408, 0.483, 0.541, 0.640, 0.738, 0.869, 0.969),
+                     (0.305, 0.414, 0.490, 0.549, 0.650, 0.751, 0.885, 0.986),
+                     (0.309, 0.421, 0.498, 0.559, 0.662, 0.765, 0.902, 1.007),
+                     (0.314, 0.429, 0.508, 0.570, 0.676, 0.782, 0.923, 1.030),
+                     (0.320, 0.438, 0.519, 0.583, 0.692, 0.802, 0.947, 1.057),
+                     (0.327, 0.448, 0.532, 0.598, 0.711, 0.824, 0.974, 1.089),
+                     (0.334, 0.469, 0.547, 0.615, 0.732, 0.850, 1.006, 1.125),
+                     (0.342, 0.472, 0.563, 0.636, 0.757, 0.879, 1.043, 1.167))
+_WEIBULL_LEVELS = (0.5, 0.75, 0.85, 0.9, 0.95, 0.975, 0.99, 0.995)
+_WeibullParams = bunch("FitParams", "c loc scale")
+
+
+def _anderson_weibull(x):
+    """The statistic of :func:`anderson` for ``"weibull_min"``, its critical values and the fitted parameters."""
+    from ... import optimize, stats
+
+    n = x.size
+    if n < 10:
+        warnings.warn("Critical values of the test statistic are given for the asymptotic distribution. These may not "
+                      "be accurate for samples with fewer than 10 observations. Consider using "
+                      "`scipy.stats.monte_carlo_test`.", stacklevel=3)
+    m, u, _ = stats.weibull_min.fit(x)
+    advice = ("Maximum likelihood estimation is known to be challenging for the three-parameter Weibull distribution. "
+              "Consider performing a custom goodness-of-fit test using `scipy.stats.monte_carlo_test`.")
+    if _nm.allclose(u, _nm.min(x)) or m < 1:
+        raise ValueError("Maximum likelihood estimation has converged to a solution in which the location is equal to "
+                         "the minimum of the data, the shape parameter is less than 2, or both. The table of critical "
+                         "values in [7] does not include this case. " + advice)
+
+    def conditions(p):  # the derivatives by shape and location, with the best scale
+        m, u = p
+        d = x - u
+        powers = d**m
+        return [1 / m - (powers * _nm.log(d)).sum() / powers.sum() + _nm.log(d).sum() / n,
+                (m - 1) / m * (d**-1.0).sum() - n * (d**(m - 1)).sum() / powers.sum()]
+
+    failed = ("An error occurred while fitting the Weibull distribution to the data, so `anderson` cannot continue. "
+              + advice)
+    try:
+        with _nm.errstate(over="raise", invalid="raise"):
+            root = optimize.root(conditions, [m, u])
+    except (FloatingPointError, ValueError) as error:
+        raise ValueError(failed) from error
+    if not root.success:
+        raise ValueError(failed)
+    m, u = root.x
+    s = (((x - u)**m).sum() / n)**(1 / m)
+    y = _nm.sort(x)
+    logcdf, logsf = stats.weibull_min.logcdf(y, m, u, s), stats.weibull_min.logsf(y, m, u, s)
+    statistic = -n - ((2 * _nm.arange(1, n + 1) - 1.0) / n * (logcdf + logsf[::-1])).sum()
+    grid = _nm.linspace(0, 0.5, len(_WEIBULL_CRITICAL))
+    critical = _nm.asarray([_nm.interp(1 / m, grid, column) for column in _nm.asarray(_WEIBULL_CRITICAL).T])
+    # rounded up, so as to reject no sooner than the table does
+    return statistic, _nm.round(critical + 0.0005, decimals=3), _WeibullParams(m, u, s)
+
+
 def anderson(x, dist="norm", *, method=None):
     """The Anderson-Darling statistic of ``x`` against a fitted distribution: ``"norm"``, ``"expon"``, ``"logistic"``,
-    ``"gumbel_r"`` or ``"gumbel_l"`` (``"gumbel"``, ``"extreme1"``).
+    ``"gumbel_r"``, ``"gumbel_l"`` (``"gumbel"``, ``"extreme1"``) or ``"weibull_min"``.
 
     With ``method="interpolate"`` the result has a p-value read from the critical values; without it, the critical
     values and their significance levels.
@@ -236,9 +297,7 @@ def anderson(x, dist="norm", *, method=None):
     dist = dist.lower()
     if dist in ("extreme1", "gumbel"):
         dist = "gumbel_l"
-    if dist == "weibull_min":
-        raise NotImplementedError("dist='weibull_min' is not supported yet")
-    if dist not in ("norm", "expon", "gumbel_l", "gumbel_r", "logistic"):
+    if dist not in ("norm", "expon", "gumbel_l", "gumbel_r", "logistic", "weibull_min"):
         raise ValueError("Invalid distribution; dist must be in {'norm', 'expon', 'gumbel_l', 'gumbel_r', 'logistic', "
                          "'weibull_min'}.")
     simulated = isinstance(method, MonteCarloMethod)
@@ -249,13 +308,19 @@ def anderson(x, dist="norm", *, method=None):
         raise ValueError("`x` must be one-dimensional")
     if x.size == 0:
         raise ValueError("`x` must not be empty")
-    statistic, loc, scale, critical, levels = _rs.anderson(x.tolist(), dist)
+    if dist == "weibull_min":
+        statistic, critical, params = _anderson_weibull(x)
+        levels = _nm.asarray(_WEIBULL_LEVELS)
+        probabilities = 1 - levels
+    else:
+        statistic, loc, scale, critical, levels = _rs.anderson(x.tolist(), dist)
+        critical, levels = _nm.asarray(critical), _nm.asarray(levels)
+        probabilities, params = levels / 100, FitParams(loc, scale)
     statistic = _nm.float64(statistic)
-    critical, levels = _nm.asarray(critical), _nm.asarray(levels)
     if simulated:
         return SignificanceResult(statistic, _anderson_simulated(x, dist, method))
     if method == "interpolate":
-        return SignificanceResult(statistic, _nm.float64(_nm.interp(statistic, critical, levels / 100)))
+        return SignificanceResult(statistic, _nm.float64(_nm.interp(statistic, critical, probabilities)))
     warnings.warn("As of SciPy 1.17, users must choose a p-value calculation method by providing the `method` "
                   "parameter. `method='interpolate'` interpolates the p-value from pre-calculated tables; `method` "
                   "may also be an instance of `MonteCarloMethod` to approximate the p-value via Monte Carlo "
@@ -263,7 +328,7 @@ def anderson(x, dist="norm", *, method=None):
                   "attributes `critical_value`, `significance_level`, or `fit_result`. Beginning in 1.19.0, these "
                   "other attributes will no longer be available, and a p-value will always be computed according to "
                   "one of the available `method` options.", FutureWarning, stacklevel=2)
-    return AndersonResult(statistic, critical, levels, fit_result=_AndersonFit(loc, scale))
+    return AndersonResult(statistic, critical, levels, fit_result=_AndersonFit(params))
 
 
 def _anderson_simulated(x, dist, method):

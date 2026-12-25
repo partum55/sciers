@@ -52,6 +52,23 @@ def test_fit(method):
     close(ours.nllf(), theirs.nllf(), rtol=1e-5)
 
 
+def test_anderson_weibull():
+    data = np.random.default_rng(3).weibull(3.5, 60) + 1
+    ours = O.anderson(nm.asarray(data), "weibull_min", method="interpolate")
+    theirs = S.anderson(data, "weibull_min", method="interpolate")
+    close(ours.statistic, theirs.statistic, rtol=1e-6)
+    close(ours.pvalue, theirs.pvalue, rtol=1e-6)
+    with pytest.warns(FutureWarning):
+        ours, theirs = O.anderson(nm.asarray(data), "weibull_min"), S.anderson(data, "weibull_min")
+    close(ours.critical_values, theirs.critical_values)
+    close(ours.significance_level, theirs.significance_level)
+    close(ours.fit_result.params, theirs.fit_result.params, rtol=1e-5)
+    method = O.MonteCarloMethod(n_resamples=20, rng=1)
+    assert 0 < O.anderson(nm.asarray(data), "weibull_min", method=method).pvalue <= 1
+    with pytest.raises(ValueError, match="converged to a solution"):
+        O.anderson(nm.asarray(np.random.default_rng(1).exponential(size=30)), "weibull_min", method="interpolate")
+
+
 def test_fit_discrete_and_bounds():
     ours = O.fit(O.poisson, nm.asarray(K), [(0, 20)])
     theirs = S.fit(S.poisson, K, [(0, 20)])

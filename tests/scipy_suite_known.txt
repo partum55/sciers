@@ -3423,8 +3423,6 @@ stats.test_kdeoth::test_kde_output_dtype[float32-float128]
 stats.test_kdeoth::test_kde_output_dtype[float64-float128]
 stats.test_kdeoth::test_kde_output_dtype[int32-float128]
 stats.test_kdeoth::test_kde_output_dtype[int64-float128]
-stats.test_morestats.TestAnderson::test_weibull_warning_error
-stats.test_morestats.TestAndersonMethod::test_interpolate_saturation[weibull_min]
 stats.test_morestats.TestAnsari::test_alternative_exact[numpy]
 stats.test_morestats.TestBinomTest::test_boost_overflow_raises
 stats.test_morestats.TestWilcoxon::test_wilcoxon_axis_broadcasting_errors_gh22051[numpy]
