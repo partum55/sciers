@@ -15,6 +15,7 @@ from ._base import (
     LinearConstraint,
     NonlinearConstraint,
     OptimizeResult,
+    _ComplexStep,
     _compressed,
     _floats,
     _limit,
@@ -95,7 +96,7 @@ def _second(hess, what="hess"):
     if isinstance(hess, str) and hess in _FD_METHODS:
         return hess, None
     if hess == "cs":
-        _steps(hess)
+        raise NotImplementedError(f"the complex step ('cs') of `{what}` is not implemented")
     raise ValueError(f"`{what}` must be either callable, HessianUpdateStrategy or one of {_FD_METHODS}.")
 
 
@@ -116,7 +117,10 @@ def _passed(con, n):
         if callable(jac):
             exact = jac
             jac = lambda x: _for_core(exact(x))
-        elif jac in _FD_METHODS or jac == "cs":
+        elif jac == "cs":
+            step = _ComplexStep(lambda z: _nm.atleast_1d(fun(z)).ravel(), con.finite_diff_rel_step)
+            jac = lambda x: _for_core(step(x))
+        elif jac in _FD_METHODS:
             steps = _steps(jac, rel_step=con.finite_diff_rel_step)
             jac = None
             if con.finite_diff_jac_sparsity is not None:
@@ -181,7 +185,7 @@ def trust_constr(f, x0, jac, hess, hessp, args, bounds, constraints, callback, o
         def gradient(x):
             return _nm.atleast_1d(_nm.asarray(exact(x), dtype=float)).ravel()
     else:
-        how = jac if isinstance(jac, str) and jac in (*_FD_METHODS, "cs") else "2-point"
+        how = jac if isinstance(jac, str) and jac in _FD_METHODS else "2-point"
         gradient, steps = None, _steps(how, rel_step=rel_step)
     if hess is None:
         hess = None if callable(hessp) else BFGS()

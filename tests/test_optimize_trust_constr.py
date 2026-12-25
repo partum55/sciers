@@ -155,7 +155,7 @@ def test_reports(name, verbose, capsys):
 
 
 @pytest.mark.parametrize("kwargs, error", [
-    ({"hess": "cs"}, NotImplementedError),
+    ({"hess": "cs"}, ValueError),
     ({"hess": 1}, ValueError),
     ({"options": {"unknown": 1}}, TypeError),
     ({"bounds": [(1, 0), (0, 1)]}, ValueError),

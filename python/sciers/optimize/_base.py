@@ -159,8 +159,6 @@ def _limits(bounds, n):
 
 
 def _steps(method, abs_step=None, rel_step=None):
-    if method == "cs":
-        raise NotImplementedError("the complex step ('cs') is not implemented")
     if method not in _FD_METHODS:
         raise ValueError(f"Unknown method '{method}'.")
 
@@ -168,6 +166,49 @@ def _steps(method, abs_step=None, rel_step=None):
         return None if s is None else _nm.atleast_1d(_nm.asarray(s, dtype=float)).tolist()
 
     return method, several(abs_step), several(rel_step)
+
+
+class _ComplexStep:
+    """The derivative of ``f`` by the complex step, ``Im f(x + ih) / h``: exact to rounding where ``f`` is analytic.
+
+    Called as ``f`` is; ``calls`` counts the calls of ``f``.
+    """
+
+    def __init__(self, f, rel_step=None):
+        self.f, self.rel_step, self.calls = f, rel_step, 0
+
+    def __call__(self, x, *args, **kwargs):
+        x = _nm.atleast_1d(_nm.asarray(x, dtype=float))
+        values = x.tolist()
+        signs = [1.0 if v >= 0 else -1.0 for v in values]
+        steps = [_STEP * sign * max(1.0, abs(v)) for sign, v in zip(signs, values, strict=True)]
+        if self.rel_step is not None:
+            given = _floats(self.rel_step, len(values), "`rel_step`")
+            relative = (r * sign * abs(v) for r, sign, v in zip(given, signs, values, strict=True))
+            steps = [h if v + h != v else default for h, v, default in zip(relative, values, steps, strict=True)]
+        columns = []
+        for i, h in enumerate(steps):
+            z = x.astype(complex)
+            z[i] += 1j * h
+            self.calls += 1
+            columns.append(_nm.asarray(self.f(z, *args, **kwargs)).imag / h)
+        return _nm.stack(columns, axis=-1)
+
+
+class _ProductByStep:
+    """The product of the Hessian with ``p``, by a complex step of the gradient along ``p``; ``calls`` counts them."""
+
+    def __init__(self, gradient):
+        self.gradient, self.calls = gradient, 0
+
+    def __call__(self, x, p, *args):
+        x, p = _nm.asarray(x, dtype=float), _nm.asarray(p, dtype=float)
+        length = float(_nm.linalg.norm(p))
+        if length == 0:
+            return _nm.zeros_like(x)
+        h = _STEP / length
+        self.calls += 1
+        return _nm.asarray(self.gradient(x + 1j * h * p, *args)).imag / h
 
 
 def _unknown(options):
@@ -719,6 +760,18 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
     key = name.lower()
     if key not in _CODES:
         raise ValueError(f"Unknown solver {method}")
+    if isinstance(jac, str) and jac == "cs":
+        if key in ("newton-cg", *_REGION):
+            jac = None  # as SciPy, which has no differences for these
+        elif key in ("bfgs", "cg", "l-bfgs-b", "tnc", "slsqp", "trust-constr"):
+            if isinstance(hess, str) and hess in (*_FD_METHODS, "cs"):
+                raise ValueError("Whenever the gradient is estimated via finite-differences, we require the Hessian to "
+                                 "be estimated using one of the quasi-Newton strategies.")
+            derivative = _ComplexStep(fun, (options or {}).get("finite_diff_rel_step"))
+            result = minimize(fun, x0, args, method, derivative, hess, hessp, bounds, constraints, tol, callback,
+                              options)
+            result.nfev += derivative.calls
+            return result
     x0 = _nm.atleast_1d(_nm.asarray(x0))
     if x0.ndim != 1:
         raise ValueError("'x0' must only have one dimension.")
@@ -737,6 +790,13 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
     if jac is True:
         memo = _Memo(fun)
         fun, jac = memo.value, memo.derivative
+    if isinstance(hess, str) and hess == "cs" and key in ("newton-cg", "trust-constr", "trust-ncg", "trust-krylov"):
+        if not callable(jac):
+            raise ValueError("The complex step of the Hessian needs the gradient as a function.")
+        product = _ProductByStep(jac)
+        result = minimize(fun, x0, args, method, jac, None, product, bounds, constraints, tol, callback, options)
+        result.njev += product.calls
+        return result
     if key in ("cobyla", "cobyqa"):
         from ._derivative_free import cobyla, cobyqa
 
@@ -1264,6 +1324,13 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
         operator[:] = [_aslinearoperator(j)]
         return operator[0]
 
+    complex_step = isinstance(jac, str) and jac == "cs"
+    if complex_step:
+        jac = _ComplexStep(fun, diff_step)
+        if jac_sparsity is not None:
+            # ponytail: a call for each variable, where one for each group of columns would do.
+            entries = _nm.asarray(_dense(jac_sparsity)) != 0
+            step, jac = jac, lambda x, *a, **k: _csr_array(step(x, *a, **k) * entries)
     exact = derivative if callable(jac) else None
     steps = _steps("2-point" if exact else jac, rel_step=diff_step)
     structure = None
@@ -1285,7 +1352,7 @@ def least_squares(fun, x0, jac="2-point", bounds=(-_math.inf, _math.inf), method
         grad = jacobian.T @ r
         d = {"x": d["x"], "cost": 0.5 * float(r @ r), "fun": r, "jac": jacobian, "grad": grad,
              "optimality": float(abs(grad).max()), "active_mask": _nm.zeros(n, dtype=int), "nfev": d["nfev"],
-             "njev": d["njev"] if exact else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
+             "njev": d["njev"] if exact and not complex_step else None, "status": {1: 2, 2: 3, 3: 4, 4: 1}.get(d["info"], 0)}
     else:
         stop = None if callback is None else _Stop(callback, "cost")
         if method == "dogbox" and tr_solver == "lsmr" and "regularize" in tr_options:

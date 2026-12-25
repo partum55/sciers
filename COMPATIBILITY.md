@@ -169,6 +169,9 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` without a Hessian** does not compute the gradient at a point again, so its `njev` is lower. It takes
   `jac='2-point'`, which SciPy refuses.
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
+- **The complex step (`'cs'`)** asks for one variable at a time, also with `jac_sparsity`. The calls that a Hessian
+  product makes are counted in `njev`, a few off SciPy's count. Where `TNC` takes differences of such a gradient, the
+  path differs with its last digit.
 - **`least_squares(method='dogbox')`** gives the gradient of all variables in `grad` when a rejected step ends the
   run; SciPy then has zeros for the variables on a bound. With `tr_solver='lsmr'`, what `x0` of LSMR holds for those
   variables does not enter its products.
@@ -270,7 +273,7 @@ Assignments:
 ### Not yet implemented
 
 `tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
-`toms748`; the complex step (`'cs'`); `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
+`toms748`; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and `x0=` with `method='revised simplex'`; the global
 optimizers; and the legacy `fmin` functions.
 
 ## `integrate`
