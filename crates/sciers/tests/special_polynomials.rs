@@ -79,3 +79,22 @@ fn legendre() {
     near(p.0 * dq[3].re - p.1 * q[3].re, 1.0 / (1.0 - x * x), 1e-13);
     near(sp::lpmv(1.0, 1.0, x), -(1.0 - x * x).sqrt(), 1e-15);
 }
+
+#[test]
+fn parabolic_cylinder() {
+    // `D_2(x) = (x^2 - 1) e^{-x^2/4}`, and the Wronskians of DLMF 12.2.
+    for x in [-6.0, -0.5, 1.5, 7.0] {
+        near(
+            sp::pbdv(2.0, x).0,
+            (x * x - 1.0) * (-x * x / 4.0).exp(),
+            1e-12,
+        );
+        let (d, dd) = sp::pbdv(0.3, x);
+        let (v, dv) = sp::pbvv(0.3, x);
+        near(d * dv - dd * v, (2.0 / std::f64::consts::PI).sqrt(), 1e-9);
+    }
+    // The solutions `W(a, x)` and `W(a, -x)` have the Wronskian 1.
+    let (w, dw) = sp::pbwa(1.5, 2.0);
+    let (m, dm) = sp::pbwa(1.5, -2.0);
+    near(-w * dm - dw * m, 1.0, 1e-12);
+}

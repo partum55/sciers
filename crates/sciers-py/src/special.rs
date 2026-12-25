@@ -122,6 +122,13 @@ fn lqmn(py: Python<'_>, m: usize, n: usize, z: Arg) -> Pair<'_> {
     pair(py, r)
 }
 
+/// `D_0(z)` to `D_{+-n}(z)` and their derivatives.
+#[pyfunction]
+fn pbdn(py: Python<'_>, n: i64, re: f64, im: f64) -> Pair<'_> {
+    let r = py.detach(|| special::pbdn_arrays(n, re, im));
+    pair(py, r)
+}
+
 fn array<T: Item>(py: Python<'_>, values: Vec<T>) -> Out<'_> {
     let len = values.len();
     let array = Array::from_vec(values, &[len]).map_err(|e| to_py(py, e))?;
@@ -197,5 +204,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(softmax, &m)?)?;
     m.add_function(wrap_pyfunction!(gauss_points, &m)?)?;
     m.add_function(wrap_pyfunction!(lqmn, &m)?)?;
+    m.add_function(wrap_pyfunction!(pbdn, &m)?)?;
     Ok(m)
 }

@@ -42,6 +42,7 @@ mod kolmogorov;
 mod legendre;
 mod noncentral;
 mod orthogonal;
+mod parabolic;
 mod reduce;
 mod struve;
 mod wright;
@@ -109,6 +110,7 @@ pub use orthogonal::{
     eval_genlaguerre, eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre,
     eval_sh_chebyt, eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
 };
+pub use parabolic::{cpbdn, pbdn_arrays, pbdv, pbvv, pbwa};
 pub use reduce::{log_softmax, logsumexp, softmax};
 pub use struve::{besselpoly, modstruve, struve};
 pub use wright::{cwrightomega, log_wright_bessel, wright_bessel, wrightomega};
@@ -482,6 +484,21 @@ impl Function {
                 x[2]
             )),
             "lpmv" => Three(lpmv),
+            "pbdv" => Function::Real {
+                args: 2,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = pbdv(x[0], x[1]),
+            },
+            "pbvv" => Function::Real {
+                args: 2,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = pbvv(x[0], x[1]),
+            },
+            "pbwa" => Function::Real {
+                args: 2,
+                results: 2,
+                f: |x, y| (y[0], y[1]) = pbwa(x[0], x[1]),
+            },
             "jve" => Two(jve),
             "yve" => Two(yve),
             // Complex also of real arguments.

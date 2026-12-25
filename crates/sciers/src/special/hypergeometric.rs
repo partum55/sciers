@@ -277,8 +277,8 @@ fn hyp1f1_large(a: f64, b: f64, z: c64) -> Value {
 }
 
 /// `1F1` by the best of its series, Kummer's transformation of it and its asymptotic expansion.
-fn hyp1f1_value(a: f64, b: f64, z: c64) -> c64 {
-    let value = |v: Value, extra: c64| scaled(v.v, extra + real(v.ln));
+fn hyp1f1_value(a: f64, b: f64, z: c64, shift: f64) -> c64 {
+    let value = |v: Value, extra: c64| scaled(v.v, extra + real(v.ln + shift));
     if whole(a) && a <= 0.0 && a >= -1e4 {
         let s = series(&[a], &[b], z);
         if s.err < 1e-13 || z.im != 0.0 || z.re <= 0.0 {
@@ -312,7 +312,7 @@ fn hyp1f1_value(a: f64, b: f64, z: c64) -> c64 {
             (ba, -z.re, z.re)
         };
         if a < -1.0 && a >= -1e6 {
-            return recur_a(a, b, x, extra);
+            return recur_a(a, b, x, extra + shift);
         }
     }
     if best.0.err > 1e-2 {
@@ -371,7 +371,16 @@ pub fn chyp1f1(a: f64, b: f64, z: c64) -> c64 {
             _ => nan(),
         };
     }
-    hyp1f1_value(a, b, z)
+    hyp1f1_value(a, b, z, 0.0)
+}
+
+/// `M(a, b, x) exp(shift)`, also where `M` alone is beyond the range of numbers. `b` is not a
+/// pole.
+pub(super) fn hyp1f1_scaled(a: f64, b: f64, x: f64, shift: f64) -> f64 {
+    if a == 0.0 || x == 0.0 {
+        return shift.exp();
+    }
+    hyp1f1_value(a, b, real(x), shift).re
 }
 
 /// `scipy.special.hyp1f1` of real numbers.

@@ -201,3 +201,52 @@ def test_legendre_errors():
             call()
     assert np.isnan(so.legendre_p(10**12, 0.5))
     assert np.isnan(so.lpmv(1, 1e12, 0.5))
+
+
+def test_parabolic_cylinder():
+    v, x = rng.uniform(-10, 10, 200), rng.uniform(-5, 5, 200)
+    for name in ("pbdv", "pbvv"):
+        for q in (x, np.round(x)):
+            for ours, theirs in zip(getattr(so, name)(nm.asarray(np.round(v)), nm.asarray(q)),
+                                    getattr(sp, name)(np.round(v), q)):
+                close(ours, theirs, rtol=1e-7, atol=1e-12)
+    # Against mpmath: SciPy loses digits or has no value here.
+    close(so.pbdv(2.5, -6.0)[0], -52.762671012174404, rtol=1e-11)
+    a = rng.uniform(-3, 3, 200)
+    for ours, theirs in zip(so.pbwa(nm.asarray(a), nm.asarray(x)), sp.pbwa(a, x)):
+        close(ours, theirs, rtol=1e-9)
+    assert np.isnan(so.pbwa(6.0, 1.0)[0])
+
+
+@pytest.mark.parametrize("v", [3.5, -3.5, 0.5, -0.5, 0, 1, -3, 2, 4.25])
+def test_parabolic_sequences(v):
+    for name in ("pbdv_seq", "pbvv_seq"):
+        ours, theirs = getattr(so, name)(v, 1.3), getattr(sp, name)(v, 1.3)
+        close(ours[0], theirs[0], rtol=1e-10)
+        # SciPy leaves the last derivative 0 for some negative `v`.
+        close(ours[1][:1], theirs[1][:1], rtol=1e-10)
+
+
+def test_parabolic_complex_sequences():
+    for z in (1.3 + 0j, -0.7 + 2j, 2 + 1j, 0.05 + 3j, 6 + 2j):
+        # SciPy's values of a positive `n` are wrong for complex `z`: `D_0(2 + 1j)` comes out real.
+        for n in (0, 1, 2, 5, -1) if z.imag == 0 else ():
+            ours, theirs = so.pbdn_seq(n, z), sp.pbdn_seq(n, z)
+            close(ours[0], theirs[0], rtol=1e-9)
+            close(ours[1], theirs[1], rtol=1e-9)
+        d, slopes = (np.asarray(a) for a in so.pbdn_seq(6, z))
+        close(d[0], np.exp(-z * z / 4), rtol=1e-13, atol=0)
+        for k in range(1, 6):
+            close(d[k + 1], z * d[k] - k * d[k - 1], rtol=1e-11, atol=0)
+            close(slopes[k], k * d[k - 1] - z / 2 * d[k], rtol=1e-11, atol=0)
+        # SciPy's values of a negative `n` are wrong for complex `z`: against `D_-1` of erfc and the recurrence.
+        d = np.asarray(so.pbdn_seq(-6, z)[0])
+        assert len(d) == 7
+        close(d[1], np.sqrt(np.pi / 2) * np.exp(z * z / 4) * sp.erfc(z / np.sqrt(2)), rtol=1e-11, atol=0)
+        for k in range(1, 6):
+            close(z * d[k] + k * d[k + 1], d[k - 1], rtol=1e-11, atol=0)
+    with pytest.raises(ValueError):
+        so.pbdn_seq(1.5, 1j)
+    for call in (lambda: so.pbdn_seq(10**15, 1j), lambda: so.pbdv_seq(1e15, 1.0)):
+        with pytest.raises((MemoryError, ValueError)):
+            call()
