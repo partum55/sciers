@@ -42,7 +42,7 @@ fn deviance(a: f64, mu: f64, ratio: f64) -> f64 {
 }
 
 /// `x^a * exp(-x) / gamma(a)`
-fn gamma_prefix(a: f64, x: f64) -> f64 {
+pub(super) fn gamma_prefix(a: f64, x: f64) -> f64 {
     if a < 150.0 && x < 700.0 && a * x.ln() < 700.0 && a * x.ln() > -700.0 {
         return x.powf(a) * (-x).exp() * rgamma(a);
     }
@@ -231,7 +231,7 @@ fn gamma_uniform(a: f64, mu: f64) -> (f64, f64) {
 }
 
 /// Both incomplete gamma functions, for all arguments.
-fn gamma_both(a: f64, x: f64) -> (f64, f64) {
+pub(super) fn gamma_both(a: f64, x: f64) -> (f64, f64) {
     if a.is_nan() || x.is_nan() || a < 0.0 || x < 0.0 {
         return (f64::NAN, f64::NAN);
     }
@@ -382,7 +382,7 @@ pub fn gammainccinv(a: f64, q: f64) -> f64 {
 }
 
 /// `x^a * y^b / beta(a, b)` for `y = 1 - x`.
-fn beta_prefix(a: f64, b: f64, x: f64, y: f64) -> f64 {
+pub(super) fn beta_prefix(a: f64, b: f64, x: f64, y: f64) -> f64 {
     let n = a + b;
     let least = a.min(b);
     if n < 150.0 && least < 10.0 || least < 1.0 {
@@ -521,7 +521,7 @@ fn beta_both(a: f64, b: f64, x: f64) -> (f64, f64) {
     beta_split(a, b, x, 1.0 - x)
 }
 
-fn beta_split(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
+pub(super) fn beta_split(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     let bad = (f64::NAN, f64::NAN);
     if a.is_nan() || b.is_nan() || !(0.0..=1.0).contains(&x) || a < 0.0 || b < 0.0 {
         return bad;

@@ -64,9 +64,9 @@ def test_least_squares(kind, options):
     x0 = np.linspace(-0.5, -0.1, N)
     ours, theirs = KINDS[kind]
     r, r2 = so.least_squares(broyden, x0, **ours, **options), sp.least_squares(broyden, x0, **theirs, **options)
-    # Where the steps end is sensitive to rounding, in SciPy alone already: a call more or less.
+    # Where the steps end is sensitive to rounding, in SciPy alone already: 25 or 27 calls by the kernels of its BLAS.
     assert r.status == r2.status
-    assert abs(r.nfev - r2.nfev) <= 1
+    assert abs(r.nfev - r2.nfev) <= 2
     assert r.cost == pytest.approx(r2.cost, rel=1e-6, abs=1e-12)
     np.testing.assert_allclose(np.asarray(r.x), r2.x, atol=1e-4)
     np.testing.assert_allclose(dense(r.jac), dense(r2.jac), atol=1e-3)

@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "sciers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "faer",
  "numers",
@@ -985,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "sciers-py"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "numers",
  "numers-pyo3",

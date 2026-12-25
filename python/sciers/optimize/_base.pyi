@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from numers import Array
 
-from .sparse import sparray, spmatrix
+from ..sparse import sparray, spmatrix
 
 type _ArrayLike = Any
 type _Args = tuple[Any, ...]

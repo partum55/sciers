@@ -1,5 +1,6 @@
 """``sciers.special`` against ``scipy.special``."""
 
+import cmath
 import math
 
 import numers as nm
@@ -119,8 +120,6 @@ def test_polynomials(name):
     ours, theirs = getattr(so, name)(n, *POLYNOMIALS[name], x), getattr(sp, name)(n, *POLYNOMIALS[name], x)
     size = np.abs(theirs).max(axis=1, keepdims=True)
     np.testing.assert_allclose(np.asarray(ours) / size, theirs / size, atol=1e-13)
-    with pytest.raises(NotImplementedError, match="not integers"):
-        getattr(so, name)(2.5, *POLYNOMIALS[name], x)
 
 
 RULES = {
@@ -172,7 +171,7 @@ def test_special_arguments(name):
 @pytest.mark.parametrize("name", [n for n in so.__all__ if isinstance(getattr(sp, n), np.ufunc)])
 def test_nan(name):
     y = getattr(so, name)(*[np.nan] * getattr(sp, name).nin)
-    assert all(math.isnan(v) for v in (y if isinstance(y, tuple) else [y]))
+    assert all(cmath.isnan(v) for v in (y if isinstance(y, tuple) else [y]))
 
 
 def test_infinities():
@@ -205,7 +204,7 @@ def test_dtypes_and_shapes():
 
 
 def test_complex_arguments():
-    for f in (so.gamma, so.erf, so.exp1, so.logsumexp, so.sici):
+    for f in (so.logsumexp, so.zeta):
         with pytest.raises(NotImplementedError, match="complex"):
             f([1j])
     with pytest.raises(TypeError, match="complex"):
@@ -271,8 +270,12 @@ def test_stub_matches():
     import ast
     import pathlib
 
-    stub = ast.parse(pathlib.Path(so.__file__).with_suffix(".pyi").read_text())
-    names = {node.name for node in stub.body if isinstance(node, ast.FunctionDef)}
-    names |= {node.target.id for node in stub.body if isinstance(node, ast.AnnAssign)}
+    names = set()
+    for path in pathlib.Path(so.__file__).parent.glob("*.pyi"):
+        for node in ast.parse(path.read_text()).body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+                names.add(node.name)
+            elif isinstance(node, ast.AnnAssign):
+                names.add(node.target.id)
     assert set(so.__all__) == names
     assert all(getattr(so, name).__doc__ for name in so.__all__)

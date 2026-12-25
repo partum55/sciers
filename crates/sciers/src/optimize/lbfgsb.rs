@@ -504,6 +504,7 @@ pub fn lbfgsb(
         corrections: Some((rows(&m.s)?, rows(&m.y)?)),
         simplex: None,
         directions: None,
+        hess: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,

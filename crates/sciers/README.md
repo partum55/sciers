@@ -29,7 +29,7 @@ let x = linalg::solve(&a, &b)?;
 ```
 
 - **Built on `numers::Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) directly rather than `ndarray`.
-- **SciPy's scope.** So far all of `scipy.fft`, `scipy.ndimage`, `scipy.signal` and `scipy.cluster`; distances, kd-trees and rotations from `scipy.spatial`; the solvers and decompositions of `scipy.linalg`; minimization, roots and least squares from `scipy.optimize`; `quad` and `solve_ivp` from `scipy.integrate`; the splines and interpolators of `scipy.interpolate`; and 126 functions of `scipy.special`; other modules follow.
+- **SciPy's scope.** So far all of `scipy.fft`, `scipy.ndimage`, `scipy.signal` and `scipy.cluster`; distances, kd-trees and rotations from `scipy.spatial`; the solvers and decompositions of `scipy.linalg`; all of `scipy.optimize` and `scipy.special`; `quad` and `solve_ivp` from `scipy.integrate`; and the splines and interpolators of `scipy.interpolate`; other modules follow.
 - **Pure Rust.** The same crate is the core of the `sciers` Python package.
 - **Powered by `faer` and `rayon`.** Shares dependency versions with `numers`.
 

@@ -3,11 +3,11 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 60,519
-that SciPy itself passes, sciers passes 49,260; 7,330 pass but also call functions that only SciPy has, 1,469 need what is
-listed as not implemented below, and 2,460 fail for known differences, most of them dtypes that numers does not have
-(`longdouble`, objects, swapped byte order) or that `overwrite_*` changes nothing. `tests/scipy_suite_known.txt` lists
-them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 67,191
+that SciPy itself passes, sciers passes 55,316; 6,943 pass but also call functions that only SciPy has, 1,571 need what is
+listed as not implemented below, and 3,361 fail for known differences, most of them dtypes that numers does not have
+(`longdouble`, objects, swapped byte order), that `overwrite_*` changes nothing, or that the functions of `special` are
+not NumPy ufuncs. `tests/scipy_suite_known.txt` lists them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
 ## `linalg`
 
@@ -139,13 +139,31 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | --- | --- | --- |
 | `minimize`: `BFGS`, `CG`, `Nelder-Mead`, `L-BFGS-B` | `bfgs`, `cg`, `nelder_mead`, `lbfgsb` | yes |
 | `minimize`: `SLSQP`, `Powell`, `Newton-CG`; `LinearConstraint`, `NonlinearConstraint` | `slsqp` with `Constraint`, `powell`, `newton_cg` | yes |
+| `minimize`: `dogleg`, `trust-ncg`, `trust-exact`, `trust-krylov` | `trust_region` with a `RegionMethod` | yes |
+| `minimize`: `trust-constr` | `trust_constr` with `RangeConstraint` | yes |
+| `minimize`: `COBYLA`; `fmin_cobyla` | `cobyla` | yes |
+| `minimize`: `COBYQA` | `cobyqa` with `LinearIntervals`, `NonlinearInterval` | yes |
+| `minimize`: `TNC`; `fmin_tnc` | `tnc` | yes |
+| `HessianUpdateStrategy`, `BFGS`, `SR1` | `HessianStrategy`, `QuasiNewtonHessian` | yes |
 | `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
-| `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
+| `brentq`, `brenth`, `ridder`, `bisect`, `toms748`, `newton`, `root_scalar` | the same, and `secant`, `newton_complex`, `newton_array` | yes |
+| `fixed_point` | the same | yes |
+| `differential_evolution`, `dual_annealing`, `basinhopping`, `brute` | the same; `brute` without its `finish` | yes |
+| `fmin`, `fmin_powell`, `fmin_bfgs`, `fmin_cg`, `fmin_ncg`, `fmin_l_bfgs_b`, `fmin_slsqp`, `fminbound`, `brent`, `golden` | the methods of `minimize` and `minimize_scalar` above | yes |
+| `direct` | the same | yes |
+| `shgo` | `shgo` with the `Shgo` trait, `sampling_method='simplicial'` only | yes |
+| `line_search` | `line_search_wolfe` | yes |
+| `rosen_hess`, `rosen_hess_prod`, `show_options` | no | yes |
+| `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
+| `root(method='df-sane')` | `df_sane` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
-| `least_squares`: `trf` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `levenberg` | yes |
-| `curve_fit` | use `levenberg` or `trf` | yes |
+| `least_squares`: `trf` and `dogbox` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `dogbox`, `levenberg` | yes |
+| `curve_fit` | use `levenberg`, `trf` or `dogbox` | yes |
 | `approx_fprime`, `check_grad`, `rosen`, `rosen_der`, `Bounds` | `approx_derivative`, `Bounds` | yes |
+| `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
+| `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
+| `isotonic_regression` | the same | yes |
 
 These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
 written anew from their papers: they find the same minima, in about as many steps.
@@ -160,6 +178,12 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` without a Hessian** does not compute the gradient at a point again, so its `njev` is lower. It takes
   `jac='2-point'`, which SciPy refuses.
 - **`lsq_linear(method='trf')`** goes on from the point that a shortened step leads to; SciPy 1.18 stays where it was.
+- **The complex step (`'cs'`)** asks for one variable at a time, also with `jac_sparsity`. The calls that a Hessian
+  product makes are counted in `njev`, a few off SciPy's count. Where `TNC` takes differences of such a gradient, the
+  path differs with its last digit.
+- **`least_squares(method='dogbox')`** gives the gradient of all variables in `grad` when a rejected step ends the
+  run; SciPy then has zeros for the variables on a bound. With `tr_solver='lsmr'`, what `x0` of LSMR holds for those
+  variables does not enter its products.
 - **`least_squares(verbose=2)` and `lsq_linear(verbose=2)`** print as `verbose=1` does. The callback of
   `least_squares` gets `x` and `cost`.
 - **With `tr_solver='lsmr'`, the steps are SciPy's but for rounding**, and where they end depends on it: a few calls
@@ -172,11 +196,128 @@ written anew from their papers: they find the same minima, in about as many step
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
 
+Roots of systems and of arrays:
+
+- **`newton` of an array does not count a NaN step as converged**, where SciPy returns the NaN as a root; it warns or
+  raises as for other failures. A scalar `fprime` or `fprime2` is broadcast over an array `x0`; SciPy raises `IndexError`.
+- **The solvers of large systems stop once both `x` and `f` hold a NaN**, and raise `NoConvergence`; SciPy goes on to
+  `maxiter` first.
+- **`KrylovJacobian` takes the methods of `sciers.sparse.linalg` by name** (or those functions), and of `inner_*` only
+  `inner_m`, `inner_restart`, `inner_rtol` and `inner_atol`.
+- **`df-sane` with `disp=True`** prints the norm only.
+
+Trust regions and Hessian update strategies:
+
+- **`trust-krylov` is written anew** (Lanczos vectors and the problem of their tridiagonal matrix), with the tolerances of
+  trlib but without its hot starts, so that it can take other steps where the model is not convex. `disp` prints nothing
+  of its inner iterations.
+- **Conjugate gradients stop after `20 n + 20` steps**, and the search of `trust-exact` after 100000, also where a
+  `maxiter` is larger. SciPy can go on for ever there, for example with NaN.
+- **The private classes and functions** of `_trustregion*.py`, which SciPy's tests of them use, are not there.
+- **`Newton-CG` with an update strategy** updates it from one iterate to the next only.
+- **With both `hess` and `hessp`**, `hessp` is used, and the result has no `hess`.
+
+`trust-constr`:
+
+- **The counts can be far from SciPy's where rounding leads the steps apart.** As SciPy does, it updates `BFGS` and `SR1`
+  from every point it looks at, also from two that differ in the last bits, and what they learn there is rounding. SciPy
+  itself takes other numbers of steps from a start that is moved by `1e-13`.
+- **Matrices of constraints and of `hess` are used as given**: sparse Jacobians are factorized by the sparse LU of
+  `sciers.sparse`. There is no sparse Cholesky, so `factorization_method='NormalEquation'` is `'AugmentedSystem'`, as in
+  SciPy without scikit-sparse.
+- **`constr_nfev` with `finite_diff_jac_sparsity`** can differ, as SciPy groups the columns in a random order.
+- **A Jacobian that is a `LinearOperator`** raises `ValueError`; SciPy fails later.
+- **The private modules** of `_trustregion_constr` are not there.
+
+`COBYLA`:
+
+- **Points and counts can differ from SciPy's.** The method decides by the last bit of a sum wherever a radius is halved,
+  and SciPy's own path changes when the start is moved by `1e-15`. The minima agree.
+- **Fixed variables**: the constraint functions are given all the variables, and linear constraints lose the columns of the
+  fixed ones. SciPy hands the functions the free variables only, and fails for linear constraints. So does the callback.
+- **Bounds that fix all the variables** give the result of the one point; SciPy fails.
+- **`disp`** prints one report at the end, whatever the level.
+
+`COBYQA`:
+
+- **Points and counts can differ from SciPy's**, where trials lie symmetrically and rounding chooses, as it does in
+  SciPy. The minima agree.
+- **The violation of nonlinear constraints is taken at the point itself.** SciPy takes it at the point without the fixed
+  variables and before `scale` is undone, which fails or stops short of the minimum (seen with `scale=True`).
+- **The constraint functions are not asked twice for a point**, so that they are called less often than by SciPy.
+- **Models of all constraints are updated** also where the interpolation system is ill-conditioned; SciPy skips those
+  after the first.
+- **`disp`** prints one report at the end, not each call.
+
+`TNC`:
+
+- **A start outside the bounds is moved into them** before the first call. SciPy calls there first, and raises with
+  finite differences.
+- **Bounds with a lower one above the upper one raise `ValueError`** in `fmin_tnc` too, where SciPy returns `-1`.
+- **`scale` and `offset` have a value for each variable**, the fixed ones too, and may be lists.
+- **The printed log** writes `%g` numbers in another form.
+- **Iterations are limited** to ten times `maxfun + n`, which only a run that stopped calling the function could reach.
+
+Linear and integer programs:
+
+- **One solver runs every method.** SciPy calls HiGHS; sciers has its own primal simplex method with a presolve, scaling
+  and, for integers, branch and bound. `'highs'`, `'highs-ds'` and `'highs-ipm'` are the same, and so are the deprecated
+  `'simplex'`, `'revised simplex'` and `'interior-point'`, which warn as in SciPy and give its `'highs'` results:
+  `crossover_nit` is 0, and `x` is `None` where there is no solution. So what SciPy's own tests expect of those
+  solvers does not happen: `x` of `inf` from their presolve, status 5, cycling without Bland's rule, warnings about a
+  small `tol`, and errors for bounds of `inf`. `tol`, `bland`, `autoscale` and `rr` change nothing.
+- **The solution and the marginals** are one of those that are optimal; where there are several, SciPy's may be others.
+  `nit`, `mip_node_count` and the other counts differ.
+- **The tolerance options, `simplex_dual_edge_weight_strategy` and `disp` of `linprog`** are checked and change nothing.
+  `milp` has no other options than SciPy's five, and warns of others, which it ignores.
+- **`node_limit` gives status 1** (limit reached), as SciPy documents; SciPy 1.18 gives 4.
+- **An integer program whose relaxation is unbounded** has status 4 (unbounded or infeasible) also with
+  `presolve=False`, where SciPy often says 3.
+- **NaN in the bounds or the matrix of `milp`** raises `ValueError`; SciPy passes it to HiGHS. `linprog` refuses an
+  `integrality` other than 0 to 3, which SciPy takes.
+- **There are no cutting planes**, so that hard integer programs take many more nodes than HiGHS, and may run into
+  `time_limit` where it does not. `milp` without a limit runs until it is done.
+  Where the relaxation is unbounded and no whole point exists, that can be never; the common divisors of rows of whole
+  variables round their limits first.
+- **Large sparse linear programs are slower than with HiGHS**, which has a dual simplex method: from about 1000 rows,
+  often 3 to 10 times, and more on some network flow problems.
+- **Very badly scaled problems** (entries that span ten and more powers of 10) can end with status 4 where SciPy solves
+  them, or differ from SciPy where neither answer satisfies the constraints exactly.
+
+Assignments:
+
+- **`quadratic_assignment` draws other random numbers**, from `numers.random`: `'2opt'` without a full
+  `partial_guess`, `P0='randomized'` and `shuffle_input` give other permutations than SciPy with the same seed.
+
+Global optimizers. A seed gives the random numbers of SciPy, and so its run, but for these:
+
+- **NaN counts as infinitely bad** in `differential_evolution`, of the objective or of a constraint. SciPy keeps a
+  member with NaN as the best one and never leaves it, or takes a NaN constraint as satisfied.
+- **Integer variables of `differential_evolution` stay within their bounds.** SciPy scales them by the bounds as given,
+  and can return 4 for the bounds `(-3, 3.7)`. So with `integrality` the runs differ.
+- `differential_evolution` has no `init='sobol'` or `'halton'` (they need `scipy.stats.qmc`).
+- **The best point of `dual_annealing` is never one where the objective is NaN or `+inf`**; SciPy keeps NaN for good
+  if the point given as `x0` has it. `maxiter=0` returns and a temperature that is not positive raises `ValueError`:
+  SciPy loops for ever.
+- **NaN is never the minimum of the grid of `brute`**, and `basinhopping` does not report success for it.
+- **`direct` counts NaN as `+inf`** and reports no success where it found nothing below `+inf`. Where it stops because
+  of its levels or its memory, `x` is the best point; SciPy gives the last one evaluated. Its `callback` receives the
+  best point, as SciPy documents, and SciPy 1.18 the last one evaluated.
+- **`shgo` samples SciPy's points where each iteration triangulates the box or halves all of its parts** (`iters=1` with
+  `n` up to `2^d + 1`, or `n=None`). A part that is halved over several iterations gets its points in another order,
+  so results of `iters` above 1, `maxev` and the like differ; SciPy's order of the parts is that of a Python `set`.
+  Its `nfev` counts all evaluations (SciPy's is out of date where the last iteration found no new minimizer).
+  `success` is false where every minimum is NaN. Without a limit of iterations, points or time it stops after 100000
+  points, where SciPy goes on until memory ends. More than 16 variables need `n` below `2^d`.
+- **`show_options` lists the names of the options**, not their descriptions.
+- **`fmin_ncg(retall=True)` gives each point**; SciPy 1.18 gives the last one as often as there were points.
+
 ### Not yet implemented
 
-The other methods of `minimize` (`trust-constr`, `TNC`, `COBYLA`, `COBYQA`, `dogleg` and the `trust-` ones); `dogbox` in
-the least squares functions, and `tr_options={'show': True}`; `hess=` as an update strategy; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots; `toms748`; the
-complex step (`'cs'`); `linprog`, `milp` and `linear_sum_assignment`; the global optimizers; and the legacy `fmin` functions.
+`tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
+arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
+`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` and its option `symmetry`; and `init='sobol'` and `'halton'` of
+`differential_evolution`.
 
 ## `integrate`
 
@@ -234,36 +375,120 @@ or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `
 
 ## `special`
 
-126 functions, in Rust as plain functions of `f64` and, over arrays, as `Function`:
+All 359 public names; the numerical ones are in Rust as plain functions of `f64` and, over arrays, as `Function`:
 
-- **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `digamma`, `psi`, `polygamma`, `poch`, `beta`,
-  `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `binom`, `comb`, `perm`, `factorial`, `zeta`,
+- **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `multigammaln`, `digamma`, `psi`,
+  `polygamma`, `poch`, `beta`, `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `zeta`,
   `zetac`
-- **Error functions**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`
-- **Bessel functions**: `jv`, `yv`, `iv`, `kv`, `ive`, `kve`, and those of the orders 0 and 1
-- **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, and the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
-  `stdtr` families
-- **Integrals**: `ellipk`, `ellipkm1`, `ellipe`, `expi`, `exp1`, `expn`, `sici`; and `lambertw`
-- **Orthogonal polynomials**: the `eval_` and `roots_` functions
-- **Elementary**: `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`, `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`,
-  `xlog1py`, `exprel`, `huber`, `boxcox`, `inv_boxcox`
+- **Combinatorics**: `binom`, `comb`, `perm`, `factorial`, `factorial2`, `factorialk`, `stirling2`, `bernoulli`, `euler`
+- **Error functions and their relatives**: `erf`, `erfc`, `erfcx`, `erfi`, `dawsn`, `erfinv`, `erfcinv`, `wofz`,
+  `voigt_profile`, `fresnel`, `modfresnelp`, `modfresnelm`, `erf_zeros` and the zeros of the Fresnel integrals
+- **Bessel functions**: `jv`, `yv`, `iv`, `kv`, their scaled forms, `jn`, `yn`, `kn`, the Hankel functions, those of
+  the orders 0 and 1, the spherical ones, the functions of Riccati, `lmbda`, their derivatives `jvp` to `h2vp`, and
+  their zeros
+- **Airy, Kelvin and Struve functions**: `airy`, `airye`, `ber` to `keip` and `kelvin`, `struve`, `modstruve`, with
+  the zeros of the first two families
+- **Integrals of these**: `itj0y0`, `it2j0y0`, `iti0k0`, `it2i0k0`, `itairy`, `itstruve0`, `it2struve0`,
+  `itmodstruve0`, `besselpoly`
+- **Distributions**: `ndtr`, `log_ndtr`, `ndtri`, `ndtri_exp`, the `bdtr`, `chdtr`, `fdtr`, `gdtr`, `nbdtr`, `pdtr` and
+  `stdtr` families, the noncentral `chndtr`, `ncfdtr` and `nctdtr` families, all their inverses, `kolmogorov`,
+  `smirnov` and theirs, `owens_t` and `tklmbda`
+- **Elliptic**: `ellipk`, `ellipkm1`, `ellipe`, `ellipkinc`, `ellipeinc`, `ellipj`, `elliprc`, `elliprd`, `elliprf`,
+  `elliprg`, `elliprj`
+- **Integrals**: `expi`, `exp1`, `expn`, `sici`, `shichi`, `spence`; and `lambertw`
+- **Orthogonal polynomials**: the `eval_` functions, also of fractional degrees, the `roots_` functions and their old
+  names, the polynomials as objects (`legendre`, `jacobi` and the others), `assoc_laguerre`
+- **Hypergeometric and Wright**: `hyp0f1`, `hyp1f1`, `hyp2f1`, `hyperu`, `wright_bessel`, `log_wright_bessel`,
+  `wrightomega`
+- **Legendre**: `legendre_p`, `assoc_legendre_p`, `sph_legendre_p`, `sph_harm_y` with their `_all` forms, `lpmv`,
+  `lqn`, `lqmn`
+- **Parabolic cylinder**: `pbdv`, `pbvv`, `pbwa`, `pbdv_seq`, `pbvv_seq`, `pbdn_seq`
+- **Mathieu, spheroidal and ellipsoidal**: the `mathieu_`, `pro_` and `obl_` functions, `ellip_harm`, `ellip_harm_2`,
+  `ellip_normal`
+- **Elementary**: `cbrt`, `exp2`, `exp10`, `expm1`, `log1p`, `cosm1`, `powm1`, `sindg`, `cosdg`, `tandg`, `cotdg`,
+  `radian`, `round`, `sinc`, `diric`, `agm`, `softplus`, `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`,
+  `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`, `xlog1py`, `exprel`, `huber`, `pseudo_huber`, `boxcox`,
+  `boxcox1p`, `inv_boxcox`, `inv_boxcox1p`
+- **Errors**: `errstate`, `seterr`, `geterr`, `SpecialFunctionError`, `SpecialFunctionWarning`
 
 Most agree with SciPy to about 1e-14, relative to the value or, near a root, to the size of the function around it.
+Those of Bessel and Airy functions of complex arguments agree to about 1e-12.
+
+Complex arguments are taken by the gamma function, `loggamma`, `rgamma`, `digamma`, the error functions, `wofz`,
+`ndtr`, `log_ndtr`, `exp1`, `expi`, `sici`, `shichi`, `spence`, `fresnel`, the hypergeometric functions `0F1`, `1F1` and
+`2F1`, `wrightomega`, the `eval_` functions but those of Hermite, the Legendre functions, `pbdn_seq`, `xlogy`, `xlog1py`, `airy`, the Bessel and
+Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`, `log1p`, `sinc` and `elliprc` to
+`elliprj`.
 
 ### Differences
 
 - **Integers of every size compute as `float64`.**
-- **The functions are not ufuncs**: they take `out`, but not `where` or `dtype`, and have no methods.
-- **There is no `errstate`**: outside of a function's domain the result is NaN or infinite, without a warning.
-- **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN.
+- **The functions are not ufuncs**: they take `out`, but not `where` or `dtype`, and have no methods. So `softplus`
+  takes no `where`, and SciPy's tests of its ufuncs, their signatures and array backends do not apply.
+- **Arrays of exact integers are `int64`**: beyond it, `factorial2`, `factorialk` and `stirling2` raise
+  `NotImplementedError` where SciPy gives objects, as `factorial` does beyond 20!. Scalars are exact at every size.
+- **NumPy's `longdouble` is not read.**
+- **Noncentral distributions** have their values deep in the tails, where some of SciPy's are 0, NaN or wrong. The
+  chi-square and F ones are NaN for a noncentrality above 2e9.
+- **Their inverses, and others**, give the root where SciPy gives the bound of its search although there is one. Where
+  no root or more than one exists, such as at a probability of 0 or 1, the two can give different answers. Where a
+  result is determined by the arguments to fewer digits than a test of SciPy asks, as `btdtrib` next to 1, it differs
+  within that.
+- **The elliptic integrals** are within a few ulp, where SciPy's compensated sums pass tighter tests. Of complex
+  arguments they are NaN on the cuts and where the method does not hold, not always where SciPy is; for tiny or huge
+  real arguments some have values where SciPy gives NaN. `powm1(x, -inf)` for `0 < x < 1` is infinite, where SciPy
+  gives 0.
+- **`errstate` works out its reports** from the arguments and results, for real functions only. The reports of SciPy
+  that come from the flags of the processor ("floating point ...") are missing, as are some of loss of precision and of
+  underflow inside the older functions, and at NaN, infinite or all zero arguments the two do not always agree.
+- **`j0(inf)`, `kve(v, inf)`** and the like are 0, where SciPy gives NaN; so are the integrals and Struve functions
+  at infinity.
+- **Where SciPy is wrong or inexact**, the values here are those of higher precision:
+  - `yve`, `kve`, `hankel1e` and `hankel2e` of orders above 86 far from the origin, where SciPy gives 0 and worse.
+  - `fresnel` of complex numbers away from the origin, and the imaginary part of `modfresnelp` and `modfresnelm` of
+    negative numbers.
+  - `itairy` beyond 5, `itstruve0` beyond 30, `it2i0k0` of large arguments, and the other integrals, which SciPy has
+    to 5 to 9 digits. The Kelvin functions near 10 and `keip` near 0, likewise.
+  - The zeros of the Bessel and Kelvin functions, which SciPy has to about 11 digits.
+  - `spherical_in` of tiny arguments, `riccati_jn` and `riccati_yn` of tiny and negative ones, and `lmbda` at 0 and
+    of negative arguments.
+- **`wofz` and `voigt_profile`** can differ in the last digits, about 2e-15.
+- **`erfcinv(5e-324)`** is finite and `spence(inf)` is `-inf`.
+- **Bessel and Hankel functions of orders above 86 at arguments of 1e10** are NaN.
+- **`jnjnp_zeros`** puts the zero of `J_1` before the equal one of `J_0'`; SciPy does not keep an order.
+- **`log_ndtr` of complex numbers near its zeros** loses digits to cancellation, as SciPy's does.
 - **`tol` of `lambertw`** changes nothing.
 - **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
+- **The hypergeometric functions** are more accurate than SciPy's where those lose digits. Of a few large parameters
+  `hyp2f1` has only about 7 digits, and some of SciPy's tests of its last digits fail. Of polynomials of degree near
+  500, rare cases are wrong in every digit, where SciPy loses fewer. At a pole `c` with `a = c` or
+  `b = c` the series ends at that degree also for real `x`, where SciPy gives `(1 - x)^-b`. At infinite and NaN
+  arguments the two do not always agree.
+- **`wright_bessel` and `log_wright_bessel`** have values where SciPy gives NaN, at large `b` and `x` and at huge `a`
+  or `b`.
+- **The Legendre functions**: `legendre_p` of a negative degree `n` is `P_{-n-1}`, where SciPy gives `z`. `lqn` and
+  `lqmn` are infinite at 1 and -1, where SciPy gives 1e300, and keep their digits below -1 and on `|z| = 1`, where
+  SciPy's recurrence does not. Where a value of `assoc_legendre_p` is NaN, so are its derivatives, not 0.
+- **Parabolic cylinder functions**: `pbdv` and `pbvv` have their digits where SciPy loses them. `pbdn_seq` of a complex
+  number is right where SciPy's values are not, and of a negative `n` it gives all `1 - n` of them, not three.
+  `pbdv_seq` and `pbvv_seq` give the derivatives that SciPy leaves 0 for some negative orders.
+- **`pro_cv` and `obl_cv` of a negative `c`** are those of `-c`, where SciPy gives `n (n + 1)`.
+- **The modified Mathieu functions of the second kind and `pbvv` at large negative `x`** are right where SciPy's are
+  wrong by many orders of magnitude.
+- **Mathieu functions**: for a few orders and `q` SciPy gives the characteristic value of another order, and functions
+  of that one; here they are the right ones.
+- **`pro_rad2`, `obl_rad2` and their `_cv` forms** satisfy the Wronskian with the first kind to about 1e-11 (1e-5 at
+  `c = 30`). SciPy's often do not, those of the oblate functions in most of the cases tried.
+- **`errstate` reports** of the hypergeometric, Wright, Legendre, parabolic cylinder, Mathieu, spheroidal and
+  ellipsoidal functions only the underflow of `wrightomega`.
+- **Some sizes are bounded**: the results are NaN beyond 1000 for the spheroidal `m` and `c` and the `m` of the
+  Mathieu functions of an angle, 1e5 for the orders of the parabolic cylinder functions.
+- **The polynomials as objects** are subclasses of `numers.poly1d`.
 
 ### Not yet implemented
 
-Complex arguments, but for `lambertw`; polynomials of fractional degree; exact factorials of arrays above 20!; and the
-other functions: Airy, hypergeometric, incomplete elliptic, spherical Bessel, Struve, Mathieu and spheroidal ones,
-`factorial2`, `factorialk`, `stirling2` and the noncentral distributions.
+`extend='complex'` of the factorials, and complex arguments of `zeta`, `expn` and the other functions not named above
+that take them in SciPy.
 
 ## `fft`
 

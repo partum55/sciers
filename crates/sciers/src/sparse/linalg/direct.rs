@@ -688,6 +688,32 @@ impl<T: Scalar> Factors<T> {
         }
     }
 
+    /// [`substitute`](Self::substitute) of `A y = y` for a vector that may be mostly zeros, which
+    /// pass over their columns.
+    fn substitute_sparse(&self, y: &mut [T]) {
+        let n = self.l.ptr.len() - 1;
+        for j in 0..n {
+            let t = y[j];
+            if t.nonzero() {
+                let (i, v) = self.l.column(j);
+                for (&i, &v) in i[1..].iter().zip(&v[1..]) {
+                    y[i as usize] = y[i as usize].sub(v.mul(t));
+                }
+            }
+        }
+        for j in (0..n).rev() {
+            if y[j].nonzero() {
+                let (i, v) = self.u.column(j);
+                let last = i.len() - 1;
+                let t = y[j].div(v[last]);
+                y[j] = t;
+                for (&i, &v) in i[..last].iter().zip(&v[..last]) {
+                    y[i as usize] = y[i as usize].sub(v.mul(t));
+                }
+            }
+        }
+    }
+
     /// Solves for `b`, whose row `i` goes to row `from[i]`; row `i` of the result comes from row `to[i]`.
     fn solve(&self, b: &Array, from: &[usize], to: &[usize], trans: Trans) -> Result<Array> {
         let shape = b.shape();
@@ -724,18 +750,7 @@ fn column_order(
     let pattern = SymbolicSparseColMatRef::new_checked(n, n, ptr, None, row);
     let mut inverse = vec![0; n];
     match order {
-        ColumnOrder::Colamd => {
-            // A row or column is dense above 10 sqrt(n) entries, as in COLAMD; faer's knobs are multiples of n.
-            let dense = 10.0 / (n as f64).sqrt();
-            let control = colamd::Control {
-                dense_row: dense,
-                dense_col: dense,
-                aggressive: true,
-            };
-            let mut memory = MemBuffer::new(colamd::order_scratch::<usize>(n, n, row.len()));
-            let stack = MemStack::new(&mut memory);
-            colamd::order(&mut q, &mut inverse, pattern, control, stack).map_err(out_of_memory)?;
-        }
+        ColumnOrder::Colamd => q = colamd_order(ptr, row)?,
         ColumnOrder::MmdAtPlusA => minimum_degree(&mut q, &mut inverse, pattern)?,
         ColumnOrder::MmdAtA => {
             // Booleans, so that no entry of the product cancels.
@@ -907,6 +922,205 @@ impl SparseLu {
         };
         with_factors!(&self.factors, f => f.solve(b, from, to, trans))
     }
+
+    /// The factorization of a basis of the simplex method, given by columns without stored zeros.
+    /// Most of such a matrix can be permuted to triangular form, which fills in nothing: columns
+    /// with one entry come first, then rows with one, and only what is left is ordered by COLAMD.
+    pub(crate) fn of_basis(ptr: &[usize], row: &[usize], val: &[f64]) -> Result<SparseLu> {
+        let n = ptr.len() - 1;
+        let (order, preferred) = triangular_order(ptr, row)?;
+        // The rows are renumbered so that the pivot that is wanted is on the diagonal.
+        let mut label = vec![0; n];
+        for (j, &i) in preferred.iter().enumerate() {
+            label[i] = j;
+        }
+        let row: Vec<usize> = row.iter().map(|&i| label[i]).collect();
+        let options = LuOptions {
+            diag_pivot_thresh: 0.1,
+            ..LuOptions::default()
+        };
+        let (factors, pivot) = factorize::<f64>(ptr, &row, val, &order, &options)?;
+        let mut perm_c = vec![0; n];
+        for (j, &col) in order.iter().enumerate() {
+            perm_c[col] = j;
+        }
+        Ok(SparseLu {
+            perm_r: label.iter().map(|&i| pivot[i]).collect(),
+            perm_c,
+            dtype: DType::F64,
+            factors: <f64 as Scalar>::wrap(factors),
+        })
+    }
+
+    /// [`solve`](Self::solve) in place for one right-hand side of `float64` factors, without the way
+    /// through arrays: for the simplex method, which solves very often. `work` is scratch.
+    pub(crate) fn solve_in_place(&self, b: &mut [f64], work: &mut Vec<f64>, trans: Trans) {
+        let (from, to) = match trans {
+            Trans::No => (&self.perm_r, &self.perm_c),
+            _ => (&self.perm_c, &self.perm_r),
+        };
+        work.resize(b.len(), 0.0);
+        for (&b, &p) in b.iter().zip(from) {
+            work[p] = b;
+        }
+        let Typed::F64(factors) = &self.factors else {
+            unreachable!("only of float64 matrices");
+        };
+        if trans == Trans::No {
+            factors.substitute_sparse(work);
+        } else {
+            factors.substitute(work, 1, trans);
+        }
+        for (b, &i) in b.iter_mut().zip(to) {
+            *b = work[i];
+        }
+    }
+}
+
+/// The order of the columns for [`SparseLu::of_basis`], and for each column the row that its
+/// pivot should be in.
+fn triangular_order(ptr: &[usize], row: &[usize]) -> Result<(Vec<usize>, Vec<usize>)> {
+    let n = ptr.len() - 1;
+    // The columns of each row.
+    let mut row_ptr = vec![0; n + 1];
+    for &i in row {
+        row_ptr[i + 1] += 1;
+    }
+    for i in 0..n {
+        row_ptr[i + 1] += row_ptr[i];
+    }
+    let mut next = row_ptr.clone();
+    let mut col = vec![0; row.len()];
+    for j in 0..n {
+        for &i in &row[ptr[j]..ptr[j + 1]] {
+            col[next[i]] = j;
+            next[i] += 1;
+        }
+    }
+    let mut preferred = vec![NONE; n];
+    let mut row_left = vec![true; n];
+    let mut order = Vec::with_capacity(n);
+    // Columns with one entry among the rows that are left, and then rows with one column.
+    let peel = |of: &[usize],
+                at: &[usize],
+                other_of: &[usize],
+                other: &[usize],
+                by_column: bool,
+                preferred: &mut [usize],
+                row_left: &mut [bool],
+                order: &mut Vec<usize>| {
+        let left = |line: usize, row_left: &[bool], preferred: &[usize]| {
+            if by_column {
+                row_left[line]
+            } else {
+                preferred[line] == NONE
+            }
+        };
+        let mut count: Vec<usize> = (0..n)
+            .map(|k| {
+                at[of[k]..of[k + 1]]
+                    .iter()
+                    .filter(|&&l| left(l, row_left, preferred))
+                    .count()
+            })
+            .collect();
+        let mut single: Vec<usize> = (0..n)
+            .rev()
+            .filter(|&k| {
+                let done = if by_column {
+                    preferred[k] != NONE
+                } else {
+                    !row_left[k]
+                };
+                !done && count[k] == 1
+            })
+            .collect();
+        while let Some(k) = single.pop() {
+            let Some(&l) = at[of[k]..of[k + 1]]
+                .iter()
+                .find(|&&l| left(l, row_left, preferred))
+            else {
+                continue;
+            };
+            let (i, j) = if by_column { (l, k) } else { (k, l) };
+            preferred[j] = i;
+            row_left[i] = false;
+            order.push(j);
+            for &k in &other[other_of[l]..other_of[l + 1]] {
+                count[k] = count[k].saturating_sub(1);
+                let done = if by_column {
+                    preferred[k] != NONE
+                } else {
+                    !row_left[k]
+                };
+                if !done && count[k] == 1 {
+                    single.push(k);
+                }
+            }
+        }
+    };
+    peel(
+        ptr,
+        row,
+        &row_ptr,
+        &col,
+        true,
+        &mut preferred,
+        &mut row_left,
+        &mut order,
+    );
+    peel(
+        &row_ptr,
+        &col,
+        ptr,
+        row,
+        false,
+        &mut preferred,
+        &mut row_left,
+        &mut order,
+    );
+
+    // What is left, with its own numbers.
+    let rows: Vec<usize> = (0..n).filter(|&i| row_left[i]).collect();
+    let columns: Vec<usize> = (0..n).filter(|&j| preferred[j] == NONE).collect();
+    let mut place = vec![NONE; n];
+    for (k, &i) in rows.iter().enumerate() {
+        place[i] = k;
+    }
+    let mut part_ptr = vec![0];
+    let mut part = Vec::new();
+    for (&j, &i) in columns.iter().zip(&rows) {
+        preferred[j] = i;
+        part.extend(
+            row[ptr[j]..ptr[j + 1]]
+                .iter()
+                .filter_map(|&i| Some(place[i]).filter(|&k| k != NONE)),
+        );
+        part_ptr.push(part.len());
+    }
+    if !columns.is_empty() {
+        let q = colamd_order(&part_ptr, &part)?;
+        order.extend(q.into_iter().map(|k| columns[k]));
+    }
+    Ok((order, preferred))
+}
+
+/// The columns of a square pattern in the order of COLAMD.
+fn colamd_order(ptr: &[usize], row: &[usize]) -> Result<Vec<usize>> {
+    let n = ptr.len() - 1;
+    let pattern = SymbolicSparseColMatRef::new_checked(n, n, ptr, None, row);
+    let (mut q, mut inverse) = (vec![0; n], vec![0; n]);
+    // A row or column is dense above 10 sqrt(n) entries, as in COLAMD; faer's knobs are multiples of n.
+    let dense = 10.0 / (n as f64).sqrt();
+    let control = colamd::Control {
+        dense_row: dense,
+        dense_col: dense,
+        aggressive: true,
+    };
+    let mut memory = MemBuffer::new(colamd::order_scratch::<usize>(n, n, row.len()));
+    let stack = MemStack::new(&mut memory);
+    colamd::order(&mut q, &mut inverse, pattern, control, stack).map_err(out_of_memory)?;
+    Ok(q)
 }
 
 /// Solves a triangular system for a vector `b` or for every column of a matrix: SciPy's `spsolve_triangular`.

@@ -28,23 +28,14 @@ import xml.etree.ElementTree as ET
 import scipy
 
 MODULES = [
-    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature",
-    "interpolate/test_bsplines", "interpolate/test_fitpack", "interpolate/test_fitpack2",
-    "interpolate/test_interpolate", "interpolate/test_ndgriddata", "interpolate/test_polyint",
-    "interpolate/test_rbfinterp", "interpolate/test_rgi",
+    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature", "interpolate/test_bsplines",
+    "interpolate/test_fitpack", "interpolate/test_fitpack2", "interpolate/test_interpolate",
+    "interpolate/test_ndgriddata", "interpolate/test_polyint", "interpolate/test_rbfinterp", "interpolate/test_rgi",
     "linalg/test_basic", "linalg/test_batch", "linalg/test_cythonized_array_utils", "linalg/test_decomp",
     "linalg/test_decomp_cholesky", "linalg/test_decomp_cossin", "linalg/test_decomp_ldl", "linalg/test_decomp_lu",
     "linalg/test_decomp_polar", "linalg/test_decomp_update", "linalg/test_matfuncs", "linalg/test_matmul_toeplitz",
     "linalg/test_procrustes", "linalg/test_sketches", "linalg/test_solve_toeplitz", "linalg/test_solvers",
-    "linalg/test_special_matrices", "optimize/test_lbfgsb_hessinv", "optimize/test_least_squares",
-    "optimize/test_lsq_linear", "optimize/test_minpack", "optimize/test_nnls", "optimize/test_optimize",
-    "optimize/test_regression", "optimize/test__root", "optimize/test_slsqp", "optimize/test_zeros",
-    "special/test_basic", "special/test_bdtr", "special/test_boost_ufuncs",
-    "special/test_boxcox", "special/test_cdflib", "special/test_data", "special/test_digamma", "special/test_erfinv",
-    "special/test_gamma", "special/test_gammainc", "special/test_lambertw", "special/test_loggamma",
-    "special/test_logit", "special/test_logsumexp", "special/test_ndtr", "special/test_ndtri_exp",
-    "special/test_orthogonal", "special/test_orthogonal_eval", "special/test_pdtr", "special/test_sici",
-    "special/test_specfun", "special/test_zeta",
+    "linalg/test_special_matrices",
 ]
 HERE = pathlib.Path(__file__).parent
 KNOWN = HERE / "scipy_suite_known.txt"
@@ -53,8 +44,9 @@ KNOWN = HERE / "scipy_suite_known.txt"
 def new_modules():
     """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
     root, found = pathlib.Path(scipy.__file__).parent, []
-    for package, parts in {"fft": [], "ndimage": [], "signal": ["windows"], "spatial": ["distance", "transform"],
-                           "cluster": ["hierarchy", "vq"], "sparse": ["linalg", "csgraph"]}.items():
+    for package, parts in {"optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
+                           "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
+                           "sparse": ["linalg", "csgraph"]}.items():
         names = [package, *(f"{package}.{p}" for p in parts)]
         ours = [importlib.import_module(f"sciers.{n}") for n in names]
         if any(callable(getattr(m, key)) for m in ours for key in m.__all__):

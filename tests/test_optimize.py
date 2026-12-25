@@ -286,8 +286,6 @@ def test_minimize_interface():
     assert so.minimize(lambda x: (x - 1) ** 2, 5.0).x.tolist() == pytest.approx([1])
     b = so.Bounds([0, 0], [0.5, 2])
     assert so.minimize(rosen, [0.1, 0.1], bounds=b).x.tolist() == pytest.approx([0.5, 0.25], abs=1e-4)
-    with pytest.raises(NotImplementedError):
-        so.minimize(rosen, [0.0, 0.0], method="TNC")
     for call in (lambda f: f.minimize(rosen, [[1.0, 2.0]]), lambda f: f.minimize(rosen, [1.0, 2.0], method="x"),
                  lambda f: f.minimize(rosen, [1.0, 2.0], bounds=[(0, 1)] * 3),
                  lambda f: f.minimize(rosen, [1.0, 2.0], bounds=[(1, 0), (0, 1)])):
@@ -369,8 +367,7 @@ def test_root_interface():
             f.fsolve(lambda x: [1.0, 2.0, 3.0], [1.0, 2.0])
         with pytest.raises(RuntimeError, match="No valid bracket"):
             f.bracket(lambda x: -(x**2), 0, 1, maxiter=2)
-    with pytest.raises(NotImplementedError):
-        so.root(lambda x: x, [1.0], method="krylov")
+    assert so.root(lambda x: x - 1, [3.0], method="krylov").success
     # Many equations: a boundary value problem.
     n = 40
 
@@ -461,7 +458,10 @@ def test_least_squares(f, x0, loss):
         if f is residuals or "bounds" in kw:
             np.testing.assert_allclose(np.asarray(r.x), r2.x, rtol=1e-3, atol=1e-3)
         if kw.get("max_nfev") or f is residuals:
-            assert (r.status, r.message, r.success) == (r2.status, r2.message, r2.success)
+            # The last gradient can be within rounding of ``gtol``: SciPy stops by it (1) or by ``ftol`` (2) by the
+            # kernels of its BLAS.
+            assert r.success == r2.success
+            assert (r.status, r.message) == (r2.status, r2.message) or {r.status, r2.status} == {1, 2}
             assert abs(r.nfev - r2.nfev) <= 3
         np.testing.assert_array_equal(np.asarray(r.active_mask), r2.active_mask)
         assert set(r2) <= set(r)
@@ -493,8 +493,6 @@ def test_least_squares_interface():
                 g.least_squares(residuals, [1.0, 1, 1], **kw)
     with pytest.raises(ValueError, match="not finite in the initial point"):
         so.least_squares(lambda x: x * math.nan, [1.0])
-    with pytest.raises(NotImplementedError):
-        so.least_squares(residuals, [1.0, 1, 1], method="dogbox")
 
 
 def test_curve_fit():

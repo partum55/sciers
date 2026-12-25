@@ -4,13 +4,11 @@
 use numers::{Array, Result};
 
 use super::diff::{Derivative, Objective, Scheme};
+use super::hessian::HessianStrategy;
 use super::linesearch::{Line, search};
 use super::minimize::{Minimum, Status};
 use super::vector::{apply, array, dot, elements, matrix, norm, step, value};
-use super::{Bounds, Callback, ScalarFn, VectorFn};
-
-/// A function of a point and a vector that gives a vector.
-pub type ProductFn<'a> = &'a mut dyn FnMut(&Array, &Array) -> Result<Array>;
+use super::{Bounds, Callback, ProductFn, ScalarFn, VectorFn};
 
 /// Where products with the Hessian come from.
 pub enum Hessian<'a> {
@@ -22,6 +20,9 @@ pub enum Hessian<'a> {
     Matrix(VectorFn<'a>),
     /// A function that gives the product of the Hessian at a point with a vector.
     Product(ProductFn<'a>),
+    /// An approximation that learns from the steps. SciPy's also learns from the points that the
+    /// line search tries.
+    Update(&'a mut dyn HessianStrategy),
 }
 
 /// How [`newton_cg`] works.
@@ -81,7 +82,11 @@ pub fn newton_cg(
     let mut before = f64::NAN; // for a first step of 1
     let (mut nit, mut nhev) = (0, 0);
     let mut moved = f64::MAX;
-    let mut last = None;
+    let mut last: Option<Vec<f64>> = None;
+    let mut from = x.clone();
+    if let Hessian::Update(h) = &mut hessian {
+        h.initialize(n)?;
+    }
     let status = 'main: loop {
         if moved.is_nan() || moved <= options.xtol * n as f64 {
             break match fx.is_nan() || moved.is_nan() {
@@ -93,6 +98,16 @@ pub fn newton_cg(
             break Status::MaxIterations;
         }
         let g = o.gradient(&x)?;
+        if let Hessian::Update(h) = &mut hessian {
+            if let Some(before) = &last {
+                h.update(
+                    &array(&step(&x, -1.0, &from)),
+                    &array(&step(&g, -1.0, before)),
+                )?;
+            }
+            from.clone_from(&x);
+            nhev += 1;
+        }
         let size = sum_abs(&g);
         let enough = size.sqrt().min(0.5) * size;
         let full = match &mut hessian {
@@ -119,6 +134,7 @@ pub fn newton_cg(
                     nhev += 1;
                     sized(&h(&array(&x), &array(&d))?, n)?
                 }
+                Hessian::Update(h) => sized(&h.dot(&array(&d))?, n)?,
                 Hessian::Forward(eps) => {
                     let ahead = o.gradient(&step(&x, *eps, &d))?;
                     ahead.iter().zip(&g).map(|(a, g)| (a - g) / *eps).collect()
@@ -198,6 +214,7 @@ pub fn newton_cg(
         corrections: None,
         simplex: None,
         directions: None,
+        hess: None,
         nit,
         nfev: o.nfev,
         njev: o.njev,

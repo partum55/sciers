@@ -9,7 +9,8 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 
 ## SciPy
 
-`diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
+`diff`, `dogbox`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow
+`scipy/optimize`.
 In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
@@ -308,3 +309,257 @@ BSD-3-Clause (the three conditions and the disclaimer are those above, with the 
 in the third):
 
 Copyright (c) 1996-2008 Rice University. Developed by D.C. Sorensen, R.B. Lehoucq, C. Yang, and K. Maschhoff.
+
+## optimize: assignment, linear and integer programs
+
+`optimize::linear_sum_assignment` follows `scipy/optimize/rectangular_lsap/rectangular_lsap.cpp`, the algorithm of D. F.
+Crouse (2016). BSD-3-Clause (the conditions and the disclaimer are those above, under "SciPy"). Author: PM Larsen.
+
+`optimize::quadratic_assignment_faq` and `quadratic_assignment_2opt` follow `scipy/optimize/_qap.py`, whose scaling of a
+matrix to a doubly stochastic one was adapted from <https://github.com/btaba/sinkhorn_knopp>, under SciPy's license
+above. `python/sciers/optimize/_linprog.py` follows the argument checks, options and messages of `_linprog.py`,
+`_linprog_util.py`, `_linprog_highs.py` and `_milp.py` in `scipy/optimize`, under the same license.
+
+The simplex method, presolve and branch and bound behind `linprog` and `milp`, and `isotonic_regression`, are written
+from the published methods; none of HiGHS's code was read or is here.
+
+## optimize: trust regions
+
+`optimize::trust_region` follows `_trustregion.py`, `_trustregion_dogleg.py`, `_trustregion_ncg.py` and
+`_trustregion_exact.py` of `scipy/optimize`; the Hessians behind it follow `_differentiable_functions.py`, and
+`QuasiNewtonHessian` follows `_hessian_update_strategy.py`. All under SciPy's licence above.
+
+`optimize::trust_constr` follows `scipy/optimize/_trustregion_constr` (Antonio Horta Ribeiro and SciPy's developers), and
+the handling of its constraints `_constraints.py` and `_differentiable_functions.py`, under SciPy's licence above; the
+Python module `optimize/_trust_constr.py` follows the arguments, reports and messages there.
+
+`RegionMethod::Krylov` is written from the method of N. I. M. Gould, S. Lucidi, M. Roma and Ph. L. Toint (SIAM J. Optim. 9,
+1999), with the tolerances and the early stop of trlib (`scipy/optimize/_trlib`):
+
+MIT License
+
+Copyright (c) 2016--2017 Felix Lenders
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## optimize: methods without derivatives
+
+`optimize::cobyla` is a port of PRIMA's COBYLA as SciPy bundles it (`subprojects/pyprima`), and
+`python/sciers/optimize/_derivative_free.py` follows the handling of constraints and bounds in it and in
+`scipy/optimize/_cobyla_py.py`. PRIMA is under this license:
+
+BSD 3-Clause License
+
+Copyright (c) 2020--2025, Zaikun ZHANG ( https://www.zhangzk.net )
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following
+conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+`optimize::cobyqa` is a port of COBYQA as SciPy bundles it (`subprojects/cobyqa`), and the Python side follows
+`scipy/optimize/_cobyqa_py.py`. COBYQA is under the BSD 3-Clause License, with the conditions and the disclaimer above:
+
+Copyright (c) 2021-2026, Tom M. Ragonneau and Zaikun Zhang
+
+`optimize::tnc` follows J.-S. Roy's TNC 1.3 as SciPy bundles it (`scipy/optimize/tnc/tnc.c`), a C version of
+S. G. Nash's TNBC, and the Python side follows `scipy/optimize/_tnc.py`. TNC is under the MIT License:
+
+```
+Copyright (c) 2002-2005, Jean-Sebastien Roy (js@jeannot.org)
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## optimize: roots of systems, brackets and arrays
+
+`optimize::nonlin_solve`, `Broyden` and `Krylov` follow `scipy/optimize/_nonlin.py` (Copyright (C) 2009, Pauli Virtanen,
+under SciPy's licence above), and `python/sciers/optimize/_nonlin.py` follows its arguments and messages. `df_sane`
+follows `_spectral.py` and the line searches for it in `_linesearch.py`; `toms748`, `newton_array` and `fixed_point` follow
+`_zeros_py.py` and `_minpack_py.py` there.
+
+## optimize: global optimizers
+
+`optimize::differential_evolution` and `python/sciers/optimize/_global.py` follow
+`scipy/optimize/_differentialevolution.py` (added by Andrew Nelson, 2014), under SciPy's licence above.
+`optimize::dual_annealing` follows `_dual_annealing.py` (Copyright (c) 2018 Sylvain Gubian and Yang Xiang), under the
+same licence.
+`optimize::basinhopping` follows `_basinhopping.py`, `brute` and the line search `line_search_wolfe` follow
+`_optimize.py` and `_linesearch.py`, and `python/sciers/optimize/_legacy.py` follows the arguments of those and of
+`_lbfgsb_py.py` and `_slsqp_py.py`, all under SciPy's licence above.
+
+`optimize::shgo` and `python/sciers/optimize/_shgo.py` follow `scipy/optimize/_shgo.py` and the complex of
+`_shgo_lib/_complex.py` and `_vertex.py` (by Stefan Endres and coworkers), under SciPy's licence above.
+
+`optimize::direct` is a port of `scipy/optimize/_direct` (`DIRect.c`, `DIRsubrout.c`, `DIRserial.c`), the C version by
+Steven G. Johnson of the DIRECT 2.0.4 Fortran program of Joerg Gablonsky; its arguments and messages follow
+`_direct_py.py` (SciPy's licence above). DIRECT's notice:
+
+```
+Copyright (c) 1999, 2000, 2001 North Carolina State University
+
+This program is distributed under the MIT License (see
+http://www.opensource.org/licenses/mit-license.php):
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## special
+
+`special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and
+`pseudo_huber` follow `_agm.pxd`, `_boxcox.pxd` and `_convex_analysis.pxd` there. What the inverses of the distributions,
+`powm1` and `gdtrib` answer at the edges of their domains, and the errors that `errstate` reports, follow
+`scipy/special/boost_special_functions.h`, `sf_error` and xsf's `cdflib.h`. The Python functions `factorial2`,
+`factorialk`, `multigammaln`, `errstate`, `geterr` and `seterr` follow those of `scipy/special`. All of these are under
+SciPy's licence above; xsf is under the same terms, copyright (c) 2024 SciPy.
+
+`special::ellipj` follows `ellpj.h` of xsf's Cephes, and `kolmogorov` switches between its two series where Cephes'
+`kolmogorov.h` does:
+
+Cephes Math Library Release 2.8: June, 2000. Copyright 1984, 1995, 2000 by Stephen L. Moshier. This software is derived
+from the Cephes Math Library and is incorporated herein by permission of the author. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+  disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+  disclaimer in the documentation and/or other materials provided with the distribution.
+* Neither the name of the <organization> nor the names of its contributors may be used to endorse or promote products
+  derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL <COPYRIGHT HOLDER> BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+The Bessel and Airy functions of complex arguments, `special/amos.rs` and `amos_tables.rs`, are a translation of
+`xsf/amos/amos.h`, SciPy's C++ translation of D. E. Amos's package for Bessel functions of a complex argument (TOMS
+algorithm 644, issued by Sandia Laboratories, a contractor to the United States Department of Energy, which makes no
+warranty and assumes no liability for it). It is under xsf's terms, BSD 3-Clause, copyright (c) 2024 SciPy. Where the
+C++ is evidently mistaken, such as in writing before the start of an array, the Rust does not follow it. `special/cbessel.rs` follows `xsf/bessel.h`,
+`xsf/sph_bessel.h` and `xsf/airy.h`; `special/cgamma.rs` follows `xsf/loggamma.h`, `digamma.h`, `zlog1.h` and
+`scipy/special/_spence.pxd`; the complex `sici` and `shichi` follow `xsf/sici.h`; `jvp` and its fellows follow
+`scipy/special/_basic.py`. The same terms cover these.
+
+The real Fresnel integrals, `spence` of a real number, `struve`, `modstruve`, `besselpoly`, `ndtri`, `erfinv` and
+`erfcinv` follow `fresnl.h`, `spence.h`, `struve.h`, `besselpoly.h` and `ndtri.h` of xsf's Cephes, under the Cephes
+notice above (copyright 1984, 1987, 1989, 2000 by Stephen L. Moshier).
+
+The integrals, zeros and Kelvin functions, and `exp1` and `expi` of complex numbers, are written from the formulas of
+the NIST Digital Library of Mathematical Functions and do not follow `specfun`.
+
+`special/faddeeva.rs` is a translation of the Faddeeva package of Steven G. Johnson (`xsf/faddeeva.h`):
+
+Copyright (c) 2012 Massachusetts Institute of Technology
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The polynomials as objects, the old names of the `roots_` functions, `assoc_laguerre`, the orders of `pbdv_seq` and
+`pbvv_seq`, the number of coefficients of `mathieu_even_coef` and `mathieu_odd_coef`, and the argument checks of these
+and of the `_cv_seq` functions follow `_orthogonal.py` and `_basic.py` of `scipy/special` (`_orthogonal.py` by Travis
+Oliphant, 2000). `special/legendre.rs` follows `xsf/legendre.h` in the associated and spherical Legendre polynomials and
+their values at 1 and -1; `hyp0f1` follows `_hyp0f1.pxd`; the coefficients of the asymptotic series of `wright_bessel`
+are those of `xsf/wright_bessel.h` (Christian Lorentzen, under SciPy's licence). All under SciPy's and xsf's terms
+above.
+
+The other hypergeometric functions, `wrightomega`, the Legendre functions of the second kind and of fractional degree,
+and the parabolic cylinder, Mathieu and spheroidal wave functions are written from the NIST Digital Library of
+Mathematical Functions and do not follow `specfun`.
+
+The coefficients of the ellipsoidal harmonics, `special/ellipsoidal.rs`, follow `scipy/special/_ellip_harm.pxd`:
+
+Copyright (c) 2012, Jaydeep P. Bardhan
+Copyright (c) 2012, Matthew G. Knepley
+Copyright (c) 2014, Janani Padmanabhan
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

@@ -2,7 +2,8 @@
 
 Most functions work on every element of their arguments, which are broadcast together. They compute in double
 precision, and give ``float32`` if the arguments are ``float32`` together, else ``float64``: integers count as
-``float64``, and Python numbers do not count next to an array. All are for real numbers except ``lambertw``.
+``float64``, and Python numbers do not count next to an array. Most of those of SciPy that take complex numbers do so
+here too.
 """
 
 import inspect as _inspect
@@ -10,7 +11,8 @@ import math as _math
 
 import numers as _nm
 
-from ._sciers import _special
+from .._sciers import _special
+from . import _errors
 
 __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv", "betaincinv", "betaln", "binom",
            "boxcox", "chdtr", "chdtrc", "chdtri", "comb", "dawsn", "digamma", "ellipe", "ellipk", "ellipkm1", "entr",
@@ -29,11 +31,16 @@ __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv
            "y1", "yv", "zeta", "zetac"]
 
 
-def _arrays(name, args, has_complex=False):
-    """The arguments as arrays of the dtype of the result."""
+def _arrays(name, args, has_complex=False, takes_complex=False):
+    """The arguments as arrays of the dtype of the result. ``has_complex`` says that SciPy's function takes complex
+    numbers, ``takes_complex`` that ours does too.
+    """
     args = [a if isinstance(a, (bool, int, float, complex)) else _nm.asarray(a) for a in args]
     dtype = _nm.result_type(*args)
     if dtype.kind == "c":
+        if takes_complex:
+            dtype = _nm.complex64 if dtype == _nm.complex64 else _nm.complex128
+            return [_nm.asarray(a, dtype=dtype) for a in args]
         if has_complex:
             raise NotImplementedError(f"{name} is not implemented for complex numbers")
         raise TypeError(f"{name} is not defined for complex numbers")
@@ -52,24 +59,32 @@ def _into(result, out):
     return out
 
 
-def _call(name, *args, has_complex=False, out=None):
-    return _into(_special.call(name, _arrays(name, args, has_complex)), out)
+def _call(name, *args, has_complex=False, takes_complex=False, out=None):
+    """The function of the core of that name. With several results, ``out`` is a tuple of arrays."""
+    arrays = _arrays(name, args, has_complex, takes_complex)
+    result = _special.call(name, arrays)
+    if _errors.active():
+        _errors.check(name, arrays, result[0] if isinstance(result, tuple) else result)
+    if isinstance(result, tuple):
+        out = (None,) * len(result) if out is None else out
+        return tuple(_into(r, o) for r, o in zip(result, out, strict=True))
+    return _into(result, out)
 
 
-def _elementwise(name, args, doc, has_complex=False, degree=False):
-    """A function of every element, with positional arguments and ``out``. ``degree`` refuses fractions in the first."""
+def _elementwise(name, args, doc, has_complex=False, takes_complex=False, results=1, order=False):
+    """A function of every element, with positional arguments and ``out``. With several ``results``, ``out`` is a tuple
+    of arrays. ``order`` says how many of the first are real.
+    """
     args = args.split()
 
     def f(*values, out=None):
-        if len(values) == len(args) + 1 and out is None:
+        if results == 1 and len(values) == len(args) + 1 and out is None:
             *values, out = values
         if len(values) != len(args):
             raise TypeError(f"{name}() takes {len(args)} positional arguments but {len(values)} were given")
-        if degree:
-            n = _nm.asarray(values[0])
-            if n.dtype.kind == "f" and (_nm.isfinite(n) & (n != _nm.floor(n))).any():
-                raise NotImplementedError(f"{name} is not implemented for degrees that are not integers")
-        return _call(name, *values, has_complex=has_complex, out=out)
+        if order and any(_nm.asarray(v).dtype.kind == "c" for v in values[:int(order)]):
+            raise TypeError(f"{name}() takes a real order")
+        return _call(name, *values, has_complex=has_complex, takes_complex=takes_complex, out=out)
 
     kind = _inspect.Parameter
     f.__signature__ = _inspect.Signature([*(kind(a, kind.POSITIONAL_ONLY) for a in args),
@@ -79,13 +94,13 @@ def _elementwise(name, args, doc, has_complex=False, degree=False):
     return f
 
 
-gamma = _elementwise("gamma", "z", "The gamma function, ``(z - 1)!`` for integers.", True)
+gamma = _elementwise("gamma", "z", "The gamma function, ``(z - 1)!`` for integers.", True, takes_complex=True)
 gammaln = _elementwise("gammaln", "x", "The logarithm of the magnitude of the gamma function.")
 gammasgn = _elementwise("gammasgn", "x", "The sign of the gamma function.")
-loggamma = _elementwise("loggamma", "z", "The principal logarithm of the gamma function, NaN for ``z < 0``.", True)
-rgamma = _elementwise("rgamma", "z", "The reciprocal of the gamma function.", True)
-digamma = _elementwise("digamma", "z", "The digamma function, the derivative of ``gammaln``.", True)
-psi = _elementwise("psi", "z", "The digamma function, the derivative of ``gammaln``.", True)
+loggamma = _elementwise("loggamma", "z", "The principal logarithm of the gamma function, NaN for ``z < 0``.", True, takes_complex=True)
+rgamma = _elementwise("rgamma", "z", "The reciprocal of the gamma function.", True, takes_complex=True)
+digamma = _elementwise("digamma", "z", "The digamma function, the derivative of ``gammaln``.", True, takes_complex=True)
+psi = _elementwise("psi", "z", "The digamma function, the derivative of ``gammaln``.", True, takes_complex=True)
 zetac = _elementwise("zetac", "x", "The zeta function of Riemann minus 1.")
 beta = _elementwise("beta", "a b", "The beta function, ``gamma(a) * gamma(b) / gamma(a + b)``.")
 betaln = _elementwise("betaln", "a b", "The logarithm of the magnitude of the beta function.")
@@ -101,23 +116,23 @@ betaincc = _elementwise("betaincc", "a b x", "``1 - betainc(a, b, x)``, exact wh
 betaincinv = _elementwise("betaincinv", "a b y", "The ``x`` with ``betainc(a, b, x) = y``.")
 betainccinv = _elementwise("betainccinv", "a b y", "The ``x`` with ``betaincc(a, b, x) = y``.")
 
-erf = _elementwise("erf", "z", "The error function.", True)
-erfc = _elementwise("erfc", "x", "``1 - erf(x)``, exact where that is small.", True)
-erfcx = _elementwise("erfcx", "x", "``exp(x**2) * erfc(x)``.", True)
-erfi = _elementwise("erfi", "z", "The imaginary error function, ``-i * erf(i * z)``.", True)
+erf = _elementwise("erf", "z", "The error function.", True, takes_complex=True)
+erfc = _elementwise("erfc", "x", "``1 - erf(x)``, exact where that is small.", True, takes_complex=True)
+erfcx = _elementwise("erfcx", "x", "``exp(x**2) * erfc(x)``.", True, takes_complex=True)
+erfi = _elementwise("erfi", "z", "The imaginary error function, ``-i * erf(i * z)``.", True, takes_complex=True)
 erfinv = _elementwise("erfinv", "y", "The inverse of ``erf``.")
 erfcinv = _elementwise("erfcinv", "y", "The inverse of ``erfc``.")
-dawsn = _elementwise("dawsn", "x", "The integral of Dawson, ``sqrt(pi) / 2 * exp(-x**2) * erfi(x)``.", True)
-ndtr = _elementwise("ndtr", "x", "The distribution function of the normal distribution.", True)
-log_ndtr = _elementwise("log_ndtr", "x", "The logarithm of ``ndtr``.", True)
+dawsn = _elementwise("dawsn", "x", "The integral of Dawson, ``sqrt(pi) / 2 * exp(-x**2) * erfi(x)``.", True, takes_complex=True)
+ndtr = _elementwise("ndtr", "x", "The distribution function of the normal distribution.", True, takes_complex=True)
+log_ndtr = _elementwise("log_ndtr", "x", "The logarithm of ``ndtr``.", True, takes_complex=True)
 ndtri = _elementwise("ndtri", "y", "The inverse of ``ndtr``.")
 ndtri_exp = _elementwise("ndtri_exp", "y", "The inverse of ``log_ndtr``.")
 
 expit = _elementwise("expit", "x", "The logistic function, ``1 / (1 + exp(-x))``.")
 logit = _elementwise("logit", "x", "The inverse of ``expit``, ``log(x / (1 - x))``.")
 log_expit = _elementwise("log_expit", "x", "The logarithm of ``expit``.")
-xlogy = _elementwise("xlogy", "x y", "``x * log(y)``, and 0 where ``x`` is 0.", True)
-xlog1py = _elementwise("xlog1py", "x y", "``x * log1p(y)``, and 0 where ``x`` is 0.", True)
+xlogy = _elementwise("xlogy", "x y", "``x * log(y)``, and 0 where ``x`` is 0.", True, takes_complex=True)
+xlog1py = _elementwise("xlog1py", "x y", "``x * log1p(y)``, and 0 where ``x`` is 0.", True, takes_complex=True)
 entr = _elementwise("entr", "x", "The entropy ``-x * log(x)``.")
 rel_entr = _elementwise("rel_entr", "x y", "The relative entropy ``x * log(x / y)``.")
 kl_div = _elementwise("kl_div", "x y", "The divergence of Kullback and Leibler, ``x * log(x / y) - x + y``.")
@@ -158,39 +173,35 @@ k0 = _elementwise("k0", "x", "The modified Bessel function of the second kind of
 k0e = _elementwise("k0e", "x", "``exp(x) * k0(x)``.")
 k1 = _elementwise("k1", "x", "The modified Bessel function of the second kind of order 1.")
 k1e = _elementwise("k1e", "x", "``exp(x) * k1(x)``.")
-jv = _elementwise("jv", "v z", "The Bessel function of the first kind of real order.", True)
-yv = _elementwise("yv", "v z", "The Bessel function of the second kind of real order.", True)
-iv = _elementwise("iv", "v z", "The modified Bessel function of the first kind of real order.", True)
-ive = _elementwise("ive", "v z", "``exp(-abs(z)) * iv(v, z)``.", True)
-kv = _elementwise("kv", "v z", "The modified Bessel function of the second kind of real order.", True)
-kve = _elementwise("kve", "v z", "``exp(z) * kv(v, z)``.", True)
+jv = _elementwise("jv", "v z", "The Bessel function of the first kind of real order.", True, takes_complex=True, order=True)
+yv = _elementwise("yv", "v z", "The Bessel function of the second kind of real order.", True, takes_complex=True, order=True)
+iv = _elementwise("iv", "v z", "The modified Bessel function of the first kind of real order.", True, takes_complex=True, order=True)
+ive = _elementwise("ive", "v z", "``exp(-abs(z)) * iv(v, z)``.", True, takes_complex=True, order=True)
+kv = _elementwise("kv", "v z", "The modified Bessel function of the second kind of real order.", True, takes_complex=True, order=True)
+kve = _elementwise("kve", "v z", "``exp(z) * kv(v, z)``.", True, takes_complex=True, order=True)
 
 ellipk = _elementwise("ellipk", "m", "The complete elliptic integral of the first kind, of ``m = k**2``.")
 ellipkm1 = _elementwise("ellipkm1", "p", "``ellipk(1 - p)``, exact for small ``p``.")
 ellipe = _elementwise("ellipe", "m", "The complete elliptic integral of the second kind, of ``m = k**2``.")
 expn = _elementwise("expn", "n x", "The generalized exponential integral of integer order ``n``.")
-exp1 = _elementwise("exp1", "z", "The exponential integral of the first kind, for ``z >= 0``.", True)
-expi = _elementwise("expi", "x", "The exponential integral.", True)
+exp1 = _elementwise("exp1", "z", "The exponential integral of the first kind.", True, takes_complex=True)
+expi = _elementwise("expi", "x", "The exponential integral.", True, takes_complex=True)
 
-eval_legendre = _elementwise("eval_legendre", "n x", "The polynomial of Legendre of integer degree.", True, True)
-eval_chebyt = _elementwise("eval_chebyt", "n x", "The polynomial of Chebyshev of the first kind.", True, True)
-eval_chebyu = _elementwise("eval_chebyu", "n x", "The polynomial of Chebyshev of the second kind.", True, True)
-eval_chebyc = _elementwise("eval_chebyc", "n x", "``2 * eval_chebyt(n, x / 2)``.", True, True)
-eval_chebys = _elementwise("eval_chebys", "n x", "``eval_chebyu(n, x / 2)``.", True, True)
-eval_sh_legendre = _elementwise("eval_sh_legendre", "n x", "``eval_legendre(n, 2 * x - 1)``.", True, True)
-eval_sh_chebyt = _elementwise("eval_sh_chebyt", "n x", "``eval_chebyt(n, 2 * x - 1)``.", True, True)
-eval_sh_chebyu = _elementwise("eval_sh_chebyu", "n x", "``eval_chebyu(n, 2 * x - 1)``.", True, True)
-eval_hermite = _elementwise("eval_hermite", "n x", "The polynomial of Hermite for ``exp(-x**2)``.", False, True)
-eval_hermitenorm = _elementwise("eval_hermitenorm", "n x", "The polynomial of Hermite for ``exp(-x**2 / 2)``.",
-                                False, True)
-eval_laguerre = _elementwise("eval_laguerre", "n x", "The polynomial of Laguerre of integer degree.", True, True)
-eval_genlaguerre = _elementwise("eval_genlaguerre", "n alpha x", "The generalized polynomial of Laguerre.", True,
-                                True)
-eval_gegenbauer = _elementwise("eval_gegenbauer", "n alpha x", "The polynomial of Gegenbauer.", True, True)
-eval_jacobi = _elementwise("eval_jacobi", "n alpha beta x", "The polynomial of Jacobi of integer degree.", True,
-                           True)
-eval_sh_jacobi = _elementwise("eval_sh_jacobi", "n p q x", "The polynomial of Jacobi on ``[0, 1]``, monic.", True,
-                              True)
+eval_legendre = _elementwise("eval_legendre", "n x", "The polynomial of Legendre.", True, takes_complex=True)
+eval_chebyt = _elementwise("eval_chebyt", "n x", "The polynomial of Chebyshev of the first kind.", True, takes_complex=True)
+eval_chebyu = _elementwise("eval_chebyu", "n x", "The polynomial of Chebyshev of the second kind.", True, takes_complex=True)
+eval_chebyc = _elementwise("eval_chebyc", "n x", "``2 * eval_chebyt(n, x / 2)``.", True, takes_complex=True)
+eval_chebys = _elementwise("eval_chebys", "n x", "``eval_chebyu(n, x / 2)``.", True, takes_complex=True)
+eval_sh_legendre = _elementwise("eval_sh_legendre", "n x", "``eval_legendre(n, 2 * x - 1)``.", True, takes_complex=True)
+eval_sh_chebyt = _elementwise("eval_sh_chebyt", "n x", "``eval_chebyt(n, 2 * x - 1)``.", True, takes_complex=True)
+eval_sh_chebyu = _elementwise("eval_sh_chebyu", "n x", "``eval_chebyu(n, 2 * x - 1)``.", True, takes_complex=True)
+eval_hermite = _elementwise("eval_hermite", "n x", "The polynomial of Hermite for ``exp(-x**2)``.")
+eval_hermitenorm = _elementwise("eval_hermitenorm", "n x", "The polynomial of Hermite for ``exp(-x**2 / 2)``.")
+eval_laguerre = _elementwise("eval_laguerre", "n x", "The polynomial of Laguerre.", True, takes_complex=True)
+eval_genlaguerre = _elementwise("eval_genlaguerre", "n alpha x", "The generalized polynomial of Laguerre.", True, takes_complex=True)
+eval_gegenbauer = _elementwise("eval_gegenbauer", "n alpha x", "The polynomial of Gegenbauer.", True, takes_complex=True)
+eval_jacobi = _elementwise("eval_jacobi", "n alpha beta x", "The polynomial of Jacobi.", True, takes_complex=True)
+eval_sh_jacobi = _elementwise("eval_sh_jacobi", "n p q x", "The polynomial of Jacobi on ``[0, 1]``, monic.", True, takes_complex=True)
 
 
 def zeta(x, q=None, out=None):
@@ -207,9 +218,7 @@ def polygamma(n, x):
 
 def sici(x, out=None):
     """The sine integral and the cosine integral of every element."""
-    a, b = _special.sici(*_arrays("sici", [x], True))
-    first, second = (None, None) if out is None else out
-    return _into(a, first), _into(b, second)
+    return _call("sici", x, takes_complex=True, out=out)
 
 
 def lambertw(z, k=0, tol=1e-8):
@@ -217,7 +226,11 @@ def lambertw(z, k=0, tol=1e-8):
 
     ``tol`` is accepted and changes nothing: the result has the precision of its dtype.
     """
-    return _special.lambertw(z, _nm.asarray(k, dtype=_nm.int64))[()]
+    k = _nm.asarray(k, dtype=_nm.int64)
+    result = _special.lambertw(z, k)[()]
+    if _errors.active() and ((_nm.asarray(z) == 0) & (k != 0)).any():
+        _errors.emit("lambertw", "singular", "singularity")
+    return result
 
 
 def _axes(axis):
@@ -304,7 +317,10 @@ def factorial(n, exact=False, extend="zero"):
     if n is None:
         return _nm.float64(_nm.nan)
     scalar = _nm.isscalar(n)
-    n = _nm.asarray(n)
+    try:
+        n = _nm.asarray(n)
+    except TypeError:  # objects, such as None
+        raise ValueError("Unsupported data type for `n` in factorial: object") from None
     if n.dtype.kind == "c":
         raise ValueError("In order to use non-integer arguments, you must opt into this by passing "
                          "`extend='complex'`.")
@@ -332,6 +348,7 @@ def _roots(family, n, mu, a=0.0, b=0.0, half=False, scale=1.0):
     m = int(n)
     if m < 1 or m != n:
         raise ValueError("n must be a positive integer.")
+    _nm.empty(m)  # raises MemoryError, where the core would end the process
     x, w, total = _special.gauss_points(family, m, a, b)
     if half:
         # The weight function in the new variable has the factors 2**a and 2**b less.

@@ -40,8 +40,8 @@ from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 # The same classes, so that tests for warnings and errors see their own.
 sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
 sciers.linalg._base.LinAlgWarning = sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
-sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
-sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
+sciers.optimize._base.OptimizeWarning = sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
+sciers.optimize._base.BracketError = sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
 numers.linalg.LinAlgError = sciers.linalg._base.LinAlgError = sciers.linalg.LinAlgError = np.linalg.LinAlgError
 numers.exceptions.AxisError = np.exceptions.AxisError
 
@@ -100,7 +100,7 @@ def into(x):
     if isinstance(x, scipy.optimize.LinearConstraint):
         return sciers.optimize.LinearConstraint(x.A, x.lb, x.ub, x.keep_feasible)
     if isinstance(x, scipy.optimize.NonlinearConstraint):
-        hess = None if isinstance(x.hess, scipy.optimize.BFGS) else x.hess
+        hess = into(x.hess)
         return sciers.optimize.NonlinearConstraint(into(x.fun), x.lb, x.ub, into(x.jac), hess, x.keep_feasible,
                                                    x.finite_diff_rel_step, x.finite_diff_jac_sparsity)
     if type(x) is dict:
@@ -1003,3 +1003,215 @@ for module, names in (("arpack", ("eigs", "eigsh")), ("lobpcg", ("lobpcg",)), ("
     package = importlib.import_module(f"scipy.sparse.linalg._eigen.{module}".rstrip("."))
     for name in names:
         setattr(package, name, getattr(scipy.sparse.linalg, name))
+
+
+# -- scipy.optimize: milp ----------------------------------------------------------------------------------------------
+
+# A constraint may be a tuple of a sparse matrix and the limits, which ``into`` leaves as it is.
+def milp(*args, _milp=scipy.optimize.milp, **kwargs):
+    if type(kwargs.get("constraints")) is tuple:
+        kwargs["constraints"] = sin(kwargs["constraints"])
+    return _milp(*args, **kwargs)
+
+
+milp.from_sciers = True
+scipy.optimize.milp = milp
+
+
+# -- scipy.special: errors ---------------------------------------------------------------------------------------------
+
+# SciPy's classes, and both states set together: its tests of them also raise errors through a function of its own.
+our_errors = sys.modules["sciers.special._errors"]
+our_errors.SpecialFunctionError = sciers.special.SpecialFunctionError = scipy.special.SpecialFunctionError
+our_errors.SpecialFunctionWarning = sciers.special.SpecialFunctionWarning = scipy.special.SpecialFunctionWarning
+our_seterr, their_seterr = our_errors.seterr, scipy.special.seterr.__wrapped__
+
+
+def seterr(**kwargs):
+    old = our_seterr(**kwargs)
+    their_seterr(**kwargs)
+    return old
+
+
+our_errors.seterr = seterr
+scipy.special.seterr = scipy.special._ufuncs.seterr = swapped(seterr, their_seterr)
+
+
+# -- scipy.optimize: Hessian update strategies -------------------------------------------------------------------------
+
+their_strategies = scipy.optimize._hessian_update_strategy
+
+
+class Strategy(their_strategies.HessianUpdateStrategy):
+    """``BFGS`` or ``SR1`` of sciers where SciPy's tests make one; SciPy's private tests keep SciPy's."""
+
+    def __init__(self, *args, **kwargs):
+        self._ours = self.kind(*args, **kwargs)
+
+    def initialize(self, n, approx_type):
+        self._ours.initialize(n, approx_type)
+
+    def update(self, delta_x, delta_grad):
+        self._ours.update(delta_x, delta_grad)
+
+    def dot(self, p):
+        return out(self._ours.dot(p))
+
+    def get_matrix(self):
+        return out(self._ours.get_matrix())
+
+
+class TheirStrategy(sciers.optimize.HessianUpdateStrategy):
+    """A strategy of SciPy, or one that a test defines, as sciers calls it."""
+
+    def __init__(self, theirs):
+        self.theirs = theirs
+
+    def initialize(self, n, approx_type):
+        self.theirs.initialize(n, approx_type)
+
+    def update(self, delta_x, delta_grad):
+        self.theirs.update(out(delta_x), out(delta_grad))
+
+    def dot(self, p):
+        return into(self.theirs.dot(out(p)))
+
+    def get_matrix(self):
+        return into(self.theirs.get_matrix())
+
+
+def into(x, _into=into):
+    if isinstance(x, Strategy):
+        return x._ours
+    # A new one of the same settings: SciPy makes them as defaults of its own classes.
+    if type(x) is their_strategies.BFGS:
+        return sciers.optimize.BFGS(x.exception_strategy, x.min_curvature, x.init_scale)
+    if type(x) is their_strategies.SR1:
+        return sciers.optimize.SR1(x.min_denominator, x.init_scale)
+    if isinstance(x, their_strategies.HessianUpdateStrategy):
+        return TheirStrategy(x)
+    return _into(x)
+
+
+for name in ("BFGS", "SR1"):
+    setattr(scipy.optimize, name, type(name, (Strategy,), {"kind": getattr(sciers.optimize, name)}))
+
+
+# -- scipy.special: orthogonal polynomials -----------------------------------------------------------------------------
+
+class OrthogonalPolynomial(np.poly1d):
+    """An ``orthopoly1d`` of sciers as NumPy's ``poly1d``, which the tests compare with."""
+
+    def __init__(self, ours):
+        super().__init__(np.asarray(ours.coeffs))
+        for name in ("weights", "weight_func", "limits", "normcoef"):
+            self.__dict__[name] = out(getattr(ours, name))
+        self.__dict__["_ours"] = ours
+
+    def __call__(self, v):
+        if isinstance(v, np.poly1d):
+            return super().__call__(v)
+        return out(self._ours(into(v)))
+
+
+def polynomial(name):
+    family = getattr(scipy.special, name)
+
+    def f(*args, **kwargs):
+        return OrthogonalPolynomial(family(*args, **kwargs))
+
+    f.from_sciers = True
+    setattr(scipy.special, name, f)
+    setattr(sys.modules["scipy.special._orthogonal"], name, f)
+
+
+for name in ("legendre", "chebyt", "chebyu", "chebyc", "chebys", "jacobi", "laguerre", "genlaguerre", "hermite",
+             "hermitenorm", "gegenbauer", "sh_legendre", "sh_chebyt", "sh_chebyu", "sh_jacobi"):
+    polynomial(name)
+
+
+# -- scipy.optimize: roots of large systems ----------------------------------------------------------------------------
+
+ours = sys.modules["sciers.optimize._nonlin"]
+theirs = importlib.import_module("scipy.optimize._nonlin")
+ours.NoConvergence = sciers.optimize.NoConvergence = scipy.optimize.NoConvergence
+for name, kind in (("BroydenFirst", ours.BroydenFirst), ("BroydenSecond", ours._BroydenSecond),
+                   ("Anderson", ours._Anderson), ("DiagBroyden", ours._DiagBroyden),
+                   ("LinearMixing", ours._LinearMixing), ("ExcitingMixing", ours._ExcitingMixing),
+                   ("KrylovJacobian", ours.KrylovJacobian), ("InverseJacobian", ours.InverseJacobian)):
+    stand_in = proxied(kind, getattr(theirs, name))
+    SOLVERS[stand_in] = kind  # given to ``nonlin_solve`` as a class
+    setattr(theirs, name, stand_in)
+    if hasattr(scipy.optimize, name):
+        setattr(scipy.optimize, name, stand_in)
+
+
+def solve_system(F, x0, jacobian="krylov", *args, _ours=ours._nonlin_solve, **kwargs):
+    """SciPy's tests of linear systems call ``nonlin_solve``, also with matrices of SciPy."""
+    if scipy.sparse.issparse(jacobian):
+        jacobian = sciers.sparse.csr_array(jacobian.toarray())
+    return _ours(F, x0, jacobian, *args, **kwargs)
+
+
+theirs.nonlin_solve = swapped(solve_system, theirs.nonlin_solve)
+
+
+def out(x, _out=out):
+    """``newton`` of many numbers gives a named tuple."""
+    if isinstance(x, sciers.optimize._base._ArrayResult):
+        return type(x)(*map(_out, x))
+    return _out(x)
+
+
+# -- scipy.optimize: global optimizers ---------------------------------------------------------------------------------
+
+
+def out(x, _out=out):
+    """A polishing function of a test gets bounds, which it expects as SciPy's."""
+    if isinstance(x, sciers.optimize.Bounds):
+        return scipy.optimize.Bounds(_out(x.lb), _out(x.ub), x.keep_feasible)
+    return _out(x)
+
+
+class Sent:
+    """A function of a test as sciers takes it, which can be sent to another process."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def __call__(self, *args):
+        return self.f(*map(out, args))
+
+
+def into(x, _into=into):
+    return x if isinstance(x, Sent) else _into(x)
+
+
+def brute(func, *args, _theirs=scipy.optimize.brute, **kwargs):
+    """With ``workers`` the function goes to other processes, where the closure of ``into`` cannot."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) != 1 else func, *args, **kwargs)
+
+
+brute.from_sciers = True
+scipy.optimize.brute = scipy.optimize._optimize.brute = brute
+
+
+class Stepper:
+    """A ``take_step`` of a test with a ``stepsize``, which ``basinhopping`` writes."""
+
+    def __init__(self, step, call):
+        self.__dict__["_step"], self.__dict__["_call"] = step, call
+
+    def __call__(self, x):
+        return self._call(x)
+
+    def __getattr__(self, name):
+        return getattr(self._step, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._step, name, value)
+
+
+def into(x, _into=into):
+    y = _into(x)
+    return Stepper(x, y) if y is not x and hasattr(x, "stepsize") else y

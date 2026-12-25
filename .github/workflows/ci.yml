@@ -14,7 +14,6 @@ on:
   pull_request:
     paths: *code
   workflow_dispatch:
-  workflow_call: # the release runs it first and publishes the wheels it built
 
 permissions:
   contents: read
@@ -64,9 +63,13 @@ jobs:
           - { os: ubuntu-latest, target: x86_64 }
           - { os: ubuntu-24.04-arm, target: aarch64 }
           - { os: windows-latest, target: x64 }
-          - { os: macos-15-intel, target: x86_64 }
+          - { os: macos-latest, target: x86_64 } # built on arm: the Intel runners are several times slower
           - { os: macos-latest, target: aarch64 }
     runs-on: ${{ matrix.os }}
+    # A pull request only has to compile and link everywhere. What is published is built on main, with LTO.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'false' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -78,10 +81,11 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --out dist
           manylinux: "2_28"
-          sccache: ${{ !startsWith(github.ref, 'refs/tags/') && !startsWith(matrix.os, 'windows') }} # sccache fails now and then on Windows
+          # Not where the files are published from. sccache fails now and then on Windows.
+          sccache: ${{ github.event_name == 'pull_request' && !startsWith(matrix.os, 'windows') }}
       - uses: actions/upload-artifact@v7
         with:
-          name: dist-${{ matrix.os }}
+          name: dist-${{ matrix.os }}-${{ matrix.target }}
           path: dist
 
   sdist:
@@ -101,6 +105,9 @@ jobs:
   sdist-install:
     needs: sdist
     runs-on: ubuntu-latest
+    env: # that it builds is the question, not how fast the result is
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/setup-python@v7
         with:
