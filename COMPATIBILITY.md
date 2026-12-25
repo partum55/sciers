@@ -427,7 +427,8 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **Arrays of exact integers are `int64`**: beyond it, `factorial2`, `factorialk` and `stirling2` raise
   `NotImplementedError` where SciPy gives objects, as `factorial` does beyond 20!. Scalars are exact at every size.
 - **NumPy's `longdouble` is not read.**
-- **The mask of masked arrays** is dropped, so SciPy's three tests of `mstats` t tests of fully masked data fail.
+- **Masked arrays**: the functions of every element give a masked array that hides what their arguments hide. The
+  others drop the mask.
 - **Noncentral distributions** have their values deep in the tails, where some of SciPy's are 0, NaN or wrong. The
   chi-square and F ones are NaN for a noncentrality above 2e9.
 - **Their inverses, and others**, give the root where SciPy gives the bound of its search although there is one. Where
