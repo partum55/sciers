@@ -2,7 +2,8 @@
 
 use numers::Error;
 use pyo3::exceptions::{
-    PyNotImplementedError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError,
+    PyMemoryError, PyNotImplementedError, PyOverflowError, PyRuntimeError, PyTypeError,
+    PyValueError,
 };
 use pyo3::prelude::*;
 
@@ -27,6 +28,7 @@ pub fn to_py(py: Python<'_>, e: Error) -> PyErr {
         Error::NotImplemented(_) | Error::NotYet { .. } => PyNotImplementedError::new_err(msg),
         Error::Overflow | Error::Bounds(_) => PyOverflowError::new_err(msg),
         Error::Runtime(_) => PyRuntimeError::new_err(msg),
+        Error::Memory(_) => PyMemoryError::new_err(msg),
         _ => PyValueError::new_err(msg),
     }
 }
