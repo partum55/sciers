@@ -147,7 +147,10 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `HessianUpdateStrategy`, `BFGS`, `SR1` | `HessianStrategy`, `QuasiNewtonHessian` | yes |
 | `nnls`, `lsq_linear`, also of sparse matrices and operators (`lsq_solver='lsmr'`) | `nnls`, `lsq_linear`, `lsq_linear_lsmr` | yes |
 | `minimize_scalar`: `brent`, `golden`, `bounded`; `bracket` | `brent`, `golden`, `bounded`, `bracket` | yes |
-| `brentq`, `brenth`, `ridder`, `bisect`, `newton`, `root_scalar` | the same, and `secant` | yes |
+| `brentq`, `brenth`, `ridder`, `bisect`, `toms748`, `newton`, `root_scalar` | the same, and `secant`, `newton_complex`, `newton_array` | yes |
+| `fixed_point` | the same | yes |
+| `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
+| `root(method='df-sane')` | `df_sane` | yes |
 | `root`: `hybr`, `lm`; `fsolve` | `hybrid`, `levenberg` | yes |
 | `least_squares`: `trf` and `dogbox` (also with sparse Jacobians, operators, `jac_sparsity` and `tr_solver='lsmr'`), `lm`; `leastsq` | `trf`, `dogbox`, `levenberg` | yes |
 | `curve_fit` | use `levenberg`, `trf` or `dogbox` | yes |
@@ -186,6 +189,16 @@ written anew from their papers: they find the same minima, in about as many step
 - **`workers=` is accepted and changes nothing.**
 - **`Newton-CG` makes a sparse Hessian dense**; SciPy's multiplies with it as it is.
 - **Everything is computed as `float64`**, also from a `float32` start, and results that are one number are a Python `float`.
+
+Roots of systems and of arrays:
+
+- **`newton` of an array does not count a NaN step as converged**, where SciPy returns the NaN as a root; it warns or
+  raises as for other failures. A scalar `fprime` or `fprime2` is broadcast over an array `x0`; SciPy raises `IndexError`.
+- **The solvers of large systems stop once both `x` and `f` hold a NaN**, and raise `NoConvergence`; SciPy goes on to
+  `maxiter` first.
+- **`KrylovJacobian` takes the methods of `sciers.sparse.linalg` by name** (or those functions), and of `inner_*` only
+  `inner_m`, `inner_restart`, `inner_rtol` and `inner_atol`.
+- **`df-sane` with `disp=True`** prints the norm only.
 
 Trust regions and Hessian update strategies:
 
@@ -272,8 +285,8 @@ Assignments:
 
 ### Not yet implemented
 
-`tr_options={'show': True}`; the Krylov, Broyden and `df-sane` methods of `root`; `newton` for arrays and complex roots;
-`toms748`; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
+`tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
+arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
 `x0=` with `method='revised simplex'`; the global optimizers; and the legacy `fmin` functions.
 
 ## `integrate`

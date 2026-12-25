@@ -14,6 +14,7 @@ mod ndimage;
 mod optimize;
 mod optimize_free;
 mod optimize_linear;
+mod optimize_roots;
 mod optimize_trust;
 mod schur;
 mod signal;

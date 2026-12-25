@@ -1095,3 +1095,36 @@ def into(x, _into=into):
 
 for name in ("BFGS", "SR1"):
     setattr(scipy.optimize, name, type(name, (Strategy,), {"kind": getattr(sciers.optimize, name)}))
+
+
+# -- scipy.optimize: roots of large systems ----------------------------------------------------------------------------
+
+ours = sys.modules["sciers.optimize._nonlin"]
+theirs = importlib.import_module("scipy.optimize._nonlin")
+ours.NoConvergence = sciers.optimize.NoConvergence = scipy.optimize.NoConvergence
+for name, kind in (("BroydenFirst", ours.BroydenFirst), ("BroydenSecond", ours._BroydenSecond),
+                   ("Anderson", ours._Anderson), ("DiagBroyden", ours._DiagBroyden),
+                   ("LinearMixing", ours._LinearMixing), ("ExcitingMixing", ours._ExcitingMixing),
+                   ("KrylovJacobian", ours.KrylovJacobian), ("InverseJacobian", ours.InverseJacobian)):
+    stand_in = proxied(kind, getattr(theirs, name))
+    SOLVERS[stand_in] = kind  # given to ``nonlin_solve`` as a class
+    setattr(theirs, name, stand_in)
+    if hasattr(scipy.optimize, name):
+        setattr(scipy.optimize, name, stand_in)
+
+
+def solve_system(F, x0, jacobian="krylov", *args, _ours=ours._nonlin_solve, **kwargs):
+    """SciPy's tests of linear systems call ``nonlin_solve``, also with matrices of SciPy."""
+    if scipy.sparse.issparse(jacobian):
+        jacobian = sciers.sparse.csr_array(jacobian.toarray())
+    return _ours(F, x0, jacobian, *args, **kwargs)
+
+
+theirs.nonlin_solve = swapped(solve_system, theirs.nonlin_solve)
+
+
+def out(x, _out=out):
+    """``newton`` of many numbers gives a named tuple."""
+    if isinstance(x, sciers.optimize._base._ArrayResult):
+        return type(x)(*map(_out, x))
+    return _out(x)

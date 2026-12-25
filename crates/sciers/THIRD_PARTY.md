@@ -414,6 +414,13 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## optimize: roots of systems, brackets and arrays
+
+`optimize::nonlin_solve`, `Broyden` and `Krylov` follow `scipy/optimize/_nonlin.py` (Copyright (C) 2009, Pauli Virtanen,
+under SciPy's licence above), and `python/sciers/optimize/_nonlin.py` follows its arguments and messages. `df_sane`
+follows `_spectral.py` and the line searches for it in `_linesearch.py`; `toms748`, `newton_array` and `fixed_point` follow
+`_zeros_py.py` and `_minpack_py.py` there.
+
 ## special
 
 `special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and

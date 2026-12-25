@@ -45,6 +45,7 @@ mod milp;
 mod minimize;
 mod newton_cg;
 mod nnls;
+mod nonlin;
 mod powell;
 mod program;
 mod quadratic;
@@ -53,13 +54,16 @@ mod scalar;
 mod simplex;
 mod slsqp;
 mod smooth;
+mod spectral;
 mod sqp;
 mod tnc;
+mod toms748;
 mod tridiagonal;
 mod trust;
 mod trust_constr;
 mod trust_region;
 mod vector;
+mod vectorized;
 
 pub use assignment::linear_sum_assignment;
 pub use cobyla::{
@@ -82,6 +86,10 @@ pub use milp::{MixedOptions, MixedSolution, milp};
 pub use minimize::{Minimum, NelderMead, QuasiNewton, Status, bfgs, cg, nelder_mead};
 pub use newton_cg::{Hessian, NewtonCg, newton_cg};
 pub use nnls::nnls;
+pub use nonlin::{
+    Broyden, Jacobian, Krylov, KrylovMethod, KrylovOptions, Mixing, NonlinCallback, NonlinOptions,
+    NonlinSearch, NonlinSolution, NonlinStatus, NormFn, Reduction, nonlin_solve,
+};
 pub use powell::{PowellOptions, powell};
 pub use program::{
     Integrality, LinearProgram, ProgramOptions, ProgramSolution, ProgramStatus, linprog,
@@ -89,12 +97,17 @@ pub use program::{
 pub use quadratic::{
     FaqOptions, FaqStart, QuadraticAssignment, quadratic_assignment_2opt, quadratic_assignment_faq,
 };
-pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
+pub use roots::{
+    Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, newton_complex, ridder, secant,
+    secant_complex,
+};
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
 pub use smooth::Curvature;
+pub use spectral::{PointCallback, SlackFn, Spectral, SpectralOptions, SpectralSearch, df_sane};
 pub use sqp::{ConstraintMatrix, Factorization};
 pub use tnc::{Tnc, TncOptions, TncStatus, tnc};
+pub use toms748::toms748;
 pub use trust::{
     FinalJacobian, JacobianFn, JacobianMatrix, LeastSquares, Loss, LsmrOptions, Scale,
     TrustJacobian, TrustOptions, TrustSolver, trf,
@@ -105,6 +118,7 @@ pub use trust_constr::{
     trust_constr,
 };
 pub use trust_region::{RegionMethod, TrustRegionOptions, trust_region};
+pub use vectorized::{ArrayRoots, fixed_point, newton_array};
 
 use numers::{Array, Result};
 

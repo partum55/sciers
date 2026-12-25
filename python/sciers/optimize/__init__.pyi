@@ -4,6 +4,8 @@ from ._derivative_free import *
 from ._hessian import *
 from ._isotonic import *
 from ._linprog import *
+from ._nonlin import *
+from ._roots import *
 from ._tnc import *
 
 __all__ = ["BFGS", "SR1", "Bounds", "BracketError", "HessianUpdateStrategy", "LbfgsInvHessProduct", "LinearConstraint",
