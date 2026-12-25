@@ -1320,6 +1320,27 @@ def make_distribution(dist, _make=scipy.stats.make_distribution):
 
 
 scipy.stats.make_distribution = make_distribution
+
+PRIVATE_TESTED = ("_logpdf", "_to_corr", "_process_parameters", "_process_parameters_psd")
+# The multivariate distributions and ``Covariance``: all their methods give NumPy's results, as do the private ones that
+# the tests call, and they draw from NumPy's generator.
+for module in (ours._multivariate, ours._matrix, ours._simplex, ours._covariance):
+    for cls in {c for c in vars(module).values() if inspect.isclass(c) and c.__module__ == module.__name__}:
+        for name, value in list(vars(cls).items()):
+            if inspect.isfunction(value) and (not name.startswith("_") or name in PRIVATE_TESTED):
+                setattr(cls, name, numpy_result(value))
+            elif isinstance(value, staticmethod) and name in PRIVATE_TESTED:
+                setattr(cls, name, staticmethod(lambda *args, _f=value.__func__: out(_f(*map(into, args)))))
+            elif isinstance(value, property) and name != "random_state":
+                setattr(cls, name, property(numpy_result(value.fget)))
+ours._multivariate._check_random_state = random_state
+# The tests take these from the private modules.
+for name in ("_PSD", "multivariate_normal_frozen"):
+    setattr(scipy.stats._multivariate, name, getattr(ours._multivariate, name))
+scipy.stats._multivariate._lnB = ours._simplex._lnB
+for name in ("Covariance", "CovViaDiagonal", "CovViaPrecision", "CovViaCholesky", "CovViaEigendecomposition",
+             "CovViaPSD"):
+    setattr(scipy.stats._covariance, name, getattr(ours._covariance, name))
 # ``goodness_of_fit`` looks the distributions that it knows how to fit up by the object.
 scipy.stats._fit._fit_funs[ours.norm] = scipy.stats._fit._fit_norm
 

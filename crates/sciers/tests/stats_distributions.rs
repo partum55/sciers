@@ -1,6 +1,9 @@
 //! The distributions of `stats` from Rust alone.
 
 use sciers::Array;
+use sciers::stats::distributions::multivariate::{
+    bivariate_normal_upper, normal_probability, patefield, unit_diagonal,
+};
 use sciers::stats::distributions::{
     Binom, Continuous, Discrete, Gamma, NcHypergeomFisher, NcHypergeomWallenius, Norm, Poisson,
     TruncNorm, Zipfian, function,
@@ -73,4 +76,59 @@ fn by_name_on_arrays() {
     assert_eq!(pmf.to_vec::<f64>(), Some(vec![0.25, 0.5, 0.25]));
     assert!(function("binom", "nothing").is_none());
     assert!(function("nothing", "pmf").is_none());
+}
+
+#[test]
+fn normal_boxes() {
+    // Correlations of 1/2: the orthant has probability 1 / (n + 1).
+    for n in [2, 3, 5] {
+        let cov: Vec<f64> = (0..n * n)
+            .map(|i| if i % (n + 1) == 0 { 1.0 } else { 0.5 })
+            .collect();
+        let mut seed = 0.0f64;
+        let mut uniforms = |out: &mut [f64]| {
+            out.iter_mut().for_each(|x| {
+                seed = (seed + 0.618_033_988_749_895).fract();
+                *x = seed;
+            });
+            true
+        };
+        let (low, high) = (vec![f64::NEG_INFINITY; n], vec![0.0; n]);
+        let (p, _) = normal_probability(&cov, &low, &high, 1e-5, 1_000_000, &mut uniforms).unwrap();
+        assert!((p - 1.0 / (n + 1) as f64).abs() < 3e-5, "{n}: {p}");
+        let stop = &mut |_: &mut [f64]| false;
+        assert_eq!(
+            normal_probability(&cov, &low, &high, 0.0, 1000, stop).is_err(),
+            n > 2
+        );
+    }
+    assert!((bivariate_normal_upper(0.0, 0.0, 1.0) - 0.5).abs() < 1e-15);
+    assert!(bivariate_normal_upper(f64::NAN, 0.0, 0.5).is_nan());
+}
+
+#[test]
+fn tables_and_correlations() {
+    let mut seed = 0.0f64;
+    let mut uniform = || {
+        seed = (seed + 0.618_033_988_749_895).fract();
+        seed
+    };
+    let (rows, columns) = ([10, 0, 7], [4, 4, 0, 9]);
+    let mut table = [0i64; 12];
+    for _ in 0..100 {
+        patefield(&rows, &columns, &mut uniform, &mut table).unwrap();
+        for (i, &r) in rows.iter().enumerate() {
+            assert_eq!(table[i * 4..i * 4 + 4].iter().sum::<i64>(), r);
+        }
+        for (j, &c) in columns.iter().enumerate() {
+            assert_eq!((0..3).map(|i| table[i * 4 + j]).sum::<i64>(), c);
+        }
+        assert!(table.iter().all(|&x| x >= 0));
+    }
+    assert!(patefield(&[1], &[2], &mut uniform, &mut [0]).is_err());
+
+    let mut m = [1.5, 0.2, 0.2, 0.5];
+    unit_diagonal(&mut m, 2);
+    assert!((m[0] - 1.0).abs() < 1e-15 && (m[3] - 1.0).abs() < 1e-15);
+    assert!((m[1] - m[2]).abs() < 1e-15);
 }

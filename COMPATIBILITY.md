@@ -965,19 +965,16 @@ Differences from SciPy:
   caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
   no warning of an integral that did not converge. A few tests of SciPy use it.
 
-SciPy's own distributions and multivariate functions, which its tests run on `special`, `linalg` and `fft` of sciers,
-differ in the last digits:
+The distributions and multivariate functions differ from SciPy's in the last digits:
 
 - `multivariate_t.cdf` and `dunnett` choose their lattice rule with an FFT, among generators whose errors are equal to
   1e-15: another rounding picks another one, with another estimate. Two tests compare with that of SciPy's.
 - `skewnorm.moment(4, 0)` is 1 unit of the last place from 3, as `gamma(2.5)` is from its value.
 - Tests of `recipinvgauss.cdf` and `beta.entropy` ask for more digits than are left after their terms cancel, though
   `ndtr` and `betaln` of sciers are nearer the true values than SciPy's.
-- A singular covariance matrix for a matrix t distribution gives another message.
 
 Not yet implemented:
 
-- `bayes_mvs` and `mvsdist`, which need the distribution `gengamma`.
 - `optimization="lloyd"` of the `qmc` engines, which needs Qhull.
 - `anderson` with `dist="weibull_min"`.
 - `ks_1samp`, `kstest` and `cramervonmises` of a distribution name that `sciers.stats` does not have, but `"norm"`.
@@ -994,10 +991,12 @@ Not yet implemented:
 | `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram`, subclasses of users | no | yes |
 | `fit`, `expect`, `moment`, `stats`, `entropy`, `interval`, `support`, `rvs` | `stats`, `entropy`, `support` | yes |
 | fits of `CensoredData` | no | yes |
+| the multivariate distributions, `Covariance`, `bayes_mvs` and `mvsdist` | box probabilities of normal and t vectors, random tables, `random_correlation`'s rotation (in `multivariate`) | yes |
 
 The functions of the built-in distributions are in the Rust core, in the standard form (no `loc` and `scale`); the
-classes with their argument checks, generic methods, samplers and fits are in Python. A seed or a generator of
-`numers.random` gives the samples that SciPy's gives with that of NumPy, except as noted below.
+classes with their argument checks, generic methods, samplers and fits are in Python, as are the densities and moments
+of the multivariate distributions, which are expressions of arrays, linear algebra and special functions. A seed or a
+generator of `numers.random` gives the samples that SciPy's gives with that of NumPy, except as noted below.
 
 #### Differences
 
@@ -1045,14 +1044,38 @@ classes with their argument checks, generic methods, samplers and fits are in Py
   upper tail with `q`; SciPy takes `ppf(1 - q)`, which can miss by one where `q` is exactly such a probability.
 - **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.
   `beta` and `betabinom` share the limits of `special.betainc` with extreme shapes.
+- **`multivariate_normal.rvs` and `multivariate_t.rvs` of correlated variables** draw from `multivariate_normal` of
+  numers, whose factorization of the covariance has other signs than NumPy's: a seed gives other points, of the same
+  distribution. Independent variables give SciPy's points.
+- **The `cdf` of a normal or t vector** of three or more variables integrates over lattices that SciPy builds with its
+  FFT, among generators whose errors are equal to rounding: a seed gives a value within the error of SciPy's, not the
+  same. More than 2^28 numbers of a lattice and dimension raise `MemoryError`.
+- **The `cdf` of two variables** is taken from the side of the box where its terms are small, so it keeps more of its
+  accuracy in the lower tail than SciPy's.
+- **The density of `multivariate_t` of huge `df`** keeps its digits; SciPy's loses them, all from about `df = 1e15`.
+- **Parameters at the edges** that SciPy answers with NaN or infinity raise `LinAlgError`: `Covariance.from_precision`
+  of a matrix with NaN or infinity, and `matrix_t.rvs` of NaN or nearly 0 degrees of freedom. `matrix_t.logpdf` of a
+  mean of `1e300` is NaN, SciPy's `-inf`.
+- **`multivariate_t` with infinite `df`** is the normal distribution in `pdf` and `cdf` too; SciPy's `pdf` fails and its
+  `cdf` gives 0.
+- **Huge concentrations of `vonmises_fisher`** have their density and entropy, and give points close to `mu`; a
+  concentration near 0 gives uniform points. SciPy gives NaN, other points, or does not return. A NaN concentration
+  gives NaN.
+- **`random_table` of one column** by Patefield's algorithm is the sums of the rows; SciPy writes outside its table.
+  A table whose rows but the last are zero has its last row, where SciPy's is zero. Patefield's algorithm raises
+  `ValueError` for more than 2^40 counts, where its arithmetic has no digits left; SciPy gives any numbers or crashes.
 - **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) check the class of SciPy's own frozen distributions;
   docstrings made from templates; the last bits of `special.gamma` and `special.ndtr` through SciPy's distributions;
-  `binom.cdf` of `1e11` tries; and one `betanbinom.pmf` whose reference is off by `3.6e-9`.
+  `binom.cdf` of `1e11` tries; and one `betanbinom.pmf` whose reference is off by `3.6e-9`. Of the multivariate
+  ones: the mean of a sample to the last bit, which numers sums in another order; the entropy of `vonmises_fisher` with
+  a concentration of 5000 to `2e-14`, where one unit of the last place of a Bessel function is `1e-12` of it; a
+  `multivariate_t.cdf` to `5e-5`, within the error of the integration; and the message of LAPACK for a singular spread
+  of a matrix t.
 
 #### Not yet implemented
 
-- The multivariate distributions, `scipy.stats.distributions` and `scipy.stats.sampling`, and the newer classes
-  (`Normal`, `Uniform`, `Mixture`, `make_distribution`).
+- `scipy.stats.distributions` and `scipy.stats.sampling`, and the newer classes (`Normal`, `Uniform`, `Mixture`,
+  `make_distribution`).
 
 ## Not planned
 

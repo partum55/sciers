@@ -639,6 +639,40 @@ Further parts of `scipy/stats`, all under SciPy's licence:
 
 The noncentral hypergeometric distributions are computed from their definitions and do not follow `biasedurn`.
 
+The multivariate distributions and `Covariance` follow `_multivariate.py` and `_covariance.py`, `bayes_mvs` and
+`mvsdist` follow `_morestats.py`, and the random tables `_rcont/` (after the algorithms AS 144 of J. M. Boyett and
+AS 159 of W. M. Patefield; `_rcont.c` is by Hans Dembinski), all under SciPy's licence.
+
+`stats/distributions/multivariate.rs` follows, for the probabilities of boxes, `_qmvnt.py` and `_qmvnt_cy.pyx` and,
+for two variables, `bivariate_normal_cdf` of `xsf/stats.h`, which are adapted from the MATLAB programs of Alan Genz:
+
+    Copyright (C) 2013, Alan Genz,  All rights reserved.
+    Python implementation is copyright (C) 2022, Robert Kern,  All rights
+    reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided the following conditions are met:
+      1. Redistributions of source code must retain the above copyright
+         notice, this list of conditions and the following disclaimer.
+      2. Redistributions in binary form must reproduce the above copyright
+         notice, this list of conditions and the following disclaimer in
+         the documentation and/or other materials provided with the
+         distribution.
+      3. The contributor name(s) may not be used to endorse or promote
+         products derived from this software without specific prior
+         written permission.
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+    FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+    COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+    INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+    BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+    OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+    ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+    TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 The tests of hypotheses and measures of association follow, under the same licences, `_stats_py.py`, `_morestats.py`,
 `_mannwhitneyu.py`, `_wilcoxon.py`, `_stats_mstats_common.py`, `_ksstats.py` (the Kolmogorov-Smirnov distribution of
 one sample, after Durbin's matrix, as Marsaglia, Tsang and Wang compute it, Pelz and Good's series and Smirnov's sum),
