@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
   `smirnov`, `owens_t`, elliptic integrals and functions, further elementary and combinatorial functions, `errstate`,
   `seterr` and `geterr`. **Rust API change:** `sici_array` is gone, as `Function::named("sici")` has two results,
   and `Function` has the new variants `Real` and `Complex`.
+- `special`: complex Bessel, Hankel, Airy and spherical Bessel functions, Kelvin and Struve functions, their
+  derivatives, zeros and integrals, the gamma and error functions of complex numbers, `wofz`, `voigt_profile`, the
+  Fresnel, sine, cosine and exponential integrals and `spence`; faster `ndtri` and `erfinv`.
 
 ## [0.2.0] - 2026-12-24
 
