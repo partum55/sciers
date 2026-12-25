@@ -13,8 +13,74 @@ pub(crate) fn ascending(a: &f64, b: &f64) -> Ordering {
 
 pub(crate) fn sorted(x: &[f64]) -> Vec<f64> {
     let mut y = x.to_vec();
-    y.sort_unstable_by(ascending);
+    // The NaNs go to the end, and the integer comparison of the others is the faster one.
+    let mut n = y.len();
+    let mut i = 0;
+    while i < n {
+        if y[i].is_nan() {
+            n -= 1;
+            y.swap(i, n);
+        } else {
+            i += 1;
+        }
+    }
+    y[..n].sort_unstable_by(f64::total_cmp);
     y
+}
+
+/// Puts at each index of `at`, which increase, the value that sorting would put there, with no
+/// larger value before it and no smaller one after it: a sort of what is asked for only.
+fn place(x: &mut [f64], at: &[usize]) {
+    fn part(x: &mut [f64], first: usize, at: &[usize]) {
+        let half = at.len() / 2;
+        let Some(&k) = at.get(half) else { return };
+        let (below, _, above) = x.select_nth_unstable_by(k - first, ascending);
+        part(below, first, &at[..half]);
+        part(above, k + 1, &at[half + 1..]);
+    }
+    part(x, 0, at);
+}
+
+/// `x` in as much order as [`quantile`] needs for the probabilities `p` of the first `n` values.
+fn partly_sorted(x: &[f64], n: usize, p: &[f64], method: Method) -> Vec<f64> {
+    if method == Method::HarrellDavis || p.len() > 8 {
+        return sorted(x);
+    }
+    // Every method reads within two places of `p * n`.
+    let mut at: Vec<usize> = p
+        .iter()
+        .filter(|p| (0.0..=1.0).contains(*p))
+        .flat_map(|&p| {
+            let j = (p * n as f64) as usize;
+            (j.saturating_sub(2)..=j.saturating_add(2)).map(|i| i.min(n - 1))
+        })
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    let mut y = x.to_vec();
+    place(&mut y, &at);
+    y
+}
+
+/// The difference of the quantiles `high` and `low`.
+pub(crate) fn range(x: &[f64], low: f64, high: f64, method: Method) -> f64 {
+    let y = partly_sorted(x, x.len(), &[low, high], method);
+    quantile(&y, y.len(), high, method) - quantile(&y, y.len(), low, method)
+}
+
+/// The mean of the values but the `cut` smallest and the `cut` largest, of which there is one at
+/// least.
+pub(crate) fn trimmed_mean(x: &[f64], cut: usize) -> f64 {
+    let end = x.len() - cut;
+    if cut == 0 {
+        return mean(x);
+    }
+    if cut >= end {
+        return f64::NAN;
+    }
+    let mut y = x.to_vec();
+    place(&mut y, &[cut, end - 1][..1 + usize::from(cut < end - 1)]);
+    mean(&y[cut..end])
 }
 
 /// The median of values that hold no NaN. `x` comes back in another order.
@@ -243,13 +309,12 @@ pub(crate) fn quantile(y: &[f64], n: usize, p: f64, method: Method) -> f64 {
     }
 }
 
-/// The values in order, and how many of them count: not the NaNs if they are omitted. `None` if
-/// there are no results.
-fn ordered(x: &[f64], omit: bool) -> Option<(Vec<f64>, usize)> {
-    let y = sorted(x);
+/// How many of the values count: not the NaNs, if they are omitted. `None` if there are no
+/// results.
+fn counted(x: &[f64], omit: bool) -> Option<usize> {
     let nans = x.iter().filter(|v| v.is_nan()).count();
-    let n = y.len() - nans;
-    (n > 0 && (omit || nans == 0)).then_some((y, n))
+    let n = x.len() - nans;
+    (n > 0 && (omit || nans == 0)).then_some(n)
 }
 
 /// The quantiles `p` of `x`, with weights if given.
@@ -263,7 +328,7 @@ pub(crate) fn quantiles(
 ) {
     let valid = |p: f64| (0.0..=1.0).contains(&p);
     let Some(weights) = weights else {
-        let found = ordered(x, omit);
+        let found = counted(x, omit).map(|n| (partly_sorted(x, n, p, method), n));
         for (out, &p) in out.iter_mut().zip(p) {
             *out = match &found {
                 Some((y, n)) if valid(p) => quantile(y, *n, p, method),
@@ -303,7 +368,7 @@ pub(crate) fn quantiles(
 /// The probability, from 0 to 1, that each of the values `at` has in the sample `x`: the inverse
 /// of [`quantiles`] for the methods of Hyndman and Fan.
 pub(crate) fn estimated_cdf(x: &[f64], at: &[f64], method: Method, omit: bool, out: &mut [f64]) {
-    let found = ordered(x, omit);
+    let found = counted(x, omit).map(|n| (sorted(x), n));
     for (out, &v) in out.iter_mut().zip(at) {
         *out = f64::NAN;
         let Some((y, n)) = &found else {

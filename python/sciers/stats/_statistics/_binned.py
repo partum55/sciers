@@ -195,8 +195,9 @@ def _bin_numbers(sample, nbin, edges):
     numbers = []
     for i, e in enumerate(edges):
         column = sample[:, i]
-        found = _nm.digitize(column, e)
         width = _nm.diff(e).min()
+        # The same numbers for edges that increase, sooner; ``digitize`` for the rest.
+        found = _nm.searchsorted(e, column, side="right") if width > 0 else _nm.digitize(column, e)
         if width == 0:
             raise ValueError("The smallest edge difference is numerically 0.")
         # A value on the last edge, up to rounding, is in the last bin.

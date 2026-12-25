@@ -172,8 +172,6 @@ def elementwise(name, scores, others, params=(), *, word="", axis=0, nan_policy=
     else:
         out = out.reshape(out.shape[:-1] + tuple(shape[i] for i in axes))
         out = _nm.moveaxis(out, tuple(range(-len(axes), 0)), axes)
-        if _nm.ndim(scores) == 0:
-            out = out.reshape(())
     if mask is not None:
         out = _nm.ma.masked_array(out, _nm.broadcast_to(mask, out.shape))
     return out, axes, flags

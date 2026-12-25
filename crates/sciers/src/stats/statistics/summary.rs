@@ -417,7 +417,7 @@ impl Statistic for Summary {
                     out[0] = f64::NAN;
                     flags |= TOO_BIG;
                 } else {
-                    out[0] = mean(&order::sorted(x)[cut..x.len() - cut]);
+                    out[0] = order::trimmed_mean(x, cut);
                 }
             }
             Summary::Median => out[0] = order::median(&mut x.to_vec()),
@@ -431,11 +431,7 @@ impl Statistic for Summary {
                     false => order::median(&mut v),
                 };
             }
-            Summary::Range { low, high, method } => {
-                let y = order::sorted(x);
-                out[0] = order::quantile(&y, y.len(), high, method)
-                    - order::quantile(&y, y.len(), low, method);
-            }
+            Summary::Range { low, high, method } => out[0] = order::range(x, low, high, method),
             Summary::KStat(k) => out[0] = kstat(x, k),
             Summary::KStatVariance(k) => {
                 let k2 = kstat(x, 2);

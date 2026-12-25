@@ -129,6 +129,8 @@ def boxcox_normmax(x, brack=None, method="pearsonr", optimizer=None, *, ymax=Non
             return getattr(optimizer(f), "x", None)
 
     def by_correlation():
+        if x.ndim != 1:
+            raise ValueError("`x` and `y` must have the same length along `axis`.")
         n = len(x)
         # The medians of the order statistics of the uniform distribution.
         medians = _nm.empty(n, dtype=_nm.float64)

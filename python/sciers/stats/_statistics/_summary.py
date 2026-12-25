@@ -69,7 +69,7 @@ def pmean(a, p, *, axis=0, dtype=None, weights=None, nan_policy="propagate", kee
 def mode(a, axis=0, nan_policy="propagate", keepdims=False):
     """The most frequent value along ``axis``, the smallest of them, and how often it occurs."""
     data = _axis.split_mask(a)[0]
-    if data.dtype.kind not in "biufc":
+    if data.dtype.kind not in "iufc":
         raise TypeError("Argument `a` is not recognized as numeric. Support for input that cannot be coerced to a "
                         "numeric array was removed in SciPy 1.11.0. Please consider `np.unique`.")
     dtype = data.dtype
@@ -338,7 +338,20 @@ def sigmaclip(a, low=4.0, high=4.0, *, nan_policy="propagate"):
 
 def _zmap(scores, compare, axis, ddof, nan_policy, constant):
     arrays = [_axis.split_mask(x)[0] for x in (scores, compare)]
+    if axis is not None:
+        _axis.check_axis(axis, arrays[1].ndim)
     dtype = _axis.floating(*arrays)
+    if axis is not None and arrays[0].ndim != arrays[1].ndim:
+        # The mean and deviation of ``compare`` by themselves, broadcast with ``scores`` as arrays are.
+        data = _nm.ma.asarray(compare).astype(dtype)
+        if _axis.check_nan_policy(nan_policy) == "raise" and _nm.isnan(data).any():
+            raise ValueError("The input contains nan values")
+        if nan_policy == "omit":
+            data = _nm.ma.masked_where(_nm.isnan(data.data), data)
+        mean = _nm.ma.getdata(data.mean(axis=axis, keepdims=True))
+        deviation = _nm.ma.getdata(data.var(axis=axis, ddof=ddof, keepdims=True)) ** 0.5
+        with _nm.errstate(divide="ignore", invalid="ignore"):
+            return ((arrays[0].astype(dtype) - mean) / deviation).astype(dtype)
     params = (_axis.eps(dtype), ddof, constant)
     out, axes, flags = _axis.elementwise("zmap", scores, [compare], params, axis=axis, nan_policy=nan_policy)
     if flags & _axis._SMALL:
@@ -368,6 +381,8 @@ def gzscore(a, *, axis=0, ddof=0, nan_policy="propagate"):
 def gstd(a, axis=0, ddof=1, *, keepdims=False, nan_policy="propagate"):
     """The geometric standard deviation: the exponential of the standard deviation of the logarithms."""
     data, mask = _axis.split_mask(a)
+    if axis is not None:
+        _axis.check_axis(axis, data.ndim)
     dtype = _axis.floating(data)
     with _nm.errstate(divide="ignore", invalid="ignore"):
         logs = _nm.log(data.astype(dtype))
@@ -415,6 +430,8 @@ def iqr(x, axis=None, rng=(25, 75), scale=1.0, nan_policy="propagate", interpola
         scale = float(2.0 * math.sqrt(2.0) * _special.erfinv(0.5))
     if len(rng) != 2:
         raise TypeError("`rng` must be a two element sequence.")
+    if _data(x).dtype.kind == "b":
+        raise ValueError("`x` must have real dtype.")
     low, high = float(rng[0]), float(rng[1])
     if math.isnan(low) or math.isnan(high):
         raise ValueError("`rng` must not contain NaNs.")
@@ -480,7 +497,7 @@ def median_abs_deviation(x, axis=0, center=None, scale=1.0, nan_policy="propagat
     return result / scale
 
 
-def expectile(a, alpha=0.5, *, weights=None, axis=None, nan_policy="propagate", keepdims=False):
+def expectile(a, alpha=0.5, *, weights=None, axis=0, nan_policy="propagate", keepdims=False):
     """The expectile of level ``alpha``: the least squares analogue of a quantile, the mean for ``alpha = 0.5``."""
     if alpha < 0 or alpha > 1:
         raise ValueError("The expectile level alpha must be in the range [0, 1].")

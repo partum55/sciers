@@ -6,7 +6,6 @@ import warnings
 
 import numers as _nm
 
-from ... import linalg as _linalg
 from ... import sparse as _sparse
 from ...optimize import LinearConstraint, milp
 from ...spatial.distance import cdist
@@ -48,6 +47,10 @@ def differential_entropy(values, *, window_length=None, base=None, axis=0, metho
                          keepdims=False):
     """An estimate from a sample of the entropy of a continuous distribution, from the spacings of its values."""
     values = _data(values)
+    if base is not None and math.isnan(base):
+        result = differential_entropy(values, window_length=window_length, axis=axis, method=method,
+                                      nan_policy=nan_policy, keepdims=keepdims)
+        return result * _nm.nan
     base_param = _log_base(base)
     method = method.lower()
     methods = ("vasicek", "van es", "correa", "ebrahimi", "auto")
@@ -183,8 +186,11 @@ def directional_stats(samples, *, axis=0, normalize=True):
         raise ValueError(f"samples must at least be two-dimensional. Instead samples has shape: {samples.shape!r}")
     samples = _nm.moveaxis(samples.astype(_axis.floating(samples)), axis, 0)
     if normalize:
-        samples = samples / _linalg.norm(samples, axis=-1, keepdims=True)
-    mean = samples.mean(axis=0)
-    length = _linalg.norm(mean, axis=-1, keepdims=True)
+        samples = samples / _nm.linalg.norm(samples, axis=-1, keepdims=True)
+    if samples.shape[0]:
+        mean = samples.mean(axis=0)
+    else:
+        mean = _nm.full(samples.shape[1:], _nm.nan, dtype=samples.dtype)
+    length = _nm.linalg.norm(mean, axis=-1, keepdims=True)
     length_1 = _nm.squeeze(length, -1)
     return DirectionalStats(mean / length, _axis.scalar(length_1))
