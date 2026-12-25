@@ -371,6 +371,12 @@ def test_isf_of_a_probability_next_to_1(name, shapes):
     np.testing.assert_array_equal(getattr(st, name).isf(q, *shapes), getattr(sp, name).isf(q, *shapes))
 
 
+def test_quantiles_of_exact_probabilities():
+    # P(X <= 5) is 638/1024, which the sum that computes it misses by two units of the last place.
+    assert st.nbinom.ppf(0.623046875, 5, 0.5) == 5
+    assert st.nbinom.isf(1 - 0.623046875, 5, 0.5) == 5
+
+
 @pytest.mark.parametrize("name", ["gumbel_r", "gumbel_l"])
 def test_gumbel_fit_of_one_value(name):
     np.testing.assert_allclose(getattr(st, name).fit([2.0]), getattr(sp, name).fit([2.0]))

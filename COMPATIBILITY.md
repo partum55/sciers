@@ -992,7 +992,8 @@ classes with their argument checks, generic methods, samplers and fits are in Py
   `5.81e-11`; the integral of the density, also to 30 digits with mpmath, gives `6.354e-11`, which sciers returns.
 - **The last bits** differ in places, where some of SciPy's tests ask for closer agreement than sciers reaches:
   moments of `irwinhall` (2 units of the last place) and `recipinvgauss.sf` far out (`1.2e-14`).
-- **A discrete quantile** takes a probability within one rounding of `q` as reaching it.
+- **A discrete quantile** takes a probability within a few roundings of `q` as reaching it, and `isf` compares the
+  upper tail with `q`; SciPy takes `ppf(1 - q)`, which can miss by one where `q` is exactly such a probability.
 - **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.
   `beta` and `betabinom` share the limits of `special.betainc` with extreme shapes.
 - **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) check the class of SciPy's own frozen distributions;

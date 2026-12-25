@@ -3373,6 +3373,7 @@ special.test_wright_bessel::test_wright_data_grid_less_accurate[1.00000000000002
 special.test_wright_bessel::test_wright_data_grid_less_accurate[1.5-100.0-100000.0-9.653370857459075e-130-nan]
 stats.test_axis_nan_policy::test_axis_nan_policy_fast[mixed-1-omit-yeojohnson_llf-args87-kwds87-1-1-False-<lambda>]
 stats.test_binned_statistic.TestBinnedStatistic::test_dd_all[std-complex128]
+stats.test_continuous.TestMakeDistribution::test_rv_generic[124-distdata124]
 stats.test_continuous_basic::test_frozen_attributes
 stats.test_discrete_basic::test_frozen_attributes
 stats.test_discrete_distns.TestBetaNBinom::test_betanbinom_pmf[5-5000000.0-5-20-1.1520944824139114e-107]
