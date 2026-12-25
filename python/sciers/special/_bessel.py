@@ -1,5 +1,6 @@
 """Bessel and Hankel functions, Airy, Kelvin and Struve functions, their derivatives, zeros and integrals."""
 
+import math as _math
 import operator as _operator
 import warnings as _warnings
 
@@ -163,18 +164,22 @@ def h2vp(v, z, n=1):
     return _derivative(hankel2, v, z, n, -1)
 
 
-def _riccati(f, n, x):
+def _riccati(f, before, n, x):
+    """``x * f(k, x)`` and its derivative, ``x * f(k - 1, x) - k * f(k, x)``; ``before`` is ``x * f(-1, x)``."""
     if _nm.ndim(n) or _nm.ndim(x):
         raise ValueError("arguments must be scalars.")
     n = _count(n, "n", strict=False)
     orders = _nm.arange(n + 1)
     value = f(orders, x)
-    return x * value, value + x * f(orders, x, True)
+    slope = -orders * value
+    slope[0] = before
+    slope[1:] += x * value[:-1]
+    return x * value, slope
 
 
 def riccati_jn(n, x):
     """The functions ``x * spherical_jn(k, x)`` of Riccati and Bessel for ``k`` up to ``n``, and their derivatives."""
-    return _riccati(spherical_jn, n, x)
+    return _riccati(spherical_jn, _math.cos(x), n, x)
 
 
 def riccati_yn(n, x):
@@ -184,7 +189,7 @@ def riccati_yn(n, x):
         value, slope = _nm.full(n + 1, -_nm.inf), _nm.full(n + 1, _nm.inf)
         value[0], slope[0] = -1.0, 0.0
         return value, slope
-    return _riccati(spherical_yn, n, x)
+    return _riccati(spherical_yn, _math.sin(x), n, x)
 
 
 def lmbda(v, x):

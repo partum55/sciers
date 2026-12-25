@@ -206,7 +206,8 @@ pub fn airy_zeros(kind: usize, n: usize) -> (Vec<f64>, Vec<f64>) {
                 let (f, df) = at(x);
                 let step = f / df;
                 x -= step;
-                if step.abs() <= 2.0 * f64::EPSILON * x.abs() {
+                // Newton's steps square the error: the next one would be nothing.
+                if step.abs() <= 1e-10 * x.abs() {
                     break;
                 }
             }
