@@ -27,6 +27,7 @@ pub mod signal;
 pub mod sparse;
 pub mod spatial;
 pub mod special;
+pub mod stats;
 
 pub use numers::{Array, DType, Error, Result, Scalar};
 

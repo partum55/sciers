@@ -9,7 +9,8 @@ from . import signal as signal
 from . import sparse as sparse
 from . import spatial as spatial
 from . import special as special
+from . import stats as stats
 
 __version__: str
 
-__all__ = ["__version__", "cluster", "fft", "integrate", "interpolate", "linalg", "ndimage", "optimize", "signal", "sparse", "spatial", "special"]
+__all__ = ["__version__", "cluster", "fft", "integrate", "interpolate", "linalg", "ndimage", "optimize", "signal", "sparse", "spatial", "special", "stats"]

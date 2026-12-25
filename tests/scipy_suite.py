@@ -46,7 +46,7 @@ def new_modules():
     root, found = pathlib.Path(scipy.__file__).parent, []
     for package, parts in {"optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
                            "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
-                           "sparse": ["linalg", "csgraph"]}.items():
+                           "sparse": ["linalg", "csgraph"], "stats": []}.items():
         names = [package, *(f"{package}.{p}" for p in parts)]
         ours = [importlib.import_module(f"sciers.{n}") for n in names]
         if any(callable(getattr(m, key)) for m in ours for key in m.__all__):

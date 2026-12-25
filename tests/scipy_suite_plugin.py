@@ -24,6 +24,7 @@ import sciers.optimize
 import sciers.signal
 import sciers.spatial
 import sciers.special
+import sciers.stats
 import scipy.cluster
 import scipy.integrate
 import scipy.interpolate
@@ -152,7 +153,7 @@ def solver(ours):
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
-           "sparse.csgraph")
+           "sparse.csgraph", "stats")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1215,3 +1216,11 @@ class Stepper:
 def into(x, _into=into):
     y = _into(x)
     return Stepper(x, y) if y is not x and hasattr(x, "stepsize") else y
+
+
+# -- scipy.stats: distributions ----------------------------------------------------------------------------------------
+# The distributions lane adds its stand-ins here, above the next heading.
+
+
+# -- scipy.stats: statistics, tests, resampling and quasi-Monte Carlo ---------------------------------------------------
+# The statistics lane adds its stand-ins here, at the end of the file.

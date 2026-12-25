@@ -25,6 +25,8 @@ mod sparse_eigen;
 mod sparse_iterative;
 mod spatial;
 mod special;
+mod stats_distributions;
+mod stats_statistics;
 mod structured;
 mod transform;
 
@@ -48,6 +50,8 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_signal", signal::module(m.py())?)?;
     m.add("_spatial", spatial::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
+    m.add("_stats_distributions", stats_distributions::module(m.py())?)?;
+    m.add("_stats_statistics", stats_statistics::module(m.py())?)?;
     m.add("_transform", transform::module(m.py())?)?;
     m.add("_csgraph", csgraph::module(m.py())?)?;
     m.add("_schur", schur::module(m.py())?)?;
