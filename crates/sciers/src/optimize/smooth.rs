@@ -1,6 +1,8 @@
 //! A function with its gradient and Hessian, as `scipy.optimize`'s `ScalarFunction`: it stands at
 //! one point, and counts what it computes there.
 
+use std::rc::Rc;
+
 use faer::Mat;
 use numers::Result;
 
@@ -25,7 +27,8 @@ pub(super) struct Smooth<'f, 'g, 'h> {
     pub o: Objective<'f, 'g>,
     pub curvature: Curvature<'h>,
     x: Vec<f64>,
-    matrix: Option<Mat<f64>>,
+    /// Shared with the model of the trust region at this point.
+    matrix: Option<Rc<Mat<f64>>>,
     seen: bool,
     pub nhev: usize,
 }
@@ -106,14 +109,14 @@ impl<'f, 'g, 'h> Smooth<'f, 'g, 'h> {
     }
 
     /// The Hessian at `x`, if it is a matrix that a function gives.
-    pub fn hessian(&mut self, x: &[f64]) -> Result<Option<&Mat<f64>>> {
+    pub fn hessian(&mut self, x: &[f64]) -> Result<Option<&Rc<Mat<f64>>>> {
         self.go(x)?;
         let n = x.len();
         match &mut self.curvature {
             Curvature::Matrix(h) => {
                 if self.matrix.is_none() {
                     self.nhev += 1;
-                    self.matrix = Some(matrix(&h(&array(x))?, n, n)?);
+                    self.matrix = Some(Rc::new(matrix(&h(&array(x))?, n, n)?));
                 }
                 Ok(self.matrix.as_ref())
             }

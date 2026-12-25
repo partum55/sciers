@@ -2,8 +2,12 @@
 //! and `trust-krylov`. All but the last take the steps of SciPy; `trust-krylov` is the method of
 //! Gould, Lucidi, Roma and Toint, with the tolerances of trlib.
 
+use std::rc::Rc;
+
 use faer::Mat;
 use numers::{Array, Result};
+
+use crate::sparse::linalg::dot as lanes;
 
 use super::diff::Derivative;
 use super::minimize::{Minimum, Status};
@@ -58,7 +62,7 @@ struct Model {
     x: Vec<f64>,
     f: Option<f64>,
     g: Option<Vec<f64>>,
-    h: Option<Mat<f64>>,
+    h: Option<Rc<Mat<f64>>>,
     /// The lower bound on the damping of [`exact`], and the radius it was found for.
     damping: Option<(f64, f64)>,
     lanczos: Lanczos,
@@ -212,9 +216,9 @@ fn cholesky(h: &Mat<f64>, shift: f64, u: &mut [f64]) -> std::result::Result<(), 
         let column = &mut rest[..n];
         for i in 0..j {
             let other = &done[i * n..][..n];
-            column[i] = (h[(i, j)] - dot(&other[..i], &column[..i])) / other[i];
+            column[i] = (h[(i, j)] - lanes(&other[..i], &column[..i])) / other[i];
         }
-        let d = h[(j, j)] + shift - dot(&column[..j], &column[..j]);
+        let d = h[(j, j)] + shift - lanes(&column[..j], &column[..j]);
         if d.is_nan() || d <= 0.0 {
             return Err(j + 1);
         }
