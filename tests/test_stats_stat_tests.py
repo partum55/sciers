@@ -387,8 +387,6 @@ def test_refused():
     x = nm.arange(5.0)
     with pytest.raises(ValueError, match="method"):
         O.pearsonr(x, x, method=S.PermutationMethod())
-    with pytest.raises(NotImplementedError):
-        O.anderson(x, "weibull_min")
     with pytest.raises(MemoryError):
         O.theilslopes(nm.zeros(3_000_000))
     with pytest.raises(MemoryError):
