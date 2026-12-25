@@ -263,18 +263,20 @@ impl Kernel for Burr {
     fn bounds(&self) -> (f64, f64) {
         (0.0, f64::INFINITY)
     }
+    // The same density written two ways: in `x^c` below 1 and in `x^-c` above, so that neither
+    // power overflows.
     fn density(&self, x: f64) -> f64 {
         let (c, d) = (self.c, self.d);
-        if x == 0.0 {
-            c * d * x.powf(c * d - 1.0) / (1.0 + x.powf(c))
+        if x < 1.0 {
+            c * d * x.powf(c * d - 1.0) / (1.0 + x.powf(c)).powf(d + 1.0)
         } else {
             c * d * x.powf(-c - 1.0) / (1.0 + x.powf(-c)).powf(d + 1.0)
         }
     }
     fn log_density(&self, x: f64) -> f64 {
         let (c, d) = (self.c, self.d);
-        if x == 0.0 {
-            c.ln() + d.ln() + xlogy(c * d - 1.0, x) - (d + 1.0) * x.powf(c).ln_1p()
+        if x < 1.0 {
+            c.ln() + d.ln() + xlogy(c * d - 1.0, x) - xlog1py(d + 1.0, x.powf(c))
         } else {
             c.ln() + d.ln() + xlogy(-c - 1.0, x) - xlog1py(d + 1.0, x.powf(-c))
         }

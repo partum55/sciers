@@ -24,8 +24,9 @@ impl InvGauss {
     /// The two normal scores of `x`, and `exp(2 / mu) * ndtr(-second)` without its overflow.
     fn parts(&self, x: f64) -> (f64, f64) {
         let root = x.sqrt();
-        let first = (x / self.mu - 1.0) / root;
-        let second = (x / self.mu + 1.0) / root;
+        // Not as `(x / mu - 1) / root`, which is `inf / inf` at infinity.
+        let first = root / self.mu - 1.0 / root;
+        let second = root / self.mu + 1.0 / root;
         (
             first,
             0.5 * erfcx(second / SQRT_2) * (-0.5 * first * first).exp(),
@@ -55,23 +56,19 @@ impl Kernel for InvGauss {
     }
     fn above(&self, x: f64) -> f64 {
         let (first, reflected) = self.parts(x);
-        if first <= 0.0 {
-            return ndtr(-first) - reflected;
+        if first > 0.0 && first < f64::INFINITY {
+            return self.log_above(x).exp();
         }
-        self.log_above(x).exp()
+        (ndtr(-first) - reflected).max(0.0)
     }
     fn log_above(&self, x: f64) -> f64 {
         let root = x.sqrt();
-        let first = (x / self.mu - 1.0) / root;
-        if !(first > 0.0) || first == f64::INFINITY {
-            return if first == f64::INFINITY {
-                f64::NEG_INFINITY
-            } else {
-                self.above(x).ln()
-            };
+        let first = root / self.mu - 1.0 / root;
+        if !(first > 0.0 && first < f64::INFINITY) {
+            return self.above(x).ln();
         }
         // Both tails carry `exp(-first^2 / 2)`.
-        let second = (x / self.mu + 1.0) / root;
+        let second = root / self.mu + 1.0 / root;
         -0.5 * first * first + (0.5 * (erfcx(first / SQRT_2) - erfcx(second / SQRT_2))).ln()
     }
     fn summary(&self) -> [f64; 4] {
@@ -1317,10 +1314,12 @@ impl TruncPareto {
     /// The `x` with `x^-b = keep + more * c^-b`, where `keep + more = 1`.
     fn at(&self, keep: f64, more: f64, rest: f64) -> f64 {
         let log = -self.b * self.c.ln();
-        let power = if log > 0.0 {
-            log_sum(keep.ln(), more.ln() + log)
+        // As a logarithm of 1 plus a small number, unless the sum is well below 1 or above it.
+        let less = rest * log.exp_m1();
+        let power = if log <= 0.0 && less > -0.5 {
+            less.ln_1p()
         } else {
-            (rest * log.exp_m1()).ln_1p()
+            log_sum(keep.ln(), more.ln() + log)
         };
         (-power / self.b).exp()
     }
@@ -1405,6 +1404,9 @@ impl Kernel for TruncWeibullMin {
     fn above(&self, x: f64) -> f64 {
         let (low, mass) = self.ends();
         let power = x.powf(self.c);
+        if power == f64::INFINITY {
+            return 0.0;
+        }
         (low - power).exp() * (power - self.b.powf(self.c)).exp_m1() / mass
     }
     fn quantile(&self, q: f64) -> f64 {
@@ -1413,7 +1415,9 @@ impl Kernel for TruncWeibullMin {
     }
     fn upper_quantile(&self, q: f64) -> f64 {
         let (low, mass) = self.ends();
-        (low - ((1.0 - q) * mass).ln_1p()).powf(1.0 / self.c)
+        // `1 + (1 - q) mass`, without the difference from 1 that would lose a small `q`.
+        let kept = (low - self.b.powf(self.c)).exp();
+        (low - (kept - q * mass).ln()).powf(1.0 / self.c)
     }
 }
 
@@ -1537,7 +1541,8 @@ impl Kernel for Trapezoid {
         } else if q <= self.below(d) {
             0.5 * q * width + 0.5 * c
         } else {
-            1.0 - ((1.0 - q) * width * (1.0 - d)).sqrt()
+            // `1 - sqrt((1 - q) width (1 - d))`, without its cancellation near 0.
+            -(0.5 * ((-q).ln_1p() + (d - c).ln_1p() + (-d).ln_1p())).exp_m1()
         }
     }
     fn upper_quantile(&self, q: f64) -> f64 {

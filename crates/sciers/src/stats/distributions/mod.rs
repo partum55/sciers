@@ -35,6 +35,9 @@ mod closed;
 mod continuous;
 mod discrete;
 mod elementary;
+mod kstwo;
+mod numeric;
+mod stable;
 
 pub use closed::{
     InvGauss, InvWeibull, JohnsonSb, JohnsonSu, Kappa3, Kappa4, LaplaceAsymmetric, Levy, LevyL,
@@ -57,6 +60,12 @@ pub use elementary::{
     GenExtreme, GenGamma, GenHalfLogistic, GenLogistic, GenNorm, GenPareto, Gibrat, Gompertz,
     HalfCauchy, HalfGenNorm, HalfLogistic, HypSecant,
 };
+pub use numeric::{
+    Argus, CrystalBall, GaussHyper, GenHyperbolic, GenInvGauss, IrwinHall, JfSkewT, KsOne, KsTwo,
+    KsTwoBig, Landau, NoncentralChi2, NoncentralF, NoncentralT, NormInvGauss, Pearson3,
+    RelBreitWigner, Rice, SkewNorm, VonMises,
+};
+pub use stable::{LevyStable, LevyStableS0, StudentizedRange};
 
 use crate::special::Function;
 
@@ -69,6 +78,11 @@ mod continuous_kernel {
         }
         fn bounds(&self) -> (f64, f64) {
             (f64::NEG_INFINITY, f64::INFINITY)
+        }
+        /// Whether the distribution function goes on past 0 and 1, by 1 over each turn of a
+        /// circle.
+        fn wraps(&self) -> bool {
+            false
         }
         fn density(&self, x: f64) -> f64;
         fn log_density(&self, x: f64) -> f64 {
@@ -214,16 +228,25 @@ pub trait Continuous: continuous_kernel::Kernel {
 
     /// `P(X <= x)`.
     fn cdf(&self, x: f64) -> f64 {
+        if self.wraps() && self.valid() {
+            return self.below(x);
+        }
         inside(self.support(), x, 0.0, 1.0, |x| self.below(x))
     }
 
     /// `P(X > x)`, exact where that is small.
     fn sf(&self, x: f64) -> f64 {
+        if self.wraps() && self.valid() {
+            return self.above(x);
+        }
         inside(self.support(), x, 1.0, 0.0, |x| self.above(x))
     }
 
     /// The logarithm of [`Continuous::cdf`].
     fn logcdf(&self, x: f64) -> f64 {
+        if self.wraps() && self.valid() {
+            return self.log_below(x);
+        }
         inside(self.support(), x, f64::NEG_INFINITY, 0.0, |x| {
             self.log_below(x)
         })
@@ -231,6 +254,9 @@ pub trait Continuous: continuous_kernel::Kernel {
 
     /// The logarithm of [`Continuous::sf`].
     fn logsf(&self, x: f64) -> f64 {
+        if self.wraps() && self.valid() {
+            return self.log_above(x);
+        }
         inside(self.support(), x, 0.0, f64::NEG_INFINITY, |x| {
             self.log_above(x)
         })
@@ -246,7 +272,7 @@ pub trait Continuous: continuous_kernel::Kernel {
         } else if q == 1.0 {
             b
         } else {
-            self.quantile(q)
+            within(self.quantile(q), a, b)
         }
     }
 
@@ -260,7 +286,7 @@ pub trait Continuous: continuous_kernel::Kernel {
         } else if q == 1.0 {
             a
         } else {
-            self.upper_quantile(q)
+            within(self.upper_quantile(q), a, b)
         }
     }
 
@@ -287,6 +313,18 @@ impl<T: continuous_kernel::Kernel> Continuous for T {}
 
 /// The `x` from `a` to `b` where the distribution function `below` is `q`, or where its
 /// complement `above` is, if `upper`. The smaller of the two probabilities is matched.
+/// `x` moved into `[a, b]`, to which rounding may take a quantile; NaN stays.
+fn within(x: f64, a: f64, b: f64) -> f64 {
+    if x < a {
+        a
+    } else if x > b {
+        b
+    } else {
+        x
+    }
+}
+
+/// The quantile of a distribution from its two tails, the smaller of which is inverted.
 fn invert(
     below: impl Fn(f64) -> f64,
     above: impl Fn(f64) -> f64,
@@ -633,6 +671,31 @@ pub fn function(distribution: &str, method: &str) -> Option<Function> {
         "trapezoid" => continuous!(method, 2, p => Trapezoid { c: p[0], d: p[1] }),
         "tukeylambda" => continuous!(method, 1, p => TukeyLambda { lam: p[0] }),
         "reciprocal" => continuous!(method, 2, p => Reciprocal { a: p[0], b: p[1] }),
+        "ncx2" => continuous!(method, 2, p => NoncentralChi2 { df: p[0], nc: p[1] }),
+        "ncf" => continuous!(method, 3, p => NoncentralF { dfn: p[0], dfd: p[1], nc: p[2] }),
+        "nct" => continuous!(method, 2, p => NoncentralT { df: p[0], nc: p[1] }),
+        "rice" => continuous!(method, 1, p => Rice { b: p[0] }),
+        "skewnorm" => continuous!(method, 1, p => SkewNorm { a: p[0] }),
+        "pearson3" => continuous!(method, 1, p => Pearson3 { skew: p[0] }),
+        "crystalball" => continuous!(method, 2, p => CrystalBall { beta: p[0], m: p[1] }),
+        "argus" => continuous!(method, 1, p => Argus { chi: p[0] }),
+        "jf_skew_t" => continuous!(method, 2, p => JfSkewT { a: p[0], b: p[1] }),
+        "norminvgauss" => continuous!(method, 2, p => NormInvGauss { a: p[0], b: p[1] }),
+        "ksone" => continuous!(method, 1, p => KsOne { n: p[0] }),
+        "kstwo" => continuous!(method, 1, p => KsTwo { n: p[0] }),
+        "kstwobign" => continuous!(method, 0, p => KsTwoBig),
+        "landau" => continuous!(method, 0, p => Landau),
+        "irwinhall" => continuous!(method, 1, p => IrwinHall { n: p[0] }),
+        "rel_breitwigner" => continuous!(method, 1, p => RelBreitWigner { rho: p[0] }),
+        "gausshyper" => {
+            continuous!(method, 4, p => GaussHyper { a: p[0], b: p[1], c: p[2], z: p[3] })
+        }
+        "genhyperbolic" => continuous!(method, 3, p => GenHyperbolic { p: p[0], a: p[1], b: p[2] }),
+        "geninvgauss" => continuous!(method, 2, p => GenInvGauss { p: p[0], b: p[1] }),
+        "vonmises" => continuous!(method, 1, p => VonMises { kappa: p[0] }),
+        "levy_stable" => continuous!(method, 2, p => LevyStable { alpha: p[0], beta: p[1] }),
+        "levy_stable_s0" => continuous!(method, 2, p => LevyStableS0 { alpha: p[0], beta: p[1] }),
+        "studentized_range" => continuous!(method, 2, p => StudentizedRange { k: p[0], df: p[1] }),
         "binom" => discrete!(method, 2, p => Binom { n: p[0], p: p[1] }),
         "bernoulli" => discrete!(method, 1, p => Binom { n: 1.0, p: p[0] }),
         "betabinom" => discrete!(method, 3, p => BetaBinom { n: p[0], a: p[1], b: p[2] }),

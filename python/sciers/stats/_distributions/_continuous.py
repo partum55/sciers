@@ -45,8 +45,11 @@ def _remove_optimizer_parameters(kwds):
 
 
 def _uncensored(data):
+    """The array of the data for a fit by formulas, which censored data do not have."""
     if hasattr(data, "num_censored"):
-        raise NotImplementedError("fit of censored data is not implemented")
+        if data.num_censored() != 0:
+            raise NotImplementedError("fit of censored data is not implemented here")
+        data = data._uncensored
     data = _nm.asarray(data)
     if not _nm.isfinite(data).all():
         raise ValueError("The data contains non-finite values.")
@@ -56,8 +59,11 @@ def _uncensored(data):
 def _call_super_mom(fit):
     """For the ``fit`` of a distribution with explicit formulas: the method of moments is that of every distribution."""
     def wrapper(self, data, *args, **kwds):
-        if kwds.get("method", "mle").lower() == "mm" or hasattr(data, "num_censored"):
+        censored = hasattr(data, "num_censored")
+        if kwds.get("method", "mle").lower() == "mm" or censored and data.num_censored() != 0:
             return super(type(self), self).fit(data, *args, **kwds)
+        if censored:
+            data = data._uncensored
         return fit(self, data, *args, **kwds)
 
     wrapper.__name__, wrapper.__doc__ = "fit", rv_continuous.fit.__doc__

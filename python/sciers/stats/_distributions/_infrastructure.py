@@ -108,6 +108,13 @@ def _isintegral(x):
     return x == _nm.round(x)
 
 
+def _uncensor(data):
+    """``data``, or of censored data its bounds and the middles of its intervals, to start a fit from."""
+    if not hasattr(data, "num_censored"):
+        return data
+    return _nm.concatenate((data._uncensored, data._left, data._right, data._interval.mean(axis=1)))
+
+
 def _sum_finite(x):
     """The sum of the finite elements, and how many are not."""
     finite = _nm.isfinite(x)
@@ -903,12 +910,33 @@ class rv_continuous(rv_generic):
             raise ValueError("Not enough input arguments.") from e
 
     def _nnlf_and_penalty(self, x, args):
-        cond0 = ~self._support_mask(x, *args)
-        n_bad = _nm.count_nonzero(cond0)
-        if n_bad > 0:
-            x = argsreduce(~cond0, x)[0]
-        total, bad = _sum_finite(self._logpdf(x, *args))
-        return -total + (n_bad + bad) * _LOGXMAX * 100
+        if hasattr(x, "num_censored"):
+            # A value is in the sum if any of what it may be is in the support.
+            a, b = self._get_support(*args)
+            exact = x._uncensored[(a < x._uncensored) & (x._uncensored < b)]
+            left = x._left[a < x._left]
+            right = x._right[x._right < b]
+            between = x._interval[(a < x._interval[:, 1]) & (x._interval[:, 0] < b)]
+            low, high = between[:, 0], between[:, 1]
+            n_bad = len(x) - len(exact) - len(left) - len(right) - len(between)
+            # The probability of an interval from the tail that is the smaller there.
+            below = self._cdf(low, *args)
+            inside = _nm.where(below > 0.5, self._sf(low, *args) - self._sf(high, *args),
+                               self._cdf(high, *args) - below)
+            with _nm.errstate(divide="ignore", invalid="ignore"):
+                terms = [self._logpdf(exact, *args), self._logcdf(left, *args), self._logsf(right, *args),
+                         _nm.log(inside)]
+        else:
+            cond0 = ~self._support_mask(x, *args)
+            n_bad = _nm.count_nonzero(cond0)
+            if n_bad > 0:
+                x = argsreduce(~cond0, x)[0]
+            terms = [self._logpdf(x, *args)]
+        total = 0.0
+        for term in terms:
+            part, bad = _sum_finite(term)
+            total, n_bad = total + part, n_bad + bad
+        return -total + n_bad * _LOGXMAX * 100
 
     def _penalized_nnlf(self, theta, x):
         """What ``fit`` minimizes: the negative log-likelihood, with penalties for impossible values."""
@@ -916,7 +944,9 @@ class rv_continuous(rv_generic):
         if not self._argcheck(*args) or scale <= 0:
             return _nm.inf
         x = (x - loc) / scale
-        return self._nnlf_and_penalty(x, args) + len(x) * _nm.log(scale)
+        # Only the densities, not the probabilities of censored values, are per unit of the scale.
+        densities = len(x) - x.num_censored() if hasattr(x, "num_censored") else len(x)
+        return self._nnlf_and_penalty(x, args) + densities * _nm.log(scale)
 
     def _fitstart(self, data, args=None):
         """Where a fit starts from."""
@@ -988,20 +1018,26 @@ class rv_continuous(rv_generic):
     def fit(self, data, *args, **kwds):
         """The shape parameters, location and scale that fit ``data`` best, by maximum likelihood (``method="MLE"``)
         or by matching moments (``"MM"``). Positional arguments and ``loc`` and ``scale`` are guesses; ``f0``,
-        ``fa``, ``floc``, ``fscale`` and the like fix parameters; ``optimizer`` is ``fmin`` if not given.
+        ``fa``, ``floc``, ``fscale`` and the like fix parameters; ``optimizer`` is ``fmin`` if not given. ``data``
+        may be a ``CensoredData``, which only maximum likelihood fits.
         """
         method = kwds.get("method", "mle").lower()
-        if hasattr(data, "num_censored"):
-            raise NotImplementedError("fit of censored data is not implemented")
+        censored = hasattr(data, "num_censored")
+        if censored:
+            if method != "mle":
+                raise ValueError('For censored data, the method must be "MLE".')
+            if data.num_censored() == 0:
+                data, censored = data._uncensored, False
         count = len(args)
         if count > self.numargs:
             raise TypeError("Too many input arguments.")
-        data = _nm.asarray(data).ravel()
-        if not _nm.isfinite(data).all():
-            raise ValueError("The data contains non-finite values.")
+        if not censored:
+            data = _nm.asarray(data).ravel()
+            if not _nm.isfinite(data).all():
+                raise ValueError("The data contains non-finite values.")
         start = [None] * 2
         if count < self.numargs or not ("loc" in kwds and "scale" in kwds):
-            start = self._fitstart(data)
+            start = self._fitstart(_uncensor(data))
             args += start[count:-2]
         loc = kwds.pop("loc", start[-2])
         scale = kwds.pop("scale", start[-1])

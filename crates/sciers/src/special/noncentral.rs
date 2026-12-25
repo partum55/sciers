@@ -193,7 +193,7 @@ pub fn chndtr(x: f64, k: f64, nc: f64) -> f64 {
 }
 
 /// The distribution function and its complement of the noncentral F distribution.
-pub(super) fn f_pair(dfn: f64, dfd: f64, nc: f64, x: f64) -> (f64, f64) {
+pub(crate) fn f_pair(dfn: f64, dfd: f64, nc: f64, x: f64) -> (f64, f64) {
     if nc == 0.0 {
         return (fdtr(dfn, dfd, x), fdtrc(dfn, dfd, x));
     }
@@ -280,7 +280,7 @@ fn against_normal(centre: f64, step: f64, width: f64, f: impl Fn(f64) -> f64) ->
 ///
 /// For `t > 0` it is Lenth's series of incomplete beta functions, "Algorithm AS 243" (1989),
 /// but where its two sums would cancel, the integral.
-pub(super) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
+pub(crate) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
     if t.is_infinite() {
         return if (t > 0.0) != upper { 1.0 } else { 0.0 };
     }

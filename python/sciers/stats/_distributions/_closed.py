@@ -271,8 +271,6 @@ class nakagami_gen(_OneShape):
         return _nm.sqrt(random_state.standard_gamma(nu, size=size) / nu)
 
     def _fitstart(self, data, args=None):
-        if hasattr(data, "num_censored"):
-            data = data._uncensor()
         if args is None:
             args = (1.0,) * self.numargs
         loc = _nm.min(data)
@@ -417,8 +415,6 @@ class skewcauchy_gen(rv_continuous):
         return [_ShapeInfo("a", False, (-1.0, 1.0), (False, False))]
 
     def _fitstart(self, data):
-        if hasattr(data, "num_censored"):
-            data = data._uncensor()
         p25, p50, p75 = _nm.percentile(data, [25, 50, 75])
         return 0.0, p50, (p75 - p25) / 2
 
@@ -434,8 +430,6 @@ class wrapcauchy_gen(rv_continuous):
         return [_ShapeInfo("c", False, (0, 1), (False, False))]
 
     def _fitstart(self, data):
-        if hasattr(data, "num_censored"):
-            data = data._uncensor()
         return 0.5, _nm.min(data), _nm.ptp(data) / (2 * _nm.pi)
 
     def rvs(self, *args, **kwds):
@@ -481,8 +475,6 @@ class truncpareto_gen(rv_continuous):
             return _nm.where(b == n, at_b, b / (b - n) * (c**b - c**n) / (c**b - 1))
 
     def _fitstart(self, data):
-        if hasattr(data, "num_censored"):
-            data = data._uncensor()
         b, loc, scale = pareto.fit(data)
         return b, (max(data) - loc) / scale, loc, scale
 
@@ -707,8 +699,6 @@ class reciprocal_gen(rv_continuous):
         return [_positive("a"), _positive("b")]
 
     def _fitstart(self, data):
-        if hasattr(data, "num_censored"):
-            data = data._uncensor()
         return super()._fitstart(data, args=(_nm.min(data), _nm.max(data)))
 
     def _get_support(self, a, b):

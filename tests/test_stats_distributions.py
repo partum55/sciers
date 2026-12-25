@@ -48,10 +48,20 @@ CONTINUOUS += [(name, shapes, 1e-11) for name, shapes in [
     ("triang", (0.158,)), ("trapezoid", (0.2, 0.8)), ("tukeylambda", (3.1,)), ("tukeylambda", (-0.1,)),
     ("loguniform", (0.01, 1.25)),
 ]]
-EXACT_TAILS = {"burr", "fisk", "mielke", "kappa4", "moyal", "tukeylambda"}
+# Those that are series and integrals, where SciPy's own values have fewer digits.
+CONTINUOUS += [
+    ("argus", (1.0,), 1e-10), ("crystalball", (2.0, 3.0), 1e-11), ("jf_skew_t", (8, 4), 1e-11),
+    ("ncx2", (21, 1.06), 1e-10), ("ncf", (27, 27, 0.42), 1e-10), ("nct", (14, 0.24), 1e-10), ("rice", (0.77,), 1e-10),
+    ("skewnorm", (4.0,), 1e-10), ("pearson3", (0.1,), 1e-10), ("pearson3", (-2.0,), 1e-10), ("ksone", (1000,), 1e-10),
+    ("kstwo", (10,), 1e-10), ("kstwobign", (), 1e-8), ("landau", (), 1e-10), ("irwinhall", (10,), 1e-10),
+    ("rel_breitwigner", (36.5,), 1e-10), ("gausshyper", (13.8, 3.12, 2.51, 5.18), 1e-6),
+    ("genhyperbolic", (0.5, 1.5, -0.5), 1e-8), ("geninvgauss", (2.3, 1.5), 1e-8), ("norminvgauss", (1.25, 0.5), 1e-6),
+]
+EXACT_TAILS = {"burr", "fisk", "mielke", "kappa4", "moyal", "tukeylambda", "kstwobign", "landau", "gausshyper",
+               "genhyperbolic", "geninvgauss", "norminvgauss", "irwinhall", "ncf", "rice"}
 # The moments of these are infinite or undefined, and SciPy integrates them to a number all the same.
 NO_MOMENTS = {"alpha", "foldcauchy", "halfcauchy", "levy", "levy_l", "skewcauchy", "kappa3", "lomax", "invweibull",
-              "kappa4"}
+              "kappa4", "landau", "rel_breitwigner"}
 DISCRETE = [
     ("binom", (20, 0.3)), ("binom", (1000, 0.91)), ("bernoulli", (0.2,)), ("betabinom", (30, 2.5, 4.0)),
     ("nbinom", (4.5, 0.3)), ("betanbinom", (7, 6.5, 3.0)), ("geom", (0.02,)), ("hypergeom", (500, 60, 100)),
@@ -80,8 +90,10 @@ def test_continuous(name, shapes, rtol):
             # SciPy's far tails of these have fewer digits than ours: see test_far_tails.
             keep = want > -12 if method.startswith("log") else want > 1e-7
             got, want = got[keep], np.asarray(want)[keep]
+        # SciPy's integral for the upper tail of geninvgauss is only good to 1e-13.
+        atol = 1e-14 if method.startswith("log") or name == "tukeylambda" else 1e-300
         np.testing.assert_allclose(got, want, rtol=rtol * 10, err_msg=method,
-                                   atol=1e-14 if method.startswith("log") or name == "tukeylambda" else 1e-300)
+                                   atol=3e-13 if name == "geninvgauss" else atol)
     for method in ["ppf", "isf"]:
         got = values(getattr(ours, method)(q, *shapes, loc=1.5, scale=2.0))
         want = getattr(theirs, method)(q, *shapes, loc=1.5, scale=2.0)
@@ -385,3 +397,62 @@ def test_far_tails():
     np.testing.assert_allclose(float(st.mielke.sf(501.5, 10.4, 4.6)), 8.570954621889336e-13, rtol=1e-12)
     np.testing.assert_allclose(float(st.moyal.logpdf(-10.0)), -11009.151835936564, rtol=1e-12)
     assert float(st.exponweib.ppf(1 - 1e-16, 2.9, 1.95)) < 10 and float(st.genlogistic.ppf(1e-300, 0.41)) < -1000
+
+
+def test_von_mises():
+    x = np.linspace(-9, 9, 37)
+    for kappa in (0.0, 0.5, 4.0, 40.0):
+        for method in ("pdf", "cdf"):
+            np.testing.assert_allclose(values(getattr(st.vonmises, method)(x, kappa)),
+                                       getattr(sp.vonmises, method)(x, kappa), rtol=1e-12, atol=1e-12, err_msg=method)
+        q = np.array([0.001, 0.3, 0.5, 0.999])
+        np.testing.assert_allclose(values(st.vonmises_line.ppf(q, kappa)), sp.vonmises_line.ppf(q, kappa), rtol=1e-9,
+                                   atol=1e-12)
+        np.testing.assert_allclose(float(st.vonmises.entropy(kappa)), sp.vonmises.entropy(kappa), rtol=1e-12)
+    drawn = st.vonmises.rvs(2.0, loc=1.0, size=20, random_state=nm.random.default_rng(7))
+    want = sp.vonmises.rvs(2.0, loc=1.0, size=20, random_state=np.random.default_rng(7))
+    np.testing.assert_allclose(values(drawn), want, rtol=1e-12)
+    data = sp.vonmises.rvs(3.0, loc=0.5, size=200, random_state=np.random.default_rng(3))
+    np.testing.assert_allclose([float(v) for v in st.vonmises.fit(data.tolist())], sp.vonmises.fit(data), rtol=1e-8)
+
+
+@pytest.mark.parametrize("alpha, beta", [(1.8, -0.5), (1.0, 0.7), (0.6, 0.9), (1.3, 1.0)])
+def test_levy_stable(alpha, beta):
+    q = np.array([0.05, 0.3, 0.5, 0.95])
+    for parameterization in ("S1", "S0"):
+        st.levy_stable.parameterization = sp.levy_stable.parameterization = parameterization
+        try:
+            x = sp.levy_stable.ppf(q, alpha, beta, loc=1.5, scale=2.0)
+            for method in ("pdf", "cdf"):
+                got = values(getattr(st.levy_stable, method)(x, alpha, beta, loc=1.5, scale=2.0))
+                want = getattr(sp.levy_stable, method)(x, alpha, beta, loc=1.5, scale=2.0)
+                np.testing.assert_allclose(got, want, rtol=1e-8, err_msg=(method, parameterization))
+            # SciPy's quantile of an index of 1 leaves out the shift that its distribution function makes.
+            ours = st.levy_stable.ppf(q, alpha, beta, loc=1.5, scale=2.0)
+            np.testing.assert_allclose(values(st.levy_stable.cdf(ours, alpha, beta, loc=1.5, scale=2.0)), q, rtol=1e-9)
+            drawn = st.levy_stable.rvs(alpha, beta, scale=2.0, size=10, random_state=nm.random.default_rng(7))
+            want = sp.levy_stable.rvs(alpha, beta, scale=2.0, size=10, random_state=np.random.default_rng(7))
+            np.testing.assert_allclose(values(drawn), want, rtol=1e-10)
+        finally:
+            st.levy_stable.parameterization = sp.levy_stable.parameterization = "S1"
+    frozen = st.levy_stable(alpha, beta)
+    assert frozen.parameterization == "S1" and float(frozen.cdf(0.5)) == float(st.levy_stable.cdf(0.5, alpha, beta))
+
+
+def test_levy_stable_far_tails():
+    """SciPy gives 0 and 1 here; the tail is near ``sin(pi a / 2) gamma(a) / pi (1 -+ b) x**-a``."""
+    for x, value in [(-300.0, float(st.levy_stable.cdf(-300.0, 1.8, -0.5))),
+                     (300.0, float(st.levy_stable.sf(300.0, 1.8, -0.5)))]:
+        tail = np.sin(np.pi * 0.9) * 0.9313837709802427 / np.pi * (1.5 if x < 0 else 0.5) * abs(x) ** -1.8
+        np.testing.assert_allclose(value, tail, rtol=0.01)
+
+
+def test_studentized_range():
+    x = [0.5, 2.0, 4.0, 8.0]
+    for k, df in [(3.0, 10.0), (10.0, 3.0), (2.0, np.inf)]:
+        for method in ("pdf", "cdf", "sf"):
+            got = values(getattr(st.studentized_range, method)(x, k, df))
+            want = getattr(sp.studentized_range, method)(x, k, df)
+            np.testing.assert_allclose(got, want, rtol=1e-8, atol=1e-10, err_msg=method)
+    np.testing.assert_allclose(float(st.studentized_range.ppf(0.95, 3, 10)), 3.8767767, rtol=1e-6)
+    np.testing.assert_allclose(float(st.studentized_range.mean(3, 10)), sp.studentized_range.mean(3, 10), rtol=1e-8)
