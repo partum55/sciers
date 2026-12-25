@@ -25,8 +25,9 @@ def multiscale_graphcorr(x, y, compute_distance=_euclidean, reps=1000, workers=1
     ``compute_distance`` gives the matrix of distances of the rows of an array; with ``None``, ``x`` and ``y`` are such
     matrices. With ``is_twosamp``, or different numbers of rows, the test is whether two samples have one distribution.
     """
-    if not isinstance(x, _nm.ndarray) or not isinstance(y, _nm.ndarray):
-        raise ValueError("x and y must be ndarrays")  # noqa: TRY004 - SciPy raises this
+    if not hasattr(x, "ndim") or not hasattr(y, "ndim"):
+        raise ValueError("x and y must be ndarrays")
+    x, y = _nm.asarray(x), _nm.asarray(y)
     if x.ndim == 1:
         x = x[:, None]
     elif x.ndim != 2:

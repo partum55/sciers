@@ -1479,7 +1479,24 @@ scipy.stats._qmc.update_discrepancy = scipy.stats.qmc.update_discrepancy
 def into(x, _into=into):
     if isinstance(x, scipy.stats.CensoredData):
         return sciers.stats.CensoredData(x._uncensored, left=x._left, right=x._right, interval=x._interval)
+    if isinstance(x, DISTRIBUTIONS):
+        return our_distribution(x)
     return _into(x)
+
+
+DISTRIBUTIONS = (scipy.stats.rv_continuous, scipy.stats.rv_discrete, type(scipy.stats.norm()))
+
+
+def our_distribution(x):
+    """sciers' distribution of the same name, frozen as SciPy's is; a subclass of a test's own stays."""
+    if not isinstance(x, (scipy.stats.rv_continuous, scipy.stats.rv_discrete)):
+        return our_distribution(x.dist)(*x.args, **x.kwds)
+    if not type(x).__module__.startswith("scipy."):
+        return x
+    ours = getattr(sciers.stats, x.name, None)
+    if ours is None:
+        raise NotImplementedError(f"sciers.stats has no distribution {x.name}")
+    return ours
 
 
 class Shared:
@@ -1557,7 +1574,7 @@ def numpy_attributes(cls):
     """A test reads the arrays of a result of sciers as NumPy's; sciers itself, in a method, gets its own."""
     def get(self, name):
         value = object.__getattribute__(self, name)
-        return value if DEPTH[0] or name.startswith("_") or callable(value) else out(value)
+        return value if DEPTH[0] or name.startswith("__") or callable(value) else out(value)
 
     cls.__getattribute__ = get
     for method_name in ("evaluate", "confidence_interval", "bootstrap", "nllf"):

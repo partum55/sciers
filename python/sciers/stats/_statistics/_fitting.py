@@ -350,6 +350,8 @@ def goodness_of_fit(dist, data, *, known_params=None, fit_params=None, guessed_p
                             "`rng` or `random_state`.")
         generator = _random_state(random_state)
     elif rng is not _UNSET:
+        if isinstance(rng, str):
+            raise TypeError("SeedSequence expects int or sequence of ints")
         generator = _nm.random.default_rng(rng)
     else:
         generator = _random_state(None)

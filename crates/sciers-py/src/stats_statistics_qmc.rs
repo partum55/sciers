@@ -34,7 +34,7 @@ fn room(rows: usize, columns: usize) -> PyResult<Vec<f64>> {
 
 fn shaped<'py>(py: Python<'py>, data: Vec<f64>, shape: &[usize]) -> Out<'py> {
     let out = Array::from_vec(data, shape);
-    to_python(py, out.map_err(|e| to_py(py, e.into()))?)
+    to_python(py, out.map_err(|e| to_py(py, e))?)
 }
 
 #[pyclass(module = "sciers._sciers")]
@@ -133,13 +133,15 @@ fn categorize(draws: Arg, p: Vec<f64>) -> PyResult<Vec<f64>> {
     Ok(counts)
 }
 
+type Steps = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<u64>, Vec<u64>);
+
 /// The distinct times, the cdf, the sf, the numbers at risk and of events.
 #[pyfunction]
 fn survival<'py>(
     py: Python<'py>,
     events: Vec<f64>,
     censored: Vec<f64>,
-) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<u64>, Vec<u64>) {
+) -> Steps {
     let s = py.detach(|| stats::survival(&events, &censored));
     (s.times, s.cdf, s.sf, s.at_risk, s.events)
 }
