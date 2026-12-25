@@ -2,8 +2,8 @@
 
 Most functions work on every element of their arguments, which are broadcast together. They compute in double
 precision, and give ``float32`` if the arguments are ``float32`` together, else ``float64``: integers count as
-``float64``, and Python numbers do not count next to an array. Which take
-complex numbers is said by their ``scipy.special`` namesakes: those of SciPy's that do, mostly do here.
+``float64``, and Python numbers do not count next to an array. Most of those of SciPy that take complex numbers do so
+here too.
 """
 
 import inspect as _inspect
