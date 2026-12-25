@@ -688,3 +688,9 @@ t, and the fits of `anderson`.
 The distributions of the Cramér-von Mises statistic are the series of Csörgő and Faraway (1996), as in SciPy's
 `_hypotests.py`, which takes them from their MAPLE code and from the R package `goftest` 1.1.1 with the permission of
 Adrian Baddeley.
+
+`elementwise.rs`, `integrate/tanhsinh.rs`, `optimize/elementwise.rs` and `differentiate.rs`, with their Python modules,
+follow `_lib/_elementwise_iterative_method.py`, `integrate/_tanhsinh.py`, `optimize/_chandrupatla.py`,
+`optimize/_bracket.py` and `differentiate/_differentiate.py`, under SciPy's licence. The solvers of the last three are,
+as SciPy says, after T. R. Chandrupatla (1997 and 1998); tanh-sinh quadrature is after H. Takahasi and M. Mori (1974)
+and D. H. Bailey's description of it.

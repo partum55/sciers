@@ -14,14 +14,15 @@ from typing import NamedTuple as _NamedTuple
 import numers as _nm
 
 from ._sciers import _integrate
+from ._tanhsinh import nsum, tanhsinh
 from .optimize import OptimizeResult as _OptimizeResult
 from .sparse import csr_array as _csr_array
 from .sparse import issparse as _issparse
 from .special import logsumexp as _logsumexp
 
 __all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
-           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "qmc_quad", "quad", "romb",
-           "simpson", "solve_ivp", "tplquad", "trapezoid"]
+           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "nsum", "qmc_quad", "quad", "romb",
+           "simpson", "solve_ivp", "tanhsinh", "tplquad", "trapezoid"]
 
 DenseOutput = _integrate.DenseOutput
 

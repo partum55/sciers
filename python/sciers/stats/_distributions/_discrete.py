@@ -457,6 +457,10 @@ class yulesimon_gen(rv_discrete):
     def _shape_info(self):
         return [_positive("alpha")]
 
+    def _pmf(self, k, alpha):
+        # Also between the integers, for sums that take a tail from the integral; ``pmf`` gives 0 there.
+        return alpha * _special.beta(k, alpha + 1)
+
     def _rvs(self, alpha, size=None, random_state=None):
         e1 = random_state.standard_exponential(size)
         e2 = random_state.standard_exponential(size)

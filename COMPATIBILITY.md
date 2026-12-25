@@ -164,6 +164,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
 | `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
 | `isotonic_regression` | the same | yes |
+| `elementwise.find_root`, `find_minimum`, `bracket_root`, `bracket_minimum` | `optimize::elementwise` | `optimize.elementwise` |
 
 These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
 written anew from their papers: they find the same minima, in about as many steps.
@@ -326,6 +327,7 @@ option `symmetry`.
 | `quad` (without `weight=`) | `quad` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
 | `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
+| `tanhsinh`, `nsum` | `tanhsinh`, `nsum` | yes |
 
 `quad` and the solvers take the steps that SciPy takes, but for rounding.
 
@@ -342,7 +344,19 @@ option `symmetry`.
 
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum` and `lebedev_rule`.
+`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature` and `lebedev_rule`.
+
+## `differentiate`, and the elementwise solvers
+
+`differentiate.derivative`, `jacobian` and `hessian` (in Rust, `differentiate::derivative`), `integrate.tanhsinh` and
+`nsum`, and `optimize.elementwise` solve many problems at once: the function is called with the points of those that
+have not stopped. They take SciPy's steps, and give its statuses and counts of evaluations.
+
+### Differences
+
+- **`float32`** is computed in `float64` and rounded at every step: results can differ in the last unit, and the error
+  estimates, which are of the size of the rounding, by more.
+- **Sizes that do not fit in memory** (`maxlevel` over 24, `order` over 2000) raise `MemoryError`.
 
 ## `interpolate`
 

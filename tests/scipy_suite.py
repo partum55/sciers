@@ -28,7 +28,7 @@ import xml.etree.ElementTree as ET
 import scipy
 
 MODULES = [
-    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature", "interpolate/test_bsplines",
+    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature", "integrate/test_tanhsinh", "interpolate/test_bsplines",
     "interpolate/test_fitpack", "interpolate/test_fitpack2", "interpolate/test_interpolate",
     "interpolate/test_ndgriddata", "interpolate/test_polyint", "interpolate/test_rbfinterp", "interpolate/test_rgi",
     "linalg/test_basic", "linalg/test_batch", "linalg/test_cythonized_array_utils", "linalg/test_decomp",
@@ -46,7 +46,7 @@ def new_modules():
     root, found = pathlib.Path(scipy.__file__).parent, []
     for package, parts in {"optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
                            "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
-                           "sparse": ["linalg", "csgraph"], "stats": []}.items():
+                           "sparse": ["linalg", "csgraph"], "stats": [], "differentiate": []}.items():
         names = [package, *(f"{package}.{p}" for p in parts)]
         ours = [importlib.import_module(f"sciers.{n}") for n in names]
         if any(callable(getattr(m, key)) for m in ours for key in m.__all__):
@@ -104,7 +104,7 @@ def run_part(module, swap, folder, part=0, select=None):
     return results
 
 
-SUBMODULES = ["cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
+SUBMODULES = ["optimize.elementwise", "cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
               "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc"]
 HEAD = """# Progress
 

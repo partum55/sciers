@@ -5,6 +5,7 @@ mod bridge;
 mod caller;
 mod cluster;
 mod csgraph;
+mod elementwise;
 mod error;
 mod fft;
 mod integrate;
@@ -43,6 +44,7 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("_cluster", cluster::module(m.py())?)?;
+    m.add("_elementwise", elementwise::module(m.py())?)?;
     m.add("_fft", fft::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;

@@ -17,6 +17,7 @@ import weakref
 import numers
 import numpy as np
 import sciers.cluster
+import sciers.differentiate
 import sciers.integrate
 import sciers.interpolate
 import sciers.linalg
@@ -153,7 +154,7 @@ def solver(ours):
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
-           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc")
+           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
