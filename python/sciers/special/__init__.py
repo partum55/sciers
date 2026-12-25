@@ -5,14 +5,16 @@ precision, and give ``float32`` if the arguments are ``float32`` together, else 
 ``float64``, and Python numbers do not count next to an array.
 """
 
-from . import _base, _bessel, _combinatorics, _distributions, _elementary, _errors, _integrals
+from . import _base, _bessel, _combinatorics, _distributions, _elementary, _errors, _hypergeometric, _integrals, _orthogonal
 from ._base import *
 from ._bessel import *
 from ._combinatorics import *
 from ._distributions import *
 from ._elementary import *
 from ._errors import *
+from ._hypergeometric import *
 from ._integrals import *
+from ._orthogonal import *
 
 __all__: list[str] = []
 __all__ += _base.__all__
@@ -22,3 +24,5 @@ __all__ += _elementary.__all__
 __all__ += _errors.__all__
 __all__ += _bessel.__all__
 __all__ += _integrals.__all__
+__all__ += _hypergeometric.__all__
+__all__ += _orthogonal.__all__

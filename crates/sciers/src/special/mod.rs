@@ -32,6 +32,7 @@ mod erf;
 mod errors;
 mod faddeeva;
 mod gamma;
+mod hypergeometric;
 mod incomplete;
 mod integrals;
 mod integrals_complex;
@@ -42,6 +43,7 @@ mod noncentral;
 mod orthogonal;
 mod reduce;
 mod struve;
+mod wright;
 mod zeros;
 
 use faer::{c32, c64};
@@ -79,6 +81,7 @@ pub use gamma::{
     beta, betaln, binom, digamma, gamma, gammaln, gammasgn, loggamma, poch, polygamma, rgamma,
     riemann_zeta, zeta, zetac,
 };
+pub use hypergeometric::{chyp0f1, chyp1f1, chyp2f1, hyp0f1, hyp1f1, hyp2f1, hyperu};
 pub use incomplete::{
     bdtr, bdtrc, bdtri, betainc, betaincc, betainccinv, betaincinv, chdtr, chdtrc, chdtri, fdtr,
     fdtrc, fdtri, gammainc, gammaincc, gammainccinv, gammaincinv, gdtr, gdtrc, nbdtr, nbdtrc,
@@ -97,12 +100,14 @@ pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
-    Family, eval_chebyc, eval_chebys, eval_chebyt, eval_chebyu, eval_gegenbauer, eval_genlaguerre,
-    eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre, eval_sh_chebyt,
-    eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
+    Family, ceval_chebyt, ceval_chebyu, ceval_gegenbauer, ceval_genlaguerre, ceval_jacobi,
+    ceval_legendre, eval_chebyc, eval_chebys, eval_chebyt, eval_chebyu, eval_gegenbauer,
+    eval_genlaguerre, eval_hermite, eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre,
+    eval_sh_chebyt, eval_sh_chebyu, eval_sh_jacobi, eval_sh_legendre, factorial, gauss_points,
 };
 pub use reduce::{log_softmax, logsumexp, softmax};
 pub use struve::{besselpoly, modstruve, struve};
+pub use wright::{cwrightomega, log_wright_bessel, wright_bessel, wrightomega};
 pub use zeros::{
     BesselZeros, airy_zeros, bessel_zeros, complex_y_zeros, erf_zeros, fresnel_zeros, jnjnp_zeros,
     kelvin_zeros,
@@ -329,6 +334,33 @@ impl Function {
             "hankel2" => order!(hankel2),
             "hankel2e" => order!(hankel2e),
             "airy" => four!(cairy),
+            "hyp0f1" => complex(2, |x, y| y[0] = chyp0f1(x[0].re, x[1])),
+            "hyp1f1" => complex(3, |x, y| y[0] = chyp1f1(x[0].re, x[1].re, x[2])),
+            "hyp2f1" => complex(4, |x, y| y[0] = chyp2f1(x[0].re, x[1].re, x[2].re, x[3])),
+            "wrightomega" => one(|x, y| y[0] = cwrightomega(x[0])),
+            "eval_legendre" => complex(2, |x, y| y[0] = ceval_legendre(x[0].re, x[1])),
+            "eval_chebyt" => complex(2, |x, y| y[0] = ceval_chebyt(x[0].re, x[1])),
+            "eval_chebyu" => complex(2, |x, y| y[0] = ceval_chebyu(x[0].re, x[1])),
+            "eval_chebyc" => complex(2, |x, y| y[0] = ceval_chebyt(x[0].re, x[1] * 0.5) * 2.0),
+            "eval_chebys" => complex(2, |x, y| y[0] = ceval_chebyu(x[0].re, x[1] * 0.5)),
+            "eval_sh_legendre" => {
+                complex(2, |x, y| y[0] = ceval_legendre(x[0].re, x[1] * 2.0 - 1.0))
+            }
+            "eval_sh_chebyt" => complex(2, |x, y| y[0] = ceval_chebyt(x[0].re, x[1] * 2.0 - 1.0)),
+            "eval_sh_chebyu" => complex(2, |x, y| y[0] = ceval_chebyu(x[0].re, x[1] * 2.0 - 1.0)),
+            "eval_laguerre" => complex(2, |x, y| y[0] = ceval_genlaguerre(x[0].re, 0.0, x[1])),
+            "eval_genlaguerre" => {
+                complex(3, |x, y| y[0] = ceval_genlaguerre(x[0].re, x[1].re, x[2]))
+            }
+            "eval_gegenbauer" => complex(3, |x, y| y[0] = ceval_gegenbauer(x[0].re, x[1].re, x[2])),
+            "eval_jacobi" => complex(4, |x, y| {
+                y[0] = ceval_jacobi(x[0].re, x[1].re, x[2].re, x[3])
+            }),
+            "eval_sh_jacobi" => complex(4, |x, y| {
+                let (n, p, q) = (x[0].re, x[1].re, x[2].re);
+                let top = ceval_jacobi(n, p - q, q - 1.0, x[3] * 2.0 - 1.0);
+                y[0] = top / binom(2.0 * n + p - 1.0, n)
+            }),
             "gamma" => one(|x, y| y[0] = cgamma(x[0])),
             "loggamma" => one(|x, y| y[0] = cloggamma(x[0])),
             "rgamma" => one(|x, y| y[0] = crgamma(x[0])),
@@ -435,6 +467,13 @@ impl Function {
                 results: 4,
                 f: |x, y| y.copy_from_slice(&itairy(x[0])),
             },
+            "hyp0f1" => Two(hyp0f1),
+            "hyp1f1" => Three(hyp1f1),
+            "hyp2f1" => Four(hyp2f1),
+            "hyperu" => Three(hyperu),
+            "wright_bessel" => Three(wright_bessel),
+            "log_wright_bessel" => Three(log_wright_bessel),
+            "wrightomega" => One(wrightomega),
             "struve" => Two(struve),
             "modstruve" => Two(modstruve),
             "besselpoly" => Three(besselpoly),

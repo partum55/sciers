@@ -4,7 +4,9 @@ from ._combinatorics import *
 from ._distributions import *
 from ._elementary import *
 from ._errors import *
+from ._hypergeometric import *
 from ._integrals import *
+from ._orthogonal import *
 
 __all__ = ["bdtr", "bdtrc", "bdtri", "beta", "betainc", "betaincc", "betainccinv", "betaincinv", "betaln", "binom",
            "boxcox", "chdtr", "chdtrc", "chdtri", "comb", "dawsn", "digamma", "ellipe", "ellipk", "ellipkm1", "entr",
@@ -39,3 +41,5 @@ __all__ += ["ai_zeros", "airy", "airye", "bei", "bei_zeros", "beip", "beip_zeros
             "struve", "y0_zeros", "y1_zeros", "y1p_zeros", "yn", "yn_zeros", "ynp_zeros", "yve", "yvp"]
 __all__ += ["erf_zeros", "fresnel", "fresnel_zeros", "fresnelc_zeros", "fresnels_zeros", "modfresnelm",
             "modfresnelp", "shichi", "spence", "voigt_profile", "wofz"]
+__all__ += ["hyp0f1", "hyp1f1", "hyp2f1", "hyperu", "log_wright_bessel", "wright_bessel", "wrightomega"]
+__all__ += ["assoc_laguerre", "c_roots", "cg_roots", "chebyc", "chebys", "chebyt", "chebyu", "gegenbauer", "genlaguerre", "h_roots", "he_roots", "hermite", "hermitenorm", "j_roots", "jacobi", "js_roots", "l_roots", "la_roots", "laguerre", "legendre", "p_roots", "ps_roots", "s_roots", "sh_chebyt", "sh_chebyu", "sh_jacobi", "sh_legendre", "t_roots", "ts_roots", "u_roots", "us_roots"]

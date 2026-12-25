@@ -3,9 +3,11 @@
 
 use std::f64::consts::PI;
 
+use faer::c64;
 use numers::{Array, Error, Result};
 
 use super::gamma::{beta, betaln, binom, gamma};
+use super::hypergeometric::{chyp1f1, chyp2f1, hyp1f1, hyp2f1};
 
 /// `p(n)` for `p(k + 1) = (a(k) + b(k) x) p(k) - c(k) p(k - 1)`, from `p(0)` and `p(1)`. NaN unless
 /// `n` is an integer that is not negative.
@@ -29,8 +31,17 @@ fn recur(n: f64, start: [f64; 2], step: impl Fn(f64) -> [f64; 2]) -> f64 {
     now
 }
 
+/// Whether a degree has a fraction, where the functions are not polynomials and are those of
+/// the hypergeometric functions, DLMF 14.3.1, 15.9 and 13.6.19.
+fn fraction(n: f64) -> bool {
+    n.is_finite() && n != n.floor()
+}
+
 /// The polynomial of Legendre.
 pub fn eval_legendre(n: f64, x: f64) -> f64 {
+    if fraction(n) {
+        return hyp2f1(-n, n + 1.0, 1.0, 0.5 * (1.0 - x));
+    }
     // Symmetric in the degree about -1/2.
     let n = if n < 0.0 { -n - 1.0 } else { n };
     if x.abs() <= 2.0 && n >= 2.0 && n == n.floor() {
@@ -52,11 +63,17 @@ pub fn eval_legendre(n: f64, x: f64) -> f64 {
 
 /// The polynomial of Chebyshev of the first kind.
 pub fn eval_chebyt(n: f64, x: f64) -> f64 {
+    if fraction(n) {
+        return hyp2f1(-n, n, 0.5, 0.5 * (1.0 - x));
+    }
     recur(n.abs(), [1.0, x], |_| [2.0 * x, 1.0])
 }
 
 /// The polynomial of Chebyshev of the second kind.
 pub fn eval_chebyu(n: f64, x: f64) -> f64 {
+    if fraction(n) {
+        return (n + 1.0) * hyp2f1(-n, n + 2.0, 1.5, 0.5 * (1.0 - x));
+    }
     if n == -1.0 {
         return 0.0;
     }
@@ -106,6 +123,9 @@ pub fn eval_genlaguerre(n: f64, alpha: f64, x: f64) -> f64 {
     if alpha <= -1.0 {
         return f64::NAN;
     }
+    if fraction(n) {
+        return binom(n + alpha, n) * hyp1f1(-n, alpha + 1.0, x);
+    }
     if n < 0.0 && n == n.floor() && !x.is_nan() {
         return 0.0;
     }
@@ -124,6 +144,10 @@ pub fn eval_laguerre(n: f64, x: f64) -> f64 {
 
 /// The polynomial of Gegenbauer.
 pub fn eval_gegenbauer(n: f64, alpha: f64, x: f64) -> f64 {
+    if fraction(n) {
+        let f = hyp2f1(-n, n + 2.0 * alpha, alpha + 0.5, 0.5 * (1.0 - x));
+        return gegenbauer_at_one(n, alpha) * f;
+    }
     if (alpha == 0.0 && n >= 1.0 || n < 0.0) && n == n.floor() && !x.is_nan() {
         return 0.0;
     }
@@ -145,8 +169,12 @@ fn choose(n: f64, k: f64) -> f64 {
 
 /// The polynomial of Jacobi.
 pub fn eval_jacobi(n: f64, a: f64, b: f64, x: f64) -> f64 {
-    if n.is_nan() || n != n.floor() || a.is_nan() || b.is_nan() || x.is_nan() {
+    if n.is_nan() || a.is_nan() || b.is_nan() || x.is_nan() {
         return f64::NAN;
+    }
+    if fraction(n) {
+        let f = hyp2f1(-n, n + a + b + 1.0, a + 1.0, 0.5 * (1.0 - x));
+        return binom(n + a, n) * f;
     }
     if n < 0.0 {
         return 0.0;
@@ -183,6 +211,46 @@ pub fn eval_jacobi(n: f64, a: f64, b: f64, x: f64) -> f64 {
 /// The polynomial of Jacobi on `[0, 1]`, with 1 as its first coefficient.
 pub fn eval_sh_jacobi(n: f64, p: f64, q: f64, x: f64) -> f64 {
     eval_jacobi(n, p - q, q - 1.0, 2.0 * x - 1.0) / binom(2.0 * n + p - 1.0, n)
+}
+
+/// `gamma(n + 2 alpha) / (gamma(2 alpha) gamma(n + 1))`.
+fn gegenbauer_at_one(n: f64, alpha: f64) -> f64 {
+    binom(n + 2.0 * alpha - 1.0, n)
+}
+
+/// The polynomials of complex numbers, by the hypergeometric functions.
+pub fn ceval_jacobi(n: f64, a: f64, b: f64, x: c64) -> c64 {
+    let f = chyp2f1(-n, n + a + b + 1.0, a + 1.0, (c64::new(1.0, 0.0) - x) * 0.5);
+    f * binom(n + a, n)
+}
+
+/// [`eval_legendre`] of a complex number.
+pub fn ceval_legendre(n: f64, x: c64) -> c64 {
+    chyp2f1(-n, n + 1.0, 1.0, (c64::new(1.0, 0.0) - x) * 0.5)
+}
+
+/// [`eval_chebyt`] of a complex number.
+pub fn ceval_chebyt(n: f64, x: c64) -> c64 {
+    chyp2f1(-n, n, 0.5, (c64::new(1.0, 0.0) - x) * 0.5)
+}
+
+/// [`eval_chebyu`] of a complex number.
+pub fn ceval_chebyu(n: f64, x: c64) -> c64 {
+    chyp2f1(-n, n + 2.0, 1.5, (c64::new(1.0, 0.0) - x) * 0.5) * (n + 1.0)
+}
+
+/// [`eval_gegenbauer`] of a complex number.
+pub fn ceval_gegenbauer(n: f64, alpha: f64, x: c64) -> c64 {
+    let w = (c64::new(1.0, 0.0) - x) * 0.5;
+    chyp2f1(-n, n + 2.0 * alpha, alpha + 0.5, w) * gegenbauer_at_one(n, alpha)
+}
+
+/// [`eval_genlaguerre`] of a complex number.
+pub fn ceval_genlaguerre(n: f64, alpha: f64, x: c64) -> c64 {
+    if alpha <= -1.0 {
+        return c64::new(f64::NAN, f64::NAN);
+    }
+    chyp1f1(-n, alpha + 1.0, x) * binom(n + alpha, n)
 }
 
 /// A family of orthogonal polynomials, for [`gauss_points`].
@@ -288,20 +356,14 @@ pub fn gauss_points(family: Family, n: usize) -> Result<(Array, Array, f64)> {
             (2.0 * PI).sqrt(),
         ),
     };
-    let matrix = (0..n * n).map(|i| {
-        let (i, j) = (i / n, i % n);
-        match i.abs_diff(j) {
-            0 => diagonal[i],
-            1 => squares[i.min(j)].sqrt(),
-            _ => 0.0,
-        }
-    });
-    let matrix = Array::from_vec(matrix.collect(), &[n, n])?;
-    let options = crate::linalg::EighOptions {
-        values_only: true,
-        ..Default::default()
-    };
-    let points = crate::linalg::eigh_with(&matrix, None, options)?.w;
+    let off: Vec<f64> = squares.iter().map(|s| s.sqrt()).collect();
+    let points = crate::linalg::eigh_tridiagonal(
+        &Array::from_vec(diagonal.clone(), &[n])?,
+        &Array::from_vec(off, &[n - 1])?,
+        false,
+        crate::linalg::Subset::All,
+    )?
+    .w;
     let mut points = points.to_vec::<f64>().expect("computed in f64");
     // The orthonormal polynomials, scaled where they grow: their squares sum to the reciprocal
     // of the weight. Returns p(n) and its derivative over that sum, and the sum.

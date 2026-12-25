@@ -1,0 +1,65 @@
+//! Hypergeometric functions and the functions built on them, against identities.
+
+use faer::c64;
+use sciers::special as sp;
+
+#[track_caller]
+fn near(x: f64, y: f64, tol: f64) {
+    assert!((x - y).abs() <= tol * y.abs(), "{x} is not {y}");
+}
+
+#[test]
+fn hypergeometric() {
+    // Elementary cases: DLMF 13.6.1, 15.4.1 and 15.4.2.
+    for x in [-30.0, -2.0, -0.3, 0.4, 7.0, 45.0] {
+        near(sp::hyp1f1(1.0, 2.0, x), x.exp_m1() / x, 1e-13);
+        near(sp::hyp0f1(0.5, -x * x / 4.0), x.cos(), 1e-12);
+    }
+    for x in [-1e6, -5.0, -0.9, 0.3, 0.99, 1.0 - 1e-9] {
+        near(sp::hyp2f1(1.0, 1.0, 2.0, x), -(-x).ln_1p() / x, 1e-12);
+    }
+    let z = c64::new(0.5, 0.866);
+    let f = sp::chyp2f1(1.0, 1.0, 2.0, z);
+    assert!((f + (c64::new(1.0, 0.0) - z).ln() / z).norm() < 1e-13);
+    // `U(a, a + 1, x) = x^-a`, DLMF 13.6.4.
+    for a in [-7.3, -0.5, 0.2, 2.5, 30.0] {
+        for x in [1e-3, 0.7, 4.0, 60.0] {
+            near(sp::hyperu(a, a + 1.0, x), x.powf(-a), 1e-12);
+        }
+    }
+}
+
+#[test]
+fn wright() {
+    // `wright_bessel(0, b, x) = e^x / gamma(b)`, and the omega function solves its equation.
+    near(sp::wright_bessel(0.0, 3.0, 2.0), 2f64.exp() / 2.0, 1e-14);
+    near(
+        sp::log_wright_bessel(1.0, 1.0, 1e8),
+        sp::i0e(2e4).ln() + 2e4,
+        1e-12,
+    );
+    for x in [-30.0, -2.5, 0.5, 1.0, 50.0, 1e10] {
+        let w = sp::wrightomega(x);
+        near(w + w.ln(), x, 1e-14);
+    }
+    for z in [
+        c64::new(-1.0, 3.14),
+        c64::new(3.0, -9.0),
+        c64::new(-1.001, 3.1416),
+    ] {
+        let w = sp::cwrightomega(z);
+        let r = w + w.ln() - z;
+        let turns = r.im / std::f64::consts::TAU;
+        assert!(
+            r.re.abs() < 1e-14 && (turns - turns.round()).abs() < 1e-14,
+            "{z}"
+        );
+    }
+}
+
+#[test]
+fn fractional_degrees() {
+    // `P_{1/2}(1) = 1`, `T_{1/2}(cos t) = cos(t / 2)`.
+    near(sp::eval_legendre(0.5, 1.0), 1.0, 1e-15);
+    near(sp::eval_chebyt(0.5, 0.3f64.cos()), 0.15f64.cos(), 1e-14);
+}

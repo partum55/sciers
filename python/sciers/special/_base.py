@@ -71,9 +71,9 @@ def _call(name, *args, has_complex=False, takes_complex=False, out=None):
     return _into(result, out)
 
 
-def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex=False, results=1, order=False):
-    """A function of every element, with positional arguments and ``out``. ``degree`` refuses fractions in the first.
-    With several ``results``, ``out`` is a tuple of arrays. ``order`` says that the first is a real order.
+def _elementwise(name, args, doc, has_complex=False, takes_complex=False, results=1, order=False):
+    """A function of every element, with positional arguments and ``out``. With several ``results``, ``out`` is a tuple
+    of arrays. ``order`` says how many of the first are real.
     """
     args = args.split()
 
@@ -82,11 +82,7 @@ def _elementwise(name, args, doc, has_complex=False, degree=False, takes_complex
             *values, out = values
         if len(values) != len(args):
             raise TypeError(f"{name}() takes {len(args)} positional arguments but {len(values)} were given")
-        if degree:
-            n = _nm.asarray(values[0])
-            if n.dtype.kind == "f" and (_nm.isfinite(n) & (n != _nm.floor(n))).any():
-                raise NotImplementedError(f"{name} is not implemented for degrees that are not integers")
-        if order and _nm.result_type(values[0]).kind == "c":
+        if order and any(_nm.result_type(v).kind == "c" for v in values[:int(order)]):
             raise TypeError(f"{name}() takes a real order")
         return _call(name, *values, has_complex=has_complex, takes_complex=takes_complex, out=out)
 
@@ -191,25 +187,21 @@ expn = _elementwise("expn", "n x", "The generalized exponential integral of inte
 exp1 = _elementwise("exp1", "z", "The exponential integral of the first kind.", True, takes_complex=True)
 expi = _elementwise("expi", "x", "The exponential integral.", True, takes_complex=True)
 
-eval_legendre = _elementwise("eval_legendre", "n x", "The polynomial of Legendre of integer degree.", True, True)
-eval_chebyt = _elementwise("eval_chebyt", "n x", "The polynomial of Chebyshev of the first kind.", True, True)
-eval_chebyu = _elementwise("eval_chebyu", "n x", "The polynomial of Chebyshev of the second kind.", True, True)
-eval_chebyc = _elementwise("eval_chebyc", "n x", "``2 * eval_chebyt(n, x / 2)``.", True, True)
-eval_chebys = _elementwise("eval_chebys", "n x", "``eval_chebyu(n, x / 2)``.", True, True)
-eval_sh_legendre = _elementwise("eval_sh_legendre", "n x", "``eval_legendre(n, 2 * x - 1)``.", True, True)
-eval_sh_chebyt = _elementwise("eval_sh_chebyt", "n x", "``eval_chebyt(n, 2 * x - 1)``.", True, True)
-eval_sh_chebyu = _elementwise("eval_sh_chebyu", "n x", "``eval_chebyu(n, 2 * x - 1)``.", True, True)
-eval_hermite = _elementwise("eval_hermite", "n x", "The polynomial of Hermite for ``exp(-x**2)``.", False, True)
-eval_hermitenorm = _elementwise("eval_hermitenorm", "n x", "The polynomial of Hermite for ``exp(-x**2 / 2)``.",
-                                False, True)
-eval_laguerre = _elementwise("eval_laguerre", "n x", "The polynomial of Laguerre of integer degree.", True, True)
-eval_genlaguerre = _elementwise("eval_genlaguerre", "n alpha x", "The generalized polynomial of Laguerre.", True,
-                                True)
-eval_gegenbauer = _elementwise("eval_gegenbauer", "n alpha x", "The polynomial of Gegenbauer.", True, True)
-eval_jacobi = _elementwise("eval_jacobi", "n alpha beta x", "The polynomial of Jacobi of integer degree.", True,
-                           True)
-eval_sh_jacobi = _elementwise("eval_sh_jacobi", "n p q x", "The polynomial of Jacobi on ``[0, 1]``, monic.", True,
-                              True)
+eval_legendre = _elementwise("eval_legendre", "n x", "The polynomial of Legendre.", True, takes_complex=True)
+eval_chebyt = _elementwise("eval_chebyt", "n x", "The polynomial of Chebyshev of the first kind.", True, takes_complex=True)
+eval_chebyu = _elementwise("eval_chebyu", "n x", "The polynomial of Chebyshev of the second kind.", True, takes_complex=True)
+eval_chebyc = _elementwise("eval_chebyc", "n x", "``2 * eval_chebyt(n, x / 2)``.", True, takes_complex=True)
+eval_chebys = _elementwise("eval_chebys", "n x", "``eval_chebyu(n, x / 2)``.", True, takes_complex=True)
+eval_sh_legendre = _elementwise("eval_sh_legendre", "n x", "``eval_legendre(n, 2 * x - 1)``.", True, takes_complex=True)
+eval_sh_chebyt = _elementwise("eval_sh_chebyt", "n x", "``eval_chebyt(n, 2 * x - 1)``.", True, takes_complex=True)
+eval_sh_chebyu = _elementwise("eval_sh_chebyu", "n x", "``eval_chebyu(n, 2 * x - 1)``.", True, takes_complex=True)
+eval_hermite = _elementwise("eval_hermite", "n x", "The polynomial of Hermite for ``exp(-x**2)``.")
+eval_hermitenorm = _elementwise("eval_hermitenorm", "n x", "The polynomial of Hermite for ``exp(-x**2 / 2)``.")
+eval_laguerre = _elementwise("eval_laguerre", "n x", "The polynomial of Laguerre.", True, takes_complex=True)
+eval_genlaguerre = _elementwise("eval_genlaguerre", "n alpha x", "The generalized polynomial of Laguerre.", True, takes_complex=True)
+eval_gegenbauer = _elementwise("eval_gegenbauer", "n alpha x", "The polynomial of Gegenbauer.", True, takes_complex=True)
+eval_jacobi = _elementwise("eval_jacobi", "n alpha beta x", "The polynomial of Jacobi.", True, takes_complex=True)
+eval_sh_jacobi = _elementwise("eval_sh_jacobi", "n p q x", "The polynomial of Jacobi on ``[0, 1]``, monic.", True, takes_complex=True)
 
 
 def zeta(x, q=None, out=None):
@@ -356,6 +348,7 @@ def _roots(family, n, mu, a=0.0, b=0.0, half=False, scale=1.0):
     m = int(n)
     if m < 1 or m != n:
         raise ValueError("n must be a positive integer.")
+    _nm.empty(m)  # raises MemoryError, where the core would end the process
     x, w, total = _special.gauss_points(family, m, a, b)
     if half:
         # The weight function in the new variable has the factors 2**a and 2**b less.
