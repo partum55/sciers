@@ -105,7 +105,7 @@ def run_part(module, swap, folder, part=0, select=None):
 
 
 SUBMODULES = ["optimize.elementwise", "cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
-              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc"]
+              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc", "stats.sampling", "stats.distributions"]
 HEAD = """# Progress
 
 How much of SciPy {version} works on sciers, written by `python tests/scipy_suite.py --progress`.

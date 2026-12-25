@@ -1086,10 +1086,6 @@ generator of `numers.random` gives the samples that SciPy's gives with that of N
   `multivariate_t.cdf` to `5e-5`, within the error of the integration; and the message of LAPACK for a singular spread
   of a matrix t.
 
-#### Not yet implemented
-
-- `scipy.stats.distributions` and `scipy.stats.sampling`.
-
 ### Random variables
 
 `Normal`, `Uniform`, `Logistic`, `Binomial`, `Mixture`, `make_distribution`, `order_statistic`, `truncate`, `abs`, `exp`
@@ -1099,6 +1095,24 @@ and `log` are in Python only; they compute what no formula gives with `tanhsinh`
 - **`Binomial.cdf` between the integers** is that of the integer below; SciPy interpolates.
 - **Docstrings** of the classes that `make_distribution` makes are short, without examples.
 - **SciPy's tests that fail** check the `repr` above, or that a quadrature differs from a formula in the last bit.
+
+### `stats.sampling`
+
+The generators that SciPy takes from UNU.RAN are written in Rust after the same methods. `UNURANError` and the codes at
+the start of its messages are kept; most messages are worded differently.
+
+- **Samples of the rejection methods** (`TransformedDensityRejection`, `SimpleRatioUniforms`) differ from SciPy's for the
+  same seed, and so do the areas of the hat and the squeeze. `TransformedDensityRejection` chooses all its points at
+  the setup, at most 10000, and adds none while drawing.
+- **Numerical inversion** makes other intervals, so `intervals` differs and values agree with SciPy's only to within
+  `u_resolution`. Where the density has a pole the error can be above it: about `1e-8` for `beta(0.5, 0.5)` with
+  `NumericalInversePolynomial`.
+- **`FastGeneratorInversion` with `loc` or `scale`** gives the values of the distribution asked for. SciPy takes the
+  domain with them and then adds them again, in `ppf` of a distribution on a bounded or half-bounded support and in
+  `qrvs` of any.
+- **SciPy's tests that fail**: `test_threading_behaviour` needs one of the draws to reach a narrow stretch where the
+  density raises, which depends on UNU.RAN's stream; and the far tail of `crystalball` differs by `2.5e-7` of its value,
+  which is what `u_resolution` allows there.
 
 ## Not planned
 

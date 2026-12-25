@@ -154,7 +154,8 @@ def solver(ours):
 # Modules whose functions are swapped one for one; classes need a stand-in, such as those below.
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
-           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate")
+           "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate",
+           "stats.distributions")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1357,6 +1358,17 @@ for theirs, mine, names in (
                 setattr(scipy.stats, name, getattr(mine, name))
 scipy.stats._new_distributions.DiscreteDistribution = ours._variable.DiscreteDistribution
 
+# The generators of ``stats.sampling``: their methods give NumPy's results, and they draw from NumPy's generators.
+sciers.stats.sampling._check_random_state = ours._sampling._check_random_state = random_state
+for name in sciers.stats.sampling.__all__:
+    cls = getattr(sciers.stats.sampling, name)
+    for base in cls.__mro__:
+        if base.__module__.startswith("sciers"):
+            for key, value in list(vars(base).items()):
+                if inspect.isfunction(value) and not key.startswith("_") and not hasattr(value, "from_sciers"):
+                    setattr(base, key, numpy_result(value))
+    setattr(scipy.stats.sampling, name, cls)
+
 PRIVATE_TESTED = ("_logpdf", "_to_corr", "_process_parameters", "_process_parameters_psd")
 # The multivariate distributions and ``Covariance``: all their methods give NumPy's results, as do the private ones that
 # the tests call, and they draw from NumPy's generator.
@@ -1628,7 +1640,7 @@ check_seed = importlib.import_module("sciers.stats._statistics._qmc").check_rand
 
 
 def shared_check(seed=None):
-    return seed if isinstance(seed, Shared) else check_seed(seed)
+    return seed if isinstance(seed, Shared | np.random.Generator | np.random.RandomState) else check_seed(seed)
 
 
 for name in ("_qmc", "_sensitivity"):
