@@ -3410,6 +3410,12 @@ stats.test_multicomp.TestDunnett::test_against_R_multicomp_glht[two-sided-case2]
 stats.test_multicomp.TestDunnett::test_warnings
 stats.test_multivariate.TestMatrixT::test_bad_input
 stats.test_multivariate.TestMultivariateT::test_against_analytical[3]
+stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters12-rresult12]
+stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters26-rresult26]
+stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters27-rresult27]
+stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters68-rresult68]
+stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters82-rresult82]
+stats.test_odds_ratio.TestOddsRatio::test_results_from_r[parameters83-rresult83]
 stats.test_rank.TestRankData::test_rankdata_object_string
 stats.test_stats.TestFisherExact::test_resampling_2x2
 stats.test_stats.TestKSTwoSamples::testLargeBoth[numpy]
