@@ -1299,6 +1299,10 @@ for theirs in (scipy.stats, scipy.stats.distributions):
     for name in ours.__all__:
         if hasattr(theirs, name) and not name.startswith("rv_"):
             setattr(theirs, name, getattr(ours, name))
+# ``FastGeneratorInversion`` asks whether what it is given is a frozen distribution.
+frozen = EitherMeta("rv_frozen", (), {})
+EITHER[frozen] = ours._infrastructure.rv_frozen, scipy.stats.distributions.rv_frozen
+scipy.stats.distributions.rv_frozen = frozen
 # ``goodness_of_fit`` looks the distributions that it knows how to fit up by the object.
 scipy.stats._fit._fit_funs[ours.norm] = scipy.stats._fit._fit_norm
 
