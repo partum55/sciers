@@ -9,7 +9,8 @@ Kahaner), which is in the public domain. The coefficients of DOP853 are by E. Ha
 
 ## SciPy
 
-`diff`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow `scipy/optimize`.
+`diff`, `dogbox`, `linear`, `linesearch`, `minimize`, `newton_cg`, `powell`, `roots`, `scalar` and `trust` follow
+`scipy/optimize`.
 In `integrate`, `samples`, `gauss` and `ivp` follow `scipy/integrate`. `fft::fht` and the functions around it follow
 `scipy/fft/_fftlog_backend.py`. `interpolate` follows `scipy/interpolate`; its
 `smoothing` follows `curfit` of FITPACK (P. Dierckx) as `_fitpack_repro.py` there describes it. In `special`, `binom` tells
