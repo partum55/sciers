@@ -1088,8 +1088,17 @@ generator of `numers.random` gives the samples that SciPy's gives with that of N
 
 #### Not yet implemented
 
-- `scipy.stats.distributions` and `scipy.stats.sampling`, and the newer classes (`Normal`, `Uniform`, `Mixture`,
-  `make_distribution`).
+- `scipy.stats.distributions` and `scipy.stats.sampling`.
+
+### Random variables
+
+`Normal`, `Uniform`, `Logistic`, `Binomial`, `Mixture`, `make_distribution`, `order_statistic`, `truncate`, `abs`, `exp`
+and `log` are in Python only; they compute what no formula gives with `tanhsinh`, `nsum` and `optimize.elementwise`.
+
+- **`repr`** shows numers' numbers, `numers.float64(1.0)` where SciPy shows `np.float64(1.0)`.
+- **`Binomial.cdf` between the integers** is that of the integer below; SciPy interpolates.
+- **Docstrings** of the classes that `make_distribution` makes are short, without examples.
+- **SciPy's tests that fail** check the `repr` above, or that a quadrature differs from a formula in the last bit.
 
 ## Not planned
 

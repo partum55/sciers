@@ -694,3 +694,6 @@ follow `_lib/_elementwise_iterative_method.py`, `integrate/_tanhsinh.py`, `optim
 `optimize/_bracket.py` and `differentiate/_differentiate.py`, under SciPy's licence. The solvers of the last three are,
 as SciPy says, after T. R. Chandrupatla (1997 and 1998); tanh-sinh quadrature is after H. Takahasi and M. Mori (1974)
 and D. H. Bailey's description of it.
+
+The classes of random variables, `_distributions/_variable.py` and `_families.py`, follow
+`stats/_distribution_infrastructure.py` and `stats/_new_distributions.py`, under SciPy's licence.
