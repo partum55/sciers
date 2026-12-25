@@ -387,3 +387,38 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The polynomials as objects, the old names of the `roots_` functions, `assoc_laguerre`, the orders of `pbdv_seq` and
+`pbvv_seq`, the number of coefficients of `mathieu_even_coef` and `mathieu_odd_coef`, and the argument checks of these
+and of the `_cv_seq` functions follow `_orthogonal.py` and `_basic.py` of `scipy/special` (`_orthogonal.py` by Travis
+Oliphant, 2000). `special/legendre.rs` follows `xsf/legendre.h` in the associated and spherical Legendre polynomials and
+their values at 1 and -1; `hyp0f1` follows `_hyp0f1.pxd`; the coefficients of the asymptotic series of `wright_bessel`
+are those of `xsf/wright_bessel.h` (Christian Lorentzen, under SciPy's licence). All under SciPy's and xsf's terms
+above.
+
+The other hypergeometric functions, `wrightomega`, the Legendre functions of the second kind and of fractional degree,
+and the parabolic cylinder, Mathieu and spheroidal wave functions are written from the NIST Digital Library of
+Mathematical Functions and do not follow `specfun`.
+
+The coefficients of the ellipsoidal harmonics, `special/ellipsoidal.rs`, follow `scipy/special/_ellip_harm.pxd`:
+
+Copyright (c) 2012, Jaydeep P. Bardhan
+Copyright (c) 2012, Matthew G. Knepley
+Copyright (c) 2014, Janani Padmanabhan
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

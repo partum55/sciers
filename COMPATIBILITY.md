@@ -268,7 +268,7 @@ or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `
 
 ## `special`
 
-274 functions, the numerical ones in Rust as plain functions of `f64` and, over arrays, as `Function`:
+All 359 public names; the numerical ones are in Rust as plain functions of `f64` and, over arrays, as `Function`:
 
 - **Gamma and beta**: `gamma`, `gammaln`, `loggamma`, `gammasgn`, `rgamma`, `multigammaln`, `digamma`, `psi`,
   `polygamma`, `poch`, `beta`, `betaln`, `gammainc`, `gammaincc`, `betainc`, `betaincc` and their inverses, `zeta`,
@@ -289,7 +289,15 @@ or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `
 - **Elliptic**: `ellipk`, `ellipkm1`, `ellipe`, `ellipkinc`, `ellipeinc`, `ellipj`, `elliprc`, `elliprd`, `elliprf`,
   `elliprg`, `elliprj`
 - **Integrals**: `expi`, `exp1`, `expn`, `sici`, `shichi`, `spence`; and `lambertw`
-- **Orthogonal polynomials**: the `eval_` and `roots_` functions
+- **Orthogonal polynomials**: the `eval_` functions, also of fractional degrees, the `roots_` functions and their old
+  names, the polynomials as objects (`legendre`, `jacobi` and the others), `assoc_laguerre`
+- **Hypergeometric and Wright**: `hyp0f1`, `hyp1f1`, `hyp2f1`, `hyperu`, `wright_bessel`, `log_wright_bessel`,
+  `wrightomega`
+- **Legendre**: `legendre_p`, `assoc_legendre_p`, `sph_legendre_p`, `sph_harm_y` with their `_all` forms, `lpmv`,
+  `lqn`, `lqmn`
+- **Parabolic cylinder**: `pbdv`, `pbvv`, `pbwa`, `pbdv_seq`, `pbvv_seq`, `pbdn_seq`
+- **Mathieu, spheroidal and ellipsoidal**: the `mathieu_`, `pro_` and `obl_` functions, `ellip_harm`, `ellip_harm_2`,
+  `ellip_normal`
 - **Elementary**: `cbrt`, `exp2`, `exp10`, `expm1`, `log1p`, `cosm1`, `powm1`, `sindg`, `cosdg`, `tandg`, `cotdg`,
   `radian`, `round`, `sinc`, `diric`, `agm`, `softplus`, `expit`, `logit`, `log_expit`, `logsumexp`, `softmax`,
   `log_softmax`, `entr`, `rel_entr`, `kl_div`, `xlogy`, `xlog1py`, `exprel`, `huber`, `pseudo_huber`, `boxcox`,
@@ -300,7 +308,8 @@ Most agree with SciPy to about 1e-14, relative to the value or, near a root, to 
 Those of Bessel and Airy functions of complex arguments agree to about 1e-12.
 
 Complex arguments are taken by the gamma function, `loggamma`, `rgamma`, `digamma`, the error functions, `wofz`,
-`ndtr`, `log_ndtr`, `exp1`, `expi`, `sici`, `shichi`, `spence`, `fresnel`, `xlogy`, `xlog1py`, `airy`, the Bessel and
+`ndtr`, `log_ndtr`, `exp1`, `expi`, `sici`, `shichi`, `spence`, `fresnel`, the hypergeometric functions `0F1`, `1F1` and
+`2F1`, `wrightomega`, the `eval_` functions but those of Hermite, the Legendre functions, `pbdn_seq`, `xlogy`, `xlog1py`, `airy`, the Bessel and
 Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`, `log1p`, `sinc` and `elliprc` to
 `elliprj`.
 
@@ -343,13 +352,29 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **`log_ndtr` of complex numbers near its zeros** loses digits to cancellation, as SciPy's does.
 - **`tol` of `lambertw`** changes nothing.
 - **The beta family is NaN for parameters beyond about 1e10**, and Bessel functions of orders beyond 1e7 can be.
+- **The hypergeometric functions** are more accurate than SciPy's where those lose digits. Of a few large parameters
+  `hyp2f1` has only about 7 digits. At infinite and NaN arguments the two do not always agree.
+- **`wright_bessel` and `log_wright_bessel`** are finite for huge `a` or `b`, where SciPy gives NaN.
+- **The Legendre functions**: `legendre_p` of a negative degree `n` is `P_{-n-1}`, where SciPy gives `z`. `lqn` and
+  `lqmn` are infinite at 1 and -1, where SciPy gives 1e300, and keep their digits below -1 and on `|z| = 1`, where
+  SciPy's recurrence does not. Where a value of `assoc_legendre_p` is NaN, so are its derivatives, not 0.
+- **Parabolic cylinder functions**: `pbdv` and `pbvv` have their digits where SciPy loses them. `pbdn_seq` of a complex
+  number is right where SciPy's values are not, and of a negative `n` it gives all `1 - n` of them, not three.
+  `pbdv_seq` and `pbvv_seq` give the derivatives that SciPy leaves 0 for some negative orders.
+- **Mathieu functions**: for a few orders and `q` SciPy gives the characteristic value of another order, and functions
+  of that one; here they are the right ones.
+- **`pro_rad2`, `obl_rad2` and their `_cv` forms** satisfy the Wronskian with the first kind to about 1e-11 (1e-5 at
+  `c = 30`). SciPy's often do not, those of the oblate functions in most of the cases tried.
+- **`errstate` reports nothing** of the hypergeometric, Wright, Legendre, parabolic cylinder, Mathieu, spheroidal and
+  ellipsoidal functions.
+- **Some sizes are bounded**: the results are NaN beyond 1000 for the spheroidal `m` and `c` and the `m` of the
+  modified Mathieu functions, 1e5 for the orders of the parabolic cylinder functions.
+- **The polynomials as objects** are subclasses of `numers.poly1d`.
 
 ### Not yet implemented
 
-`extend='complex'` of the factorials; polynomials of fractional degree; complex arguments of `zeta`, `expn` and the
-other functions not named above that take them in SciPy; and the other functions: hypergeometric, Mathieu, parabolic
-cylinder, spheroidal and ellipsoidal ones, the functions of Legendre and the spherical harmonics, `wright_bessel`,
-`wrightomega`, the orthogonal polynomials as objects, `assoc_laguerre` and the old names of the `roots_` functions.
+`extend='complex'` of the factorials, and complex arguments of `zeta`, `expn` and the other functions not named above
+that take them in SciPy.
 
 ## `fft`
 
