@@ -154,7 +154,13 @@ def resampled(run, samples, *, axis, nan_policy="propagate", keepdims=False, pai
                 samples = [s[kept] for s in samples]
             else:
                 samples = [s[~m] for s, m in zip(samples, missing, strict=True)]
-    values = run(samples, axis)
+    if any(s.ndim and not s.shape[axis] for s in samples):
+        rest = [_nm.moveaxis(_nm.atleast_1d(s), axis, -1).shape[:-1] for s in samples]
+        warnings.warn("One or more sample arguments is too small; all returned values will be NaN.",
+                      _axis.SmallSampleWarning, stacklevel=3)
+        values = [_nm.full(_nm.broadcast_shapes(*rest), _nm.nan)[()] for _ in range(2)]
+    else:
+        values = run(samples, axis)
     if keepdims:
         shape = _axis.kept_shape(_nm.shape(values[0]), axes, ndim, True)
         values = [_nm.asarray(v).reshape(shape) for v in values]

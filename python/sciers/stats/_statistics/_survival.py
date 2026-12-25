@@ -195,7 +195,7 @@ def _censored(sample, name="sample"):
 def _events_and_censored(sample):
     if len(sample._left) or len(sample._interval):
         raise NotImplementedError("Currently, only uncensored and right-censored data is supported.")
-    return sample._uncensored.tolist(), sample._right.tolist()
+    return sample._uncensored, sample._right
 
 
 def ecdf(sample):
@@ -203,9 +203,8 @@ def ecdf(sample):
     sample = _censored(sample)
     if len(sample._left) and not len(sample._right) and not len(sample._uncensored) and not len(sample._interval):
         raise NotImplementedError("Currently, only uncensored and right-censored data is supported.")
-    times, cdf, sf, at_risk, events = _rs.survival(*_events_and_censored(sample))
-    times, cdf, sf = (_nm.asarray(v, dtype=_nm.float64) for v in (times, cdf, sf))
-    at_risk, events = (_nm.asarray(v, dtype=_nm.int64) for v in (at_risk, events))
+    events, censored = (a.astype(_nm.float64) for a in _events_and_censored(sample))
+    times, cdf, sf, at_risk, events = _rs.survival(events, censored)
     return ECDFResult(EmpiricalDistributionFunction(times, cdf, at_risk, events, "cdf"),
                       EmpiricalDistributionFunction(times, sf, at_risk, events, "sf"))
 
@@ -223,7 +222,7 @@ def logrank(x, y, alternative="two-sided"):
     same distribution.
     """
     x, y = _censored(x, "x"), _censored(y, "y")
-    z = _rs.logrank(*_events_and_censored(x), *_events_and_censored(y))
+    z = _rs.logrank(*(a.tolist() for sample in (x, y) for a in _events_and_censored(sample)))
     number = code(alternative)
     if number == 0:
         p = 2 * special.ndtr(-abs(z))

@@ -115,7 +115,8 @@ def ttest_ind(a, b, *, axis=0, equal_var=True, nan_policy="propagate", alternati
             test = permutation_test
         else:
             test = monte_carlo_test
-            if (rng := arguments.pop("rng")) is not None:
+            rng = arguments.pop("rng")
+            if arguments["rvs"] is None:  # samples of normal populations
                 rng = _nm.random.default_rng(rng)
                 arguments["rvs"] = rng.normal, rng.normal
         found = test(samples, statistic=statistic, axis=axis, alternative=alternative, **arguments)

@@ -31,7 +31,7 @@ pub fn survival(events: &[f64], censored: &[f64]) -> Survival {
         .map(|&t| (t, true))
         .chain(censored.iter().map(|&t| (t, false)))
         .collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let n = all.len();
     let mut out = Survival::default();
     let (mut at_risk, mut happened, mut product) = (n as u64, 0u64, 1.0);

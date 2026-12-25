@@ -133,17 +133,25 @@ fn categorize(draws: Arg, p: Vec<f64>) -> PyResult<Vec<f64>> {
     Ok(counts)
 }
 
-type Steps = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<u64>, Vec<u64>);
+type Steps<'py> = [Bound<'py, PyAny>; 5];
 
 /// The distinct times, the cdf, the sf, the numbers at risk and of events.
 #[pyfunction]
-fn survival<'py>(
-    py: Python<'py>,
-    events: Vec<f64>,
-    censored: Vec<f64>,
-) -> Steps {
+fn survival<'py>(py: Python<'py>, events: Arg, censored: Arg) -> PyResult<Steps<'py>> {
+    let (events, censored) = (floats(&events)?, floats(&censored)?);
     let s = py.detach(|| stats::survival(&events, &censored));
-    (s.times, s.cdf, s.sf, s.at_risk, s.events)
+    let n = s.times.len();
+    let counts = |v: Vec<u64>| {
+        let out = Array::from_vec(v.into_iter().map(|c| c as i64).collect(), &[n]);
+        to_python(py, out.map_err(|e| to_py(py, e))?)
+    };
+    Ok([
+        shaped(py, s.times, &[n])?,
+        shaped(py, s.cdf, &[n])?,
+        shaped(py, s.sf, &[n])?,
+        counts(s.at_risk)?,
+        counts(s.events)?,
+    ])
 }
 
 #[pyfunction]

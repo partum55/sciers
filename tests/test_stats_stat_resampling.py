@@ -173,3 +173,21 @@ def test_sobol_indices():
         theirs = theirs.bootstrap(n_resamples=100)
     # The resamples of the bootstrap come from the global generators, which differ.
     close(ours.first_order.standard_error, theirs.first_order.standard_error, rtol=0.5, atol=0.05)
+
+
+def test_methods_without_a_generator():
+    """A ``MonteCarloMethod`` of its own draws normal samples; an empty sample gives NaN, as without a method."""
+    x = nm.arange(8.0)
+    method = O.MonteCarloMethod(99)
+    assert 0 <= O.ttest_ind(x, x + 3, method=method).pvalue < 0.5
+    assert O.pearsonr(x, 2 * x + 1, method=method).pvalue < 0.5
+    with pytest.warns(RuntimeWarning, match="too small"):
+        assert nm.isnan(O.wilcoxon(nm.asarray([]), method=O.PermutationMethod(20)).pvalue)
+
+
+def test_paired_samples_along_an_axis():
+    x = np.arange(12.0).reshape((2, 6))
+    for name in ("pearsonr", "chatterjeexi"):
+        ours = getattr(O, name)(nm.asarray(x.tolist()), nm.asarray(x.tolist()), method=O.PermutationMethod(99, rng=1))
+        theirs = getattr(S, name)(x, x, method=S.PermutationMethod(99, rng=1))
+        np.testing.assert_allclose(np.asarray(ours.pvalue.tolist()), theirs.pvalue)

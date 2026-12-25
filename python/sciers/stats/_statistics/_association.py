@@ -125,7 +125,7 @@ def pearsonr(x, y, *, alternative="two-sided", method=None, axis=0):
     if method is not None:
         arguments = method._asdict()
         if isinstance(method, PermutationMethod):
-            def of_y(y, axis):
+            def of_y(y, axis, x=_nm.moveaxis(x, axis, -1)):  # the test moves the observations of ``y`` last
                 return pearsonr(x, y, axis=axis, alternative=alternative).statistic
 
             found = permutation_test((y,), of_y, permutation_type="pairings", axis=axis, alternative=alternative,
@@ -134,7 +134,8 @@ def pearsonr(x, y, *, alternative="two-sided", method=None, axis=0):
             def of_both(x, y, axis):
                 return pearsonr(x, y, axis=axis, alternative=alternative).statistic
 
-            if (rng := arguments.pop("rng")) is not None:
+            rng = arguments.pop("rng")
+            if arguments["rvs"] is None:
                 rng = _nm.random.default_rng(rng)
                 arguments["rvs"] = rng.normal, rng.normal
             found = monte_carlo_test((x, y), statistic=of_both, axis=axis, alternative=alternative, **arguments)
@@ -278,8 +279,9 @@ def chatterjeexi(x, y, *, axis=0, y_continuous=False, method="asymptotic", nan_p
     if isinstance(method, PermutationMethod):
         def run(samples, axis):
             x, y = samples
+            fixed = x.reshape((1,) * (y.ndim - x.ndim) + x.shape)
 
-            def statistic(y, axis):
+            def statistic(y, axis, x=_nm.moveaxis(fixed, axis, -1)):  # the test moves the observations of ``y`` last
                 return chatterjeexi(x, y, axis=axis, y_continuous=y_continuous).statistic
 
             found = permutation_test((y,), statistic, permutation_type="pairings", axis=axis, alternative="greater",

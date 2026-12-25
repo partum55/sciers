@@ -2,8 +2,9 @@
 
 use sciers::Array;
 use sciers::stats::statistics::{
-    Alternative, Fit, Method, NanPolicy, SMALL, Summary, Test, Ties, cdf_distance,
-    chi2_contingency, dunnett, fisher_exact, reduce, tukey_hsd, yeojohnson,
+    Alternative, Fit, Method, NanPolicy, SMALL, Sobol, Summary, Test, Ties, cdf_distance,
+    chi2_contingency, dunnett, fisher_exact, graph_correlation, reduce, survival, tukey_hsd,
+    yeojohnson,
 };
 
 fn column(values: &[f64]) -> Array {
@@ -105,4 +106,22 @@ fn tests_of_hypotheses() {
     let found = chi2_contingency(&table, false, 1.0).unwrap();
     near(found.statistic, 20.0 / 3.0);
     assert_eq!(found.dof, 1);
+}
+
+#[test]
+fn engines_survival_and_graph_correlation() {
+    let mut engine = Sobol::new(2, 30).unwrap();
+    let mut points = [0.0; 8];
+    engine.draw(&mut points);
+    assert_eq!(points, [0.0, 0.0, 0.5, 0.5, 0.75, 0.25, 0.25, 0.75]);
+
+    // One of three at risk has the event at 1; the one censored at 2 leaves; the last has it at 3.
+    let found = survival(&[1.0, 3.0], &[2.0]);
+    assert_eq!(found.times, [1.0, 2.0, 3.0]);
+    assert_eq!(found.sf, [2.0 / 3.0, 2.0 / 3.0, 0.0]);
+
+    let n = 6_usize;
+    let distances: Vec<f64> = (0..n * n).map(|i| (i / n).abs_diff(i % n) as f64).collect();
+    let graph = graph_correlation(&distances, &distances, n);
+    assert!((graph.statistic - 1.0).abs() < 1e-12);
 }
