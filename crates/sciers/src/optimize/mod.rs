@@ -29,6 +29,7 @@
 
 mod assignment;
 mod diff;
+mod hessian;
 mod hybrid;
 mod isotonic;
 mod lbfgsb;
@@ -46,11 +47,15 @@ mod roots;
 mod scalar;
 mod simplex;
 mod slsqp;
+mod smooth;
+mod tridiagonal;
 mod trust;
+mod trust_region;
 mod vector;
 
 pub use assignment::linear_sum_assignment;
 pub use diff::{Derivative, Differences, Scheme, approx_derivative};
+pub use hessian::{HessianStrategy, HessianUpdate, InitialScale, QuasiNewtonHessian};
 pub use hybrid::{Hybrid, HybridOptions, hybrid};
 pub use isotonic::{Isotonic, isotonic_regression};
 pub use lbfgsb::{LimitedMemory, lbfgsb};
@@ -61,7 +66,7 @@ pub use linear::{
 };
 pub use milp::{MixedOptions, MixedSolution, milp};
 pub use minimize::{Minimum, NelderMead, QuasiNewton, Status, bfgs, cg, nelder_mead};
-pub use newton_cg::{Hessian, NewtonCg, ProductFn, newton_cg};
+pub use newton_cg::{Hessian, NewtonCg, newton_cg};
 pub use nnls::nnls;
 pub use powell::{PowellOptions, powell};
 pub use program::{
@@ -73,10 +78,12 @@ pub use quadratic::{
 pub use roots::{Root, RootOptions, RootStatus, bisect, brenth, brentq, newton, ridder, secant};
 pub use scalar::{Bracket, ScalarMinimum, bounded, bracket, brent, golden};
 pub use slsqp::{Constraint, Sequential, SequentialOptions, SequentialStatus, slsqp};
+pub use smooth::Curvature;
 pub use trust::{
     FinalJacobian, JacobianFn, JacobianMatrix, LeastSquares, Loss, LsmrOptions, Scale,
     TrustJacobian, TrustOptions, TrustSolver, trf,
 };
+pub use trust_region::{RegionMethod, TrustRegionOptions, trust_region};
 
 use numers::{Array, Result};
 
@@ -86,6 +93,8 @@ pub type ScalarFn<'a> = &'a mut dyn FnMut(&Array) -> Result<f64>;
 pub type VectorFn<'a> = &'a mut dyn FnMut(&Array) -> Result<Array>;
 /// Called after each iteration with the point and the function there; `true` stops.
 pub type Callback<'a> = &'a mut dyn FnMut(&Array, f64) -> Result<bool>;
+/// A function of a point and a vector that gives a vector.
+pub type ProductFn<'a> = &'a mut dyn FnMut(&Array, &Array) -> Result<Array>;
 /// A function of one number.
 pub type NumberFn<'a> = &'a mut dyn FnMut(f64) -> Result<f64>;
 

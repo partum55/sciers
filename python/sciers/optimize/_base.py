@@ -18,6 +18,7 @@ from ..sparse import issparse as _issparse
 from ..sparse.linalg import LinearOperator as _LinearOperator
 from ..sparse.linalg import aslinearoperator as _aslinearoperator
 from ..sparse.linalg._interface import _native
+from ._hessian import HessianUpdateStrategy
 
 __all__ = ["Bounds", "BracketError", "LbfgsInvHessProduct", "LinearConstraint", "NonlinearConstraint", "OptimizeResult",
            "OptimizeWarning", "RootResults", "approx_fprime", "bisect", "bracket", "brenth", "brentq", "check_grad",
@@ -490,6 +491,7 @@ _LBFGSB_MESSAGES = {
     "maxiter": "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT",
     "precision": "ABNORMAL: no lower point was found along the search direction",
 }
+_REGION = ("dogleg", "trust-ncg", "trust-exact", "trust-krylov")
 _CODES = {
     "nelder-mead": {"maxfev": 1, "maxiter": 2},
     "bfgs": {"maxiter": 1, "precision": 2, "nan": 3},
@@ -498,8 +500,51 @@ _CODES = {
     "powell": {"maxfev": 1, "maxiter": 2, "nan": 3, "out of bounds": 4},
     "newton-cg": {"maxiter": 1, "precision": 2, "nan": 3, "not convex": 3},
     "slsqp": {},
+    **{name: {"maxiter": 1, "precision": 2, "not convex": 3} for name in _REGION},
 }
-_MISSING_METHODS = ("tnc", "cobyla", "cobyqa", "trust-constr", "dogleg", "trust-ncg", "trust-exact", "trust-krylov")
+_MISSING_METHODS = ("tnc", "cobyla", "cobyqa", "trust-constr")
+
+
+_REGION_MESSAGES = ("Optimization terminated successfully.", "Maximum number of iterations has been exceeded.",
+                    "A bad approximation caused failure to predict improvement.",
+                    "A linalg error occurred, such as a non-psd Hessian.")
+
+
+def _trust_region(key, f, x0, jac, hess, hessp, args, call, tol, options):
+    """``_optimize.trust_region`` with the arguments and options of ``minimize``."""
+    if jac is None:
+        what = {"dogleg": "dogleg minimization", "trust-ncg": "Newton-CG trust-region minimization",
+                "trust-exact": "trust region exact minimization.", "trust-krylov": "trust region exact minimization."}
+        raise ValueError(f"Jacobian is required for {what[key]}")
+    if key in ("dogleg", "trust-exact") and not callable(hess):
+        what = "Hessian is" if key == "dogleg" else "Hessian matrix is"
+        end = "dogleg minimization" if key == "dogleg" else "trust region exact minimization."
+        raise ValueError(f"{what} required for {end}")
+    if hess is None and hessp is None:
+        end = "Newton-CG trust-region" if key == "trust-ncg" else "Krylov trust-region"
+        raise ValueError(f"Either the Hessian or the Hessian-vector product is required for {end} minimization")
+    workers = options.pop("workers", None)
+    del workers  # accepted, and changes nothing
+    arguments = [options.pop("initial_trust_radius", 1.0), options.pop("max_trust_radius", 1000.0),
+                 options.pop("eta", 0.15), options.pop("gtol", 1e-4 if tol is None else tol),
+                 _limit(options.pop("maxiter", None)), _limit(options.pop("subproblem_maxiter", None)),
+                 options.pop("inexact", True)]
+    _unknown(options)
+    curvature = _curvature(hess, None if key in ("dogleg", "trust-exact") else hessp, args)
+    return _optimize.trust_region(key, f, x0, jac, _steps("2-point"), curvature, call, *arguments)
+
+
+def _curvature(hess, hessp, args):
+    """The kind and the object of the Hessian for the core, from ``hess`` and ``hessp``."""
+    if callable(hessp):
+        return "product", (lambda x, p: hessp(x, p, *args))
+    if callable(hess):
+        return "matrix", (lambda x: _dense(hess(x, *args)))
+    if isinstance(hess, HessianUpdateStrategy):
+        return "update", hess
+    if isinstance(hess, str) and hess in _FD_METHODS:
+        return hess, None
+    raise ValueError("Either the Hessian or the Hessian-vector product is currently required for trust-region methods")
 
 
 def _split_constraint(con, x0):
@@ -638,6 +683,8 @@ def _hessian(hess, hessp, args):
 
         return "matrix", matrix
     if hess is not None:
+        if isinstance(hess, HessianUpdateStrategy):
+            return "update", hess
         if hess not in _FD_METHODS:
             raise NotImplementedError("hess= must be a function, '2-point' or '3-point'; others are not implemented")
         return hess, None
@@ -667,8 +714,7 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
     name = ("SLSQP" if constraints else "BFGS" if bounds is None else "L-BFGS-B") if method is None else method
     key = name.lower()
     if key in _MISSING_METHODS:
-        raise NotImplementedError(f"minimize(method={name!r}) is not implemented; there are 'BFGS', 'L-BFGS-B', "
-                                  "'SLSQP', 'CG', 'Newton-CG', 'Nelder-Mead' and 'Powell'")
+        raise NotImplementedError(f"minimize(method={name!r}) is not implemented")
     if key not in _CODES:
         raise ValueError(f"Unknown solver {method}")
     x0 = _nm.atleast_1d(_nm.asarray(x0))
@@ -676,13 +722,14 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         raise ValueError("'x0' must only have one dimension.")
     x0 = x0.astype(float) if x0.dtype.kind != "c" else x0
     for what, given in (("use gradient information (jac)", key in ("nelder-mead", "powell") and bool(jac)),
-                        ("use Hessian information (hess)", key != "newton-cg" and hess is not None),
-                        ("use Hessian-vector product information (hessp)", key != "newton-cg" and hessp is not None)):
+                        ("use Hessian information (hess)", key not in ("newton-cg", *_REGION) and hess is not None),
+                        ("use Hessian-vector product information (hessp)",
+                         key not in ("newton-cg", "trust-ncg", "trust-krylov") and hessp is not None)):
         if given:
             _warnings.warn(f"Method {name} does not {what}.", RuntimeWarning, stacklevel=2)
     if constraints and key != "slsqp":
         _warnings.warn(f"Method {name} cannot handle constraints.", RuntimeWarning, stacklevel=2)
-    if bounds is not None and key in ("bfgs", "cg", "newton-cg"):
+    if bounds is not None and key in ("bfgs", "cg", "newton-cg", *_REGION):
         _warnings.warn(f"Method {name} cannot handle bounds.", RuntimeWarning, stacklevel=2)
     if jac is True:
         memo = _Memo(fun)
@@ -706,7 +753,10 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         tol = 1e-4 if tol is None else tol
         if limits and any(not a <= x <= b for x, a, b in zip(x0.tolist(), *limits, strict=True)):
             _warnings.warn("Initial guess is not within the specified bounds", OptimizeWarning, stacklevel=2)
-    if key == "powell":
+    if key in _REGION:
+        d = _trust_region(key, f, x0, _with(jac, args) if callable(jac) else None, hess, hessp, args, call, tol,
+                          options)
+    elif key == "powell":
         maxiter, maxfev = options.pop("maxiter", None), options.pop("maxfev", None)
         # What is not given is limited too, unless the other limit is finite.
         maxiter, maxfev = (1000 * x0.size if a is None and b in (None, _math.inf) else a
@@ -769,6 +819,9 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         status, message = 99, "`callback` raised `StopIteration`."
     elif key == "slsqp":
         status, message = how, _SLSQP_MESSAGES[how]
+    elif key in _REGION:
+        status = _CODES[key].get(how, 0)
+        message = _REGION_MESSAGES[status]
     else:
         status = _CODES[key].get(how, 0)
         message = (_LBFGSB_MESSAGES if key == "l-bfgs-b" else _MESSAGES)[how]
@@ -779,6 +832,7 @@ def minimize(fun, x0, args=(), method=None, jac=None,hess=None, hessp=None, boun
         result.allvecs = points
     if disp and key != "slsqp":
         warning = {"nelder-mead": RuntimeWarning, "powell": RuntimeWarning, "l-bfgs-b": None}.get(key, OptimizeWarning)
+        warning = RuntimeWarning if key in _REGION else warning
         _say(message, None if result.success else warning)
     return result
 

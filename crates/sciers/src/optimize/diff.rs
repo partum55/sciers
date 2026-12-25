@@ -259,6 +259,14 @@ impl<'f, 'g> Objective<'f, 'g> {
         Ok(f)
     }
 
+    /// The exact gradient at a point other than the one stood at, which stays.
+    pub(super) fn gradient_elsewhere(&mut self, x: &[f64]) -> Result<Vec<f64>> {
+        let (here, f, g) = (std::mem::take(&mut self.x), self.f.take(), self.g.take());
+        let there = self.gradient(x);
+        (self.x, self.f, self.g) = (here, f, g);
+        there
+    }
+
     pub fn gradient(&mut self, x: &[f64]) -> Result<Vec<f64>> {
         self.go(x);
         if let Some(g) = &self.g {

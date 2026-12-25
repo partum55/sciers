@@ -322,6 +322,32 @@ above. `python/sciers/optimize/_linprog.py` follows the argument checks, options
 The simplex method, presolve and branch and bound behind `linprog` and `milp`, and `isotonic_regression`, are written
 from the published methods; none of HiGHS's code was read or is here.
 
+## optimize: trust regions
+
+`optimize::trust_region` follows `_trustregion.py`, `_trustregion_dogleg.py`, `_trustregion_ncg.py` and
+`_trustregion_exact.py` of `scipy/optimize`; the Hessians behind it follow `_differentiable_functions.py`, and
+`QuasiNewtonHessian` follows `_hessian_update_strategy.py`. All under SciPy's licence above.
+
+`RegionMethod::Krylov` is written from the method of N. I. M. Gould, S. Lucidi, M. Roma and Ph. L. Toint (SIAM J. Optim. 9,
+1999), with the tolerances and the early stop of trlib (`scipy/optimize/_trlib`):
+
+MIT License
+
+Copyright (c) 2016--2017 Felix Lenders
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## special
 
 `special::stirling2` follows `scipy/special/stirling2.h` (the recurrence and Temme's approximation). `agm`, `boxcox1p` and

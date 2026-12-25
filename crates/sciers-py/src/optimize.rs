@@ -19,9 +19,9 @@ use crate::sparse::{Matrix, arrays};
 use crate::sparse_iterative::Operator;
 
 /// Finite differences: `(scheme, absolute steps, relative steps)`.
-type Steps = (String, Option<Vec<f64>>, Option<Vec<f64>>);
+pub(crate) type Steps = (String, Option<Vec<f64>>, Option<Vec<f64>>);
 
-fn differences((scheme, abs_step, rel_step): Steps) -> PyResult<Differences> {
+pub(crate) fn differences((scheme, abs_step, rel_step): Steps) -> PyResult<Differences> {
     Ok(Differences {
         scheme: match scheme.as_str() {
             "2-point" => Scheme::TwoPoint,
@@ -73,9 +73,9 @@ macro_rules! with_callback {
     };
 }
 
-type Dict<'py> = PyResult<Bound<'py, PyDict>>;
+pub(crate) type Dict<'py> = PyResult<Bound<'py, PyDict>>;
 
-fn minimum(py: Python<'_>, m: Minimum) -> Dict<'_> {
+pub(crate) fn minimum(py: Python<'_>, m: Minimum) -> Dict<'_> {
     let d = PyDict::new(py);
     let status = match m.status {
         Status::Converged => "converged",
@@ -105,6 +105,9 @@ fn minimum(py: Python<'_>, m: Minimum) -> Dict<'_> {
     }
     if let Some((x, f)) = m.simplex {
         d.set_item("final_simplex", (to_python(py, x)?, to_python(py, f)?))?;
+    }
+    if let Some(hess) = m.hess {
+        d.set_item("hess", to_python(py, hess)?)?;
     }
     if let Some(directions) = m.directions {
         d.set_item("direc", to_python(py, directions)?)?;
@@ -171,7 +174,12 @@ fn newton_cg<'py>(
     let h = h.unwrap_or_else(|| py.None().into_bound(py));
     let mut matrix = |x: &Array| caller.vector(&h, x);
     let mut product = |x: &Array, p: &Array| caller.product(&h, x, p);
+    let mut strategy = crate::optimize_trust::Strategy {
+        caller: &caller,
+        object: h.clone(),
+    };
     let hessian = match kind.as_str() {
+        "update" => Hessian::Update(&mut strategy),
         "matrix" => Hessian::Matrix(&mut matrix),
         "product" => Hessian::Product(&mut product),
         "forward" => Hessian::Forward(eps),
@@ -854,5 +862,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(trf, &m)?)?;
     m.add_function(wrap_pyfunction!(approx_derivative, &m)?)?;
     crate::optimize_linear::add(&m)?;
+    crate::optimize_trust::add(&m)?;
     Ok(m)
 }
