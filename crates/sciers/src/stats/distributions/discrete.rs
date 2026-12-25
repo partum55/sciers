@@ -94,7 +94,7 @@ fn sum(a: f64, b: f64, mass: impl Fn(f64) -> f64) -> f64 {
 /// `P(X <= k)` and `P(X > k)` from the sum of the side of `k` away from the mean, or of the other
 /// if only that one is short enough to sum.
 fn sides(k: f64, mean: f64, (a, b): (f64, f64), mass: impl Fn(f64) -> f64) -> (f64, f64) {
-    if (k < mean && k - a <= TERMS) || !(b - k <= TERMS) {
+    if (k < mean && k - a <= TERMS) || b - k > TERMS {
         // `clamp` keeps NaN, which `min` would take for 1.
         let p = sum(a, k, mass).clamp(0.0, 1.0);
         (p, 1.0 - p)
