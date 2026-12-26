@@ -770,8 +770,8 @@ needed, and results differ from SciPy's where the input is degenerate:
   the exact triangulation has 31; and pass an object to `find_simplex`, which is a `TypeError` here and an `IndexError`
   in SciPy.
 - **Coordinates that range over hundreds of decades** (1e-300 next to 1e300) need long exact integers: a triangulation of 1000
-  such points in three dimensions takes seconds.
-
+  such points in three dimensions takes seconds. Regular grids in four and five dimensions, where nearly every sign is an
+  exact 0, take 2 to 10 times as long as with Qhull.
 
 ## `cluster`
 

@@ -8,8 +8,8 @@ use super::distance::Rows;
 use super::hull::{finite_points, joggle, more_points};
 use super::polytope::{INFINITE, MAX_WIDTH, Place, Polytope, curve_keys};
 
-/// The Delaunay triangulation of points in 2 to 15 dimensions, or the furthest-site one: the simplices whose spheres have all
-/// other points inside.
+/// The Delaunay triangulation of points in 2 to 15 dimensions: the simplices that have no point inside of their spheres. Or
+/// the furthest-site one, whose simplices have no point outside of their spheres.
 ///
 /// It is exactly that of the points as they are. Every point is a vertex but for copies of other points and, in the
 /// furthest-site one, points that are not extreme. Points on one sphere are split into simplices in one of the possible
