@@ -25,13 +25,21 @@
 //!
 //! [`distance`] and [`KdTree`] follow SciPy's C and C++. See `THIRD_PARTY.md`.
 
+mod delaunay;
 pub mod distance;
+mod exact;
 mod geometry;
+mod hull;
 mod kdtree;
 mod pairs;
+mod polytope;
+mod spherical;
 pub mod transform;
 
+pub use delaunay::{Delaunay, Voronoi};
 pub use geometry::{geometric_slerp, procrustes};
+pub use hull::{ConvexHull, HalfspaceIntersection, HullOptions};
 pub use kdtree::{KdTree, KdTreeOptions, Node, Search};
+pub use spherical::SphericalVoronoi;
 
 use crate::par::for_each;
