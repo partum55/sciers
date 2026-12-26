@@ -6,6 +6,7 @@ Functions of one number are called with ``float``, those of a vector with ``nume
 
 import bisect as _bisect
 import math as _math
+import types as _types
 import warnings as _warnings
 from functools import partial as _partial
 from itertools import pairwise as _pairwise
@@ -20,11 +21,33 @@ from ..sparse import csr_array as _csr_array
 from ..sparse import issparse as _issparse
 from ..special import logsumexp as _logsumexp
 
-__all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
-           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "nsum", "qmc_quad", "quad", "romb",
-           "simpson", "solve_ivp", "tanhsinh", "tplquad", "trapezoid"]
-
-DenseOutput = _integrate.DenseOutput
+__all__ = [
+    "BDF",
+    "DOP853",
+    "LSODA",
+    "RK23",
+    "RK45",
+    "DenseOutput",
+    "IntegrationWarning",
+    "OdeSolution",
+    "OdeSolver",
+    "Radau",
+    "cumulative_simpson",
+    "cumulative_trapezoid",
+    "dblquad",
+    "fixed_quad",
+    "newton_cotes",
+    "nquad",
+    "nsum",
+    "qmc_quad",
+    "quad",
+    "romb",
+    "simpson",
+    "solve_ivp",
+    "tanhsinh",
+    "tplquad",
+    "trapezoid",
+]
 
 _EPS = 2.0**-52
 
@@ -177,6 +200,30 @@ _MESSAGES = {
     5: "The integral is probably divergent, or slowly convergent.",
 }
 
+# For a sine or cosine as weight and an infinite limit.
+_CYCLE_MESSAGES = {
+    1: "The maximum number of cycles allowed has been achieved: subintervals of the length\n  "
+       "(2*int(abs(omega))+1)*pi/abs(omega).  One can allow more cycles by increasing the value of limlst.  Look at "
+       "info['ierlst'] with full_output=1.",
+    4: "The extrapolation table constructed for convergence acceleration\n  of the series formed by the integral "
+       "contributions over the cycles, \n  does not converge to within the requested accuracy.  Look at \n  "
+       "info['ierlst'] with full_output=1.",
+    7: "Bad integrand behavior occurs within one or more of the cycles.\n  Location and type of the difficulty involved "
+       "can be determined from \n  the vector info['ierlst'] obtained with full_output=1.",
+}
+_CYCLE_ERRORS = {
+    1: "The maximum number of subdivisions (= limit) has been \n  achieved on this cycle.",
+    2: "The occurrence of roundoff error is detected and prevents\n  the tolerance imposed on this cycle from being "
+       "achieved.",
+    3: "Extremely bad integrand behavior occurs at some points of\n  this cycle.",
+    4: "The integral over this cycle does not converge (to within the required accuracy) due to roundoff in the "
+       "extrapolation procedure invoked on this cycle.  It is assumed that the result on this interval is the best "
+       "which can be obtained.",
+    5: "The integral over this cycle is probably divergent or slowly convergent.",
+}
+
+_WEIGHTS = ("cos", "sin", "alg", "alg-loga", "alg-logb", "alg-log", "cauchy")
+
 
 def _check_function(func):
     """Only functions that Python can call with floats."""
@@ -208,14 +255,29 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8, lim
 
     ``limit`` is the most intervals, and ``points`` are places inside where ``func`` is not smooth. With
     ``full_output`` there is a dict with details too, and a message instead of an :class:`IntegrationWarning` if the
-    integral may be inaccurate. ``weight`` is not implemented.
+    integral may be inaccurate.
+
+    ``weight`` multiplies ``func``, with the parameters ``wvar``: ``"cos"`` and ``"sin"`` of ``wvar * x``, for which one
+    limit can be infinite, ``"alg"`` for ``(x - a)**wvar[0] * (b - x)**wvar[1]``, ``"alg-loga"``, ``"alg-logb"`` and
+    ``"alg-log"`` for this times ``log(x - a)``, ``log(b - x)`` or both, and ``"cauchy"`` for the principal value with
+    ``1 / (x - wvar)``. To infinity there are at most ``limlst`` cycles. The details of a finite integral with a sine or
+    cosine have ``maxp1`` columns of moments: ``wopts=(momcom, chebmo)`` of these makes an integral with the same
+    frequency and length faster.
     """
-    if weight is not None:
-        raise NotImplementedError("`weight` is not implemented")
     _check_function(func)
     if not isinstance(args, tuple):
         args = (args,)
-    options = (epsabs, epsrel, limit, points)
+    if weight is not None:
+        if weight not in _WEIGHTS:
+            raise ValueError(f"{weight} not a recognized weighting function.")
+        if points is not None:
+            _warnings.warn("Break points cannot be specified when using weighted integrand.\nContinuing, ignoring "
+                           "specified points.", IntegrationWarning, stacklevel=2)
+            points = None
+        weight = (weight, *map(float, wvar)) if weight.startswith("alg") else (weight, float(wvar), 0.0)
+        if len(weight) != 3:
+            raise ValueError("`wvar` must be `(alpha, beta)`")
+    options = (epsabs, epsrel, limit, points, weight, wopts, maxp1, limlst)
     if complex_func:
         parts = [_quad(lambda x, *args, part=part: getattr(func(x, *args), part), a, b, args, full_output, *options)
                  for part in ("real", "imag")]
@@ -228,12 +290,24 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8, lim
     return _quad(func, a, b, args, full_output, *options)
 
 
-def _quad(func, a, b, args, full_output, epsabs, epsrel, limit, points):
+def _quad(func, a, b, args, full_output, epsabs, epsrel, limit, points, weight, wopts, maxp1, limlst):
     a, b, limit = float(a), float(b), int(limit)
     if points is not None:
         points = [float(p) for p in points]
     f = (lambda x: func(x, *args)) if args else func
-    r = _integrate.quad(f, a, b, epsabs, epsrel, max(limit, 0), points)
+    waves = weight is not None and weight[0] in ("cos", "sin")
+    moments = []
+    if waves and maxp1 < 1:
+        raise ValueError("Chebyshev moment limit maxp1 must be >=1.")
+    if waves and wopts is not None:
+        known = _nm.asarray(wopts[1], dtype=float)
+        if known.shape != (25, maxp1):
+            raise ValueError(f"the moments in `wopts` must have shape (25, {maxp1})")
+        moments = known[:, :max(int(wopts[0]), 0)].T.tolist()
+    if a == b:
+        weight = None
+    r = _integrate.quad(f, a, b, epsabs, epsrel, max(limit, 0), points, weight, max(int(limlst), 0), moments)
+    cycles = r["cycles"]
     value, error, status = r["value"], r["error"], r["status"]
     details = ()
     if full_output:
@@ -241,10 +315,23 @@ def _quad(func, a, b, args, full_output, epsabs, epsrel, limit, points):
             low, high = min(a, b), max(a, b)
             points = [low, *sorted({p for p in points if low < p < high}), high]
         details = (_information(r, limit, points),)
+        if cycles:
+            def padded(x, dtype=float):
+                return _nm.asarray(x + [0] * (limlst - len(x)), dtype=dtype)
+
+            details = ({"neval": r["neval"], "lst": len(cycles), "rslst": padded(r["rlist"]),
+                        "erlst": padded(r["elist"]), "ierlst": padded(cycles, "int32")},)
+        elif waves and r["neval"]:
+            chebmo = _nm.zeros((25, maxp1))
+            columns = r["moments"][:maxp1]
+            if columns:
+                chebmo[:, :len(columns)] = _nm.asarray(columns).T
+            details[0].update(nnlog=_nm.asarray(r["level"] + [0] * (limit - len(r["level"])), dtype="int32"),
+                              momcom=min(len(r["moments"]), maxp1 - 1), chebmo=chebmo)
     if status:
-        message = _MESSAGES[status].format(limit=limit)
+        message = (_CYCLE_MESSAGES if cycles else _MESSAGES)[status].format(limit=limit)
         if full_output:
-            details += (message,)
+            details += (message, _CYCLE_ERRORS) if cycles else (message,)
         else:
             _warnings.warn(message, IntegrationWarning, stacklevel=3)
     return value, error, *details
@@ -360,28 +447,141 @@ def _extraneous(names):
                        f"{', '.join(f'`{x}`' for x in names)}.", stacklevel=4)
 
 
-class OdeSolver:
-    """Solves ``y' = fun(t, y)`` from ``y(t0) = y0`` step by step.
+class DenseOutput:
+    """The solution inside one step, from ``t_old`` to ``t``: the base for solvers of your own.
 
-    This is the base of :class:`RK23`, :class:`RK45`, :class:`DOP853`, :class:`Radau` and :class:`BDF`, and no solver.
+    ``_call_impl(t)`` of a subclass gives the solution at ``t``, an array with one axis or none.
     """
+
+    __class_getitem__ = classmethod(_types.GenericAlias)
+
+    def __init__(self, t_old, t):
+        self.t_old, self.t = t_old, t
+        self.t_min, self.t_max = min(t, t_old), max(t, t_old)
+
+    def __call__(self, t):
+        """The solution at ``t``, with a column for each if there are several."""
+        t = _nm.asarray(t)
+        if t.ndim > 1:
+            raise ValueError("`t` must be a float or a 1-D array.")
+        return self._call_impl(t)
+
+    def _call_impl(self, t):
+        raise NotImplementedError
+
+
+class _Constant(DenseOutput):
+    """A solution that does not change, where a step has no length."""
+
+    def __init__(self, t_old, t, value):
+        super().__init__(t_old, t)
+        self.value = value
+
+    def _call_impl(self, t):
+        return self.value if t.ndim == 0 else _nm.tile(self.value[:, None], (1, t.size))
+
+
+class _Step(DenseOutput):
+    """The solution of the Rust core inside one step."""
+
+    def __init__(self, inner):
+        super().__init__(inner.t_old, inner.t)
+        self._call_impl = inner
+
+
+class OdeSolver:
+    """Solves ``y' = fun(t, y)`` from ``y(t0) = y0`` to ``t_bound`` step by step: the base of the solvers.
+
+    A solver of your own needs ``_step_impl()``, which sets ``t`` and ``y``, and gives whether it could and else a
+    message, and ``_dense_output_impl()``, which gives the :class:`DenseOutput` of the last step. It calls ``fun``, or
+    ``fun_vectorized`` with several ``y`` in columns, and counts Jacobians in ``njev`` and decompositions in ``nlu``.
+    """
+
+    TOO_SMALL_STEP = "Required step size is less than spacing between numbers."
+
+    __class_getitem__ = classmethod(_types.GenericAlias)
+
+    def __init__(self, fun, t0, y0, t_bound, vectorized, support_complex=False):
+        y0 = _nm.asarray(y0)
+        dtype = complex if y0.dtype.kind == "c" else float
+        if dtype is complex and not support_complex:
+            raise ValueError("`y0` is complex, but the chosen solver does not support integration in a complex domain.")
+        if y0.ndim != 1:
+            raise ValueError("`y0` must be 1-dimensional.")
+        self.y = y0.astype(dtype)
+        if not _nm.isfinite(self.y).all():
+            raise ValueError("All components of the initial state `y0` must be finite.")
+        self.t_old, self.t, self.t_bound, self.vectorized = None, t0, t_bound, vectorized
+        self.direction = 1 if t_bound == t0 else _nm.sign(t_bound - t0)
+        self.n, self.status = self.y.size, "running"
+        self.nfev = self.njev = self.nlu = 0
+
+        def call(t, y):
+            return _nm.asarray(fun(t, y), dtype=dtype)
+
+        if vectorized:
+            self.fun_single, self.fun_vectorized = lambda t, y: call(t, y[:, None]).ravel(), call
+        else:
+            self.fun_single = call
+            self.fun_vectorized = lambda t, y: (_nm.stack([call(t, column) for column in y.T], axis=1) if y.shape[1]
+                                                else _nm.empty_like(y))
+
+    def fun(self, t, y):
+        """The function at one ``y``, which ``nfev`` counts."""
+        self.nfev += 1
+        return self.fun_single(t, y)
+
+    @property
+    def step_size(self):
+        """The length of the last step."""
+        return None if self.t_old is None else abs(self.t - self.t_old)
+
+    def step(self):
+        """Makes one step, and gives a message if there cannot be one."""
+        if self.status != "running":
+            raise RuntimeError("Attempt to step on a failed or finished solver.")
+        if self.n == 0 or self.t == self.t_bound:
+            self.t_old, self.t, self.status = self.t, self.t_bound, "finished"
+            return None
+        t = self.t
+        success, message = self._step_impl()
+        if not success:
+            self.status = "failed"
+        else:
+            self.t_old = t
+            if self.direction * (self.t - self.t_bound) >= 0:
+                self.status = "finished"
+        return message
+
+    def dense_output(self):
+        """The solution inside the last step, a function of ``t``."""
+        if self.t_old is None:
+            raise RuntimeError("Dense output is available after a successful step was made.")
+        if self.n == 0 or self.t == self.t_old:
+            return _Constant(self.t_old, self.t, self.y)
+        return self._dense_output_impl()
+
+    def _step_impl(self):
+        raise NotImplementedError
+
+    def _dense_output_impl(self):
+        raise NotImplementedError
+
+
+class _Native(OdeSolver):
+    """A solver of the Rust core."""
 
     _implicit = False
 
     def __init__(self, fun, t0, y0, t_bound, max_step=_math.inf, rtol=1e-3, atol=1e-6, vectorized=False,
                  first_step=None, **extraneous):
-        if type(self) not in _METHODS.values():
-            raise NotImplementedError("solvers of your own are not implemented")
         y0 = _nm.asarray(y0)
-        jac = sparse = None
-        if self._implicit:
-            given = extraneous.pop("jac", None), extraneous.pop("jac_sparsity", None)
-            jac, sparse = _jacobian(*given, float(t0), y0)
+        name = next(c.__name__ for c in type(self).__mro__ if c in _METHODS.values())
+        jac, sparse, band, min_step = _own_options(_METHODS[name], extraneous, float(t0), y0)
         _extraneous(extraneous)
-        steps = (*_tolerances(rtol, atol, y0.size), float(max_step), first_step)
+        steps = (*_tolerances(rtol, atol, y0.size), float(max_step), first_step, min_step)
         self.t_bound, self.vectorized, self.n = t_bound, vectorized, y0.size
-        self._solver = _integrate.Solver(type(self).__name__, fun, t0, y0, t_bound, steps, jac, sparse,
-                                         vectorized)
+        self._solver = _integrate.Solver(name, fun, t0, y0, t_bound, steps, jac, sparse, band, vectorized)
 
     t = property(lambda self: self._solver.t, doc="Where the solver is.")
     t_old = property(lambda self: self._solver.t_old, doc="Where it was before the last step.")
@@ -393,52 +593,68 @@ class OdeSolver:
     njev = property(lambda self: self._solver.njev, doc="Jacobians.")
     nlu = property(lambda self: self._solver.nlu, doc="LU decompositions.")
 
-    @property
-    def step_size(self):
-        """The length of the last step."""
-        return None if self.t_old is None else abs(self.t - self.t_old)
-
     def step(self):
         """Makes one step, and gives a message if there cannot be one."""
-        return None if self._solver.step() else _TOO_SMALL
+        return None if self._solver.step() else self.TOO_SMALL_STEP
 
     def dense_output(self):
         """The solution inside the last step, a function of ``t``."""
-        return self._solver.dense_output()
+        return _Step(self._solver.dense_output())
 
 
-class RK23(OdeSolver):
+class RK23(_Native):
     """The explicit Runge-Kutta method of order 3(2) by Bogacki and Shampine."""
 
     order, error_estimator_order = 3, 2
 
 
-class RK45(OdeSolver):
+class RK45(_Native):
     """The explicit Runge-Kutta method of order 5(4) by Dormand and Prince."""
 
     order, error_estimator_order = 5, 4
 
 
-class DOP853(OdeSolver):
+class DOP853(_Native):
     """The explicit Runge-Kutta method of order 8(5, 3) by Hairer."""
 
     order, error_estimator_order = 8, 7
 
 
-class Radau(OdeSolver):
+class Radau(_Native):
     """The implicit Runge-Kutta method of the Radau IIA family of order 5, for stiff equations."""
 
     _implicit = True
 
 
-class BDF(OdeSolver):
+class BDF(_Native):
     """Backward differentiation of orders 1 to 5, for stiff equations."""
 
     _implicit = True
 
 
-_METHODS = {c.__name__: c for c in (RK23, RK45, DOP853, Radau, BDF)}
-_TOO_SMALL = "Required step size is less than spacing between numbers."
+class LSODA(_Native):
+    """Adams' method of orders 1 to 12, and backward differentiation where the equations are stiff.
+
+    No step is shorter than ``min_step``. With ``lband`` and ``uband``, the numbers of diagonals of the Jacobian below and
+    above the main one, ``jac`` gives only these, with the element ``d f[i] / d y[j]`` at ``[i - j + uband, j]``.
+    """
+
+    TOO_SMALL_STEP = "Unexpected istate in LSODA."
+
+
+_METHODS = {c.__name__: c for c in (RK23, RK45, DOP853, Radau, BDF, LSODA)}
+
+
+def _own_options(method, options, t0, y0):
+    """The Jacobian for the core, what is sparse in it, its band, and the shortest step, taken out of ``options``."""
+    if method is LSODA:
+        jac = options.pop("jac", None)
+        lower, upper = options.pop("lband", None), options.pop("uband", None)
+        band = None if lower is None and upper is None else (lower or 0, upper or 0)
+        return jac, None, band, options.pop("min_step", 0.0)
+    if method._implicit:
+        return *_jacobian(options.pop("jac", None), options.pop("jac_sparsity", None), t0, y0), None, 0.0
+    return None, None, None, 0.0
 
 
 class OdeSolution:
@@ -495,11 +711,83 @@ def _event(event):
     return terminal, float(getattr(event, "direction", 0))
 
 
+_MESSAGES = "The solver successfully reached the end of the integration interval.", "A termination event occurred."
+
+
+def _steps(solver, t0, tf, y0, t_eval, dense_output, events):
+    """:func:`solve_ivp` with a solver that is not of the Rust core. ``events`` are ``(function, terminal, direction)``."""
+    from ..optimize import brentq
+
+    sign = -1.0 if tf < t0 else 1.0
+    if t_eval is not None:
+        if any(not min(t0, tf) <= t <= max(t0, tf) for t in t_eval):
+            raise ValueError("Values in `t_eval` are not within `t_span`.")
+        if any(sign * (b - a) <= 0 for a, b in _pairwise(t_eval)):
+            raise ValueError("Values in `t_eval` are not properly sorted.")
+    ends, ts, ys = [t0], [t0], [y0]
+    if t_eval is not None:
+        ts, ys, ahead = [], [], [sign * t for t in t_eval]
+        done = 0
+    interpolants = []
+    watched = events or []
+    before = [f(t0, y0) for f, _, _ in watched]
+    t_events, y_events, status = [[] for _ in watched], [[] for _ in watched], None
+    while status is None:
+        message = solver.step()
+        if solver.status == "failed":
+            status = -1
+            break
+        if solver.status == "finished":
+            status = 0
+        t, y, sol = solver.t, solver.y, None
+        if dense_output:
+            sol = solver.dense_output()
+        now = [f(t, y) for f, _, _ in watched]
+        found = []
+        for i, ((f, terminal, direction), a, b) in enumerate(zip(watched, before, now, strict=True)):
+            if (a <= 0 <= b and direction >= 0) or (a >= 0 >= b and direction <= 0):
+                sol = sol or solver.dense_output()
+                root = brentq(lambda x, f=f, sol=sol: f(x, sol(x)), solver.t_old, t, xtol=4 * _EPS, rtol=4 * _EPS)
+                found.append((sign * root, i, terminal is not None and len(t_events[i]) + 1 >= terminal))
+        before = now
+        if any(last for _, _, last in found):
+            # Only what comes before the end counts.
+            found.sort(key=lambda event: event[0])
+            found = found[: next(k for k, event in enumerate(found) if event[2]) + 1]
+            status, t = 1, sign * found[-1][0]
+            y = sol(t)
+        for root, i, _ in found:
+            t_events[i].append(sign * root)
+            y_events[i].append(sol(sign * root))
+        if t_eval is None:
+            if not (dense_output and len(ts) > 1 and ts[-1] == t):
+                ts.append(t)
+                ys.append(y)
+        elif (new := _bisect.bisect_right(ahead, sign * t)) > done:
+            sol = sol or solver.dense_output()
+            ts += t_eval[done:new]
+            ys.append(sol(_nm.asarray(t_eval[done:new], dtype=float)))
+            done = new
+        if dense_output and not (len(ends) > 1 and ends[-1] == t):
+            ends.append(t)
+            interpolants.append(sol)
+    if ys:
+        ys = _nm.stack(ys, axis=1) if t_eval is None else _nm.concatenate(ys, axis=1)
+    else:
+        ys = _nm.zeros((_nm.asarray(y0).size, 0))
+    return OdeResult(t=_nm.asarray(ts, dtype=float), y=ys, sol=OdeSolution(ends, interpolants) if interpolants else None,
+                     t_events=None if events is None else [_nm.asarray(t, dtype=float) for t in t_events],
+                     y_events=None if events is None else [_nm.asarray(y, dtype=None if y else float) for y in y_events],
+                     nfev=solver.nfev, njev=solver.njev, nlu=solver.nlu, status=status,
+                     message=message if status < 0 else _MESSAGES[status], success=status >= 0)
+
+
 def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, events=None, vectorized=False, args=None,
               **options):
     """Solves ``y' = fun(t, y)`` from ``y(t_span[0]) = y0`` to ``t_span[1]``.
 
-    ``method`` is ``'RK45'``, ``'RK23'``, ``'DOP853'``, or for stiff equations ``'Radau'`` or ``'BDF'``. The solution is
+    ``method`` is ``'RK45'``, ``'RK23'``, ``'DOP853'``, or for stiff equations ``'Radau'`` or ``'BDF'``, or ``'LSODA'``,
+    which finds out whether they are stiff, or a class derived from :class:`OdeSolver`. The solution is
     given at ``t_eval``, or at the ends of the steps, and with ``dense_output`` also as a function ``sol``. ``events``
     are functions of ``t`` and ``y`` whose zeros are looked for; one with an attribute ``terminal`` ends the integration,
     and one with a ``direction`` counts only where it grows (positive) or falls (negative). Options are ``rtol``,
@@ -507,16 +795,14 @@ def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, e
     ``jac`` is or gives a sparse matrix, or ``jac_sparsity`` says which of its entries can be other than zero, the
     systems are solved by a sparse factorization.
     """
-    if isinstance(method, type):
-        if method not in _METHODS.values():
-            raise NotImplementedError("solvers of your own and LSODA are not implemented")
-        method = method.__name__
-    if method == "LSODA":
-        raise NotImplementedError("the method LSODA is not implemented")
-    if method not in _METHODS:
-        raise ValueError(f"`method` must be one of {list(_METHODS)} or one of their classes.")
+    own = isinstance(method, type) and method not in _METHODS.values()
+    if own and not issubclass(method, OdeSolver):
+        raise ValueError(f"`method` must be one of {list(_METHODS)} or a class derived from OdeSolver.")
+    if not own:
+        method = method.__name__ if isinstance(method, type) else method
+        if method not in _METHODS:
+            raise ValueError(f"`method` must be one of {list(_METHODS)} or a class derived from OdeSolver.")
     t0, tf = map(float, t_span)
-    jac = options.pop("jac", None) if _METHODS[method]._implicit else None
     if args is not None:
         try:
             args = (*args,)
@@ -529,30 +815,35 @@ def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, e
         def bound(f):
             return lambda t, y: f(t, y, *args)
 
-        fun, jac = bound(fun), bound(jac) if callable(jac) else jac
+        fun = bound(fun)
+        if callable(options.get("jac")):
+            options["jac"] = bound(options["jac"])
         watched = [(bound(f), terminal, direction) for f, terminal, direction in watched]
     y0 = _nm.asarray(y0)
-    sparse = None
-    if _METHODS[method]._implicit:
-        jac, sparse = _jacobian(jac, options.pop("jac_sparsity", None), t0, y0)
     if t_eval is not None:
         t_eval = _nm.asarray(t_eval, dtype=float)
         if t_eval.ndim != 1:
             raise ValueError("`t_eval` must be 1-dimensional.")
         t_eval = t_eval.tolist()
+    if own:
+        return _steps(method(fun, t0, y0, tf, vectorized=vectorized, **options), t0, tf, y0, t_eval, dense_output,
+                      watched if events is not None else None)
+    jac, sparse, band, min_step = _own_options(_METHODS[method], options, t0, y0)
     tolerances = _tolerances(options.pop("rtol", 1e-3), options.pop("atol", 1e-6), y0.size)
-    steps = (*tolerances, float(options.pop("max_step", _math.inf)), options.pop("first_step", None))
+    steps = (*tolerances, float(options.pop("max_step", _math.inf)), options.pop("first_step", None), min_step)
     _extraneous(options)
     r = _integrate.solve_ivp(fun, (t0, tf), y0, method, t_eval, bool(dense_output), watched, steps, jac, sparse,
-                             vectorized)
-    sol = r["sol"] and OdeSolution(*r["sol"], alt_segment=method == "BDF")
+                             band, vectorized)
+    sol = None
+    if r["sol"]:
+        ts, inner = r["sol"]
+        sol = OdeSolution(ts, [_Step(s) for s in inner], alt_segment=method in ("BDF", "LSODA"))
     t_events = y_events = None
     if events is not None:
         t_events = [_nm.asarray(t, dtype=float) for t in r["t_events"]]
         y_events = [y if y.shape[0] else _nm.asarray([], dtype=float) for y in r["y_events"]]
     status = r["status"]
-    message = {0: "The solver successfully reached the end of the integration interval.",
-               1: "A termination event occurred.", -1: _TOO_SMALL}[status]
+    message = _METHODS[method].TOO_SMALL_STEP if status < 0 else _MESSAGES[status]
     return OdeResult(t=_nm.asarray(r["t"], dtype=float), y=r["y"], sol=sol, t_events=t_events, y_events=y_events,
                      nfev=r["nfev"], njev=r["njev"], nlu=r["nlu"], status=status, message=message, success=status >= 0)
 

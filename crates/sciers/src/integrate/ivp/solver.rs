@@ -5,6 +5,8 @@ use numers::{Array, Error, Result};
 
 use super::bdf::Bdf;
 use super::dense::{DenseOutput, Interpolant};
+use super::lsoda::{self, LsodaOptions};
+use super::multistep::{Driver, Goal, Multistep, OdeStatus, Stop};
 use super::radau::Radau;
 use super::rk::RungeKutta;
 use crate::field::{Field, load, store};
@@ -35,6 +37,13 @@ pub enum Jacobian<'a> {
     SparseFunction(SparseOdeFn<'a>),
     /// As [`Jacobian::Constant`], for a sparse matrix.
     SparseConstant(&'a Compressed),
+    /// As [`Jacobian::Function`], for a matrix with diagonals only: so many below the main one,
+    /// and so many above. The function gives them as rows, the highest one first; the derivative
+    /// of `f[i]` with respect to `y[j]` is in row `above + i - j` of column `j`. Only for LSODA
+    /// and VODE, as the next one.
+    BandFunction(OdeFn<'a>, (usize, usize)),
+    /// From differences of `f`, for such a matrix.
+    BandDifferences((usize, usize)),
 }
 
 /// The equations.
@@ -61,6 +70,9 @@ pub enum Method {
     Radau,
     /// Backward differentiation of orders 1 to 5, for stiff equations.
     Bdf,
+    /// Adams' method, and backward differentiation where the equations are stiff. Real `y` only,
+    /// and no sparse Jacobians.
+    Lsoda,
 }
 
 /// How long the steps are.
@@ -74,6 +86,8 @@ pub struct StepOptions {
     pub max_step: f64,
     /// The first step; chosen if there is none.
     pub first_step: Option<f64>,
+    /// The shortest step of [`Method::Lsoda`]; the others stop where numbers have no room.
+    pub min_step: f64,
 }
 
 impl Default for StepOptions {
@@ -83,6 +97,7 @@ impl Default for StepOptions {
             atol: vec![1e-6],
             max_step: f64::INFINITY,
             first_step: None,
+            min_step: 0.0,
         }
     }
 }
@@ -216,6 +231,17 @@ impl<T: Field> State<T> {
             .collect()
     }
 
+    /// The first step that the options ask for.
+    fn given_first(&self, options: &StepOptions) -> Result<Option<f64>> {
+        match options.first_step {
+            Some(h) if h <= 0.0 => Err(value("`first_step` must be positive.")),
+            Some(h) if h > (self.t_bound - self.t).abs() => {
+                Err(value("`first_step` exceeds bounds."))
+            }
+            h => Ok(h),
+        }
+    }
+
     /// The first step for a method whose error is of this order.
     pub fn choose_first(
         &mut self,
@@ -225,9 +251,7 @@ impl<T: Field> State<T> {
         options: &StepOptions,
     ) -> Result<()> {
         let interval = (self.t_bound - self.t).abs();
-        self.h_abs = match options.first_step {
-            Some(h) if h <= 0.0 => return Err(value("`first_step` must be positive.")),
-            Some(h) if h > interval => return Err(value("`first_step` exceeds bounds.")),
+        self.h_abs = match self.given_first(options)? {
             Some(h) => h,
             None if self.y.is_empty() => f64::INFINITY,
             None if interval == 0.0 => 0.0,
@@ -269,6 +293,64 @@ enum Stepper<T: Field> {
     Rk(RungeKutta<T>),
     Radau(Box<Radau<T>>),
     Bdf(Box<Bdf<T>>),
+    Lsoda(Box<Multi<T>>),
+}
+
+/// LSODA as a method of [`OdeSolver`].
+struct Multi<T: Field> {
+    driver: Driver<T, lsoda::Core<T>>,
+    orders: lsoda::Orders,
+}
+
+impl<T: Field> Multi<T> {
+    fn new(s: &State<T>, options: &StepOptions) -> Result<Self> {
+        if options.min_step < 0.0 {
+            return Err(value("`min_step` must be nonnegative."));
+        }
+        let options = LsodaOptions {
+            rtol: s.rtol.clone(),
+            atol: s.atol.clone(),
+            first_step: s.h_abs,
+            max_step: options.max_step,
+            min_step: options.min_step,
+            ..Default::default()
+        };
+        let (driver, orders) = lsoda::driver(s.y.clone(), s.t, &options);
+        Ok(Multi { driver, orders })
+    }
+
+    fn step(&mut self, s: &mut State<T>, system: &mut System<'_>) -> Result<bool> {
+        let goal = Goal {
+            t: s.t_bound,
+            stop: Stop::Step,
+            critical: Some(s.t_bound),
+        };
+        let status = self.driver.integrate(system, goal, &self.orders)?;
+        let info = self.driver.info;
+        s.counts = Counts {
+            nfev: info.nfe,
+            njev: info.nje,
+            nlu: info.nje,
+        };
+        s.t = self.driver.t;
+        s.y = self.driver.y.clone();
+        if let Some(method) = &self.driver.method {
+            s.h_abs = method.past().h.abs();
+        }
+        Ok(status == OdeStatus::Success)
+    }
+
+    fn interpolant(&self) -> Interpolant<T> {
+        let past = self.driver.method.as_ref().expect("after a step").past();
+        let order = past.info.nqu;
+        let mut y: Vec<Vec<T>> = (0..=order).map(|j| past.column(j).to_vec()).collect();
+        if past.nq < order {
+            // The last derivative is still that for the length of the last step.
+            let r = (past.h / past.info.hu).powi(order as i32);
+            y[order].iter_mut().for_each(|x| *x = by(*x, r));
+        }
+        Interpolant::Nordsieck { h: past.h, y }
+    }
 }
 
 struct Run<T: Field> {
@@ -320,19 +402,24 @@ impl<T: Field> Run<T> {
             h_abs: 0.0,
             counts: Counts::default(),
         };
+        if method == Method::Lsoda {
+            state.h_abs = state.given_first(options)?.unwrap_or(0.0);
+            let stepper = Stepper::Lsoda(Box::new(Multi::new(&state, options)?));
+            return Ok(Run { state, stepper });
+        }
         let f = state.counts.call(system, t0, &state.y.clone())?;
         let order = match method {
             Method::Rk23 => 2,
             Method::Rk45 => 4,
             Method::Dop853 => 7,
             Method::Radau => 3,
-            Method::Bdf => 1,
+            _ => 1,
         };
         state.choose_first(system, &f, order, options)?;
         let stepper = match method {
             Method::Rk23 | Method::Rk45 | Method::Dop853 => Stepper::Rk(RungeKutta::new(method, f)),
             Method::Radau => Stepper::Radau(Box::new(Radau::new(&mut state, system, f, tightest)?)),
-            Method::Bdf => Stepper::Bdf(Box::new(Bdf::new(&mut state, system, f, tightest)?)),
+            _ => Stepper::Bdf(Box::new(Bdf::new(&mut state, system, f, tightest)?)),
         };
         Ok(Run { state, stepper })
     }
@@ -342,6 +429,7 @@ impl<T: Field> Run<T> {
             Stepper::Rk(s) => s.step(&mut self.state, system),
             Stepper::Radau(s) => s.step(&mut self.state, system),
             Stepper::Bdf(s) => s.step(&mut self.state, system),
+            Stepper::Lsoda(s) => s.step(&mut self.state, system),
         }
     }
 
@@ -353,6 +441,7 @@ impl<T: Field> Run<T> {
             Stepper::Rk(s) => s.interpolant(&mut self.state, system, t_old),
             Stepper::Radau(s) => Ok(s.interpolant()),
             Stepper::Bdf(s) => Ok(s.interpolant(&self.state)),
+            Stepper::Lsoda(s) => Ok(s.interpolant()),
         }
     }
 }
@@ -372,8 +461,8 @@ macro_rules! on_run {
     };
 }
 
-/// Integrates a system of equations step by step: the classes `RK23`, `RK45`, `DOP853`, `Radau`
-/// and `BDF` of `scipy.integrate`. The system is not kept, so each call must get the same one.
+/// Integrates a system of equations step by step: the classes `RK23`, `RK45`, `DOP853`, `Radau`,
+/// `BDF` and `LSODA` of `scipy.integrate`. The system is not kept, so each call must get the same one.
 pub struct OdeSolver {
     runs: Runs,
     t_old: Option<f64>,
@@ -391,7 +480,7 @@ impl OdeSolver {
         options: &StepOptions,
     ) -> Result<Self> {
         let complex = y0.dtype().is_complex();
-        if complex && method == Method::Radau {
+        if complex && matches!(method, Method::Radau | Method::Lsoda) {
             return Err(value(
                 "`y0` is complex, but the chosen solver does not support integration in a \
                  complex domain.",
