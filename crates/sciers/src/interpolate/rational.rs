@@ -215,6 +215,89 @@ impl Rational {
     }
 }
 
+fn largest(s: &[f64]) -> f64 {
+    s.iter().copied().fold(0.0, f64::max)
+}
+
+fn smallest(s: &[f64]) -> f64 {
+    s.iter().copied().fold(f64::INFINITY, f64::min)
+}
+
+/// Makes the small singular values `s` of `a`, and the rows of `v` for them, as exact as the elements of `a` let them be:
+/// `svd` gives 0 for those that are some hundred roundings of the largest. By the method of Jacobi, which turns pairs of
+/// columns of `a @ v^H` until all are orthogonal. The order of the values may change.
+fn refine<T: Field>(a: Vec<T>, s: &mut [f64], v: &mut [T]) {
+    let (n, rows) = (s.len(), a.len() / s.len());
+    let dot = |x: &[T], y: &[T]| {
+        let terms = x.iter().zip(y).map(|(&x, &y)| Field::conj(x) * y);
+        terms.fold(<T as Field>::zero(), |s, x| s + x)
+    };
+    // The triangle `r` has the same singular values, and fewer rows. By Gram and Schmidt, as `qr` too takes what is some
+    // hundred roundings of the largest elements for 0.
+    let mut a: Vec<Vec<T>> = (0..n)
+        .map(|j| a.iter().skip(j).step_by(n).copied().collect())
+        .collect();
+    let mut r = vec![<T as Field>::zero(); n * n];
+    for i in 0..n {
+        let (q, others) = a[i..].split_first_mut().expect("i < n");
+        let norm = dot(q, q).re().sqrt();
+        r[i * n + i] = scale(<T as Field>::one(), norm);
+        if norm == 0.0 {
+            continue;
+        }
+        q.iter_mut().for_each(|q| *q = scale(*q, 1.0 / norm));
+        for (j, a) in others.iter_mut().enumerate() {
+            let by = dot(q, a);
+            r[i * n + i + 1 + j] = by;
+            a.iter_mut().zip(&*q).for_each(|(a, &q)| *a -= by * q);
+        }
+    }
+    v.iter_mut().for_each(|v| *v = Field::conj(*v));
+    // `r @ v^H`, each column with that of `v` after it.
+    let mut columns: Vec<Vec<T>> = (v.chunks_exact(n))
+        .map(|v| {
+            let product = r.chunks_exact(n).map(|r| {
+                let terms = r.iter().zip(v).map(|(&r, &v)| r * v);
+                terms.fold(<T as Field>::zero(), |s, x| s + x)
+            });
+            product.chain(v.iter().copied()).collect()
+        })
+        .collect();
+    for _ in 0..30 {
+        let mut done = true;
+        for q in 1..n {
+            let (before, after) = columns.split_at_mut(q);
+            let y = &mut after[0];
+            for x in before {
+                let g = dot(&x[..n], &y[..n]);
+                let [xx, yy] = [&*x, &*y].map(|x| dot(&x[..n], &x[..n]).re());
+                let size = g.modulus();
+                if size.is_nan() || size <= rows as f64 * f64::EPSILON * (xx * yy).sqrt() {
+                    continue;
+                }
+                done = false;
+                let phase = scale(Field::conj(g), 1.0 / size);
+                let zeta = (yy - xx) / (2.0 * size);
+                let t = zeta.signum() / (zeta.abs() + zeta.hypot(1.0));
+                let cos = 1.0 / t.hypot(1.0);
+                let sin = cos * t;
+                for (x, y) in x.iter_mut().zip(y.iter_mut()) {
+                    let (old, new) = (*x, *y * phase);
+                    *x = scale(old, cos) - scale(new, sin);
+                    *y = scale(old, sin) + scale(new, cos);
+                }
+            }
+        }
+        if done {
+            break;
+        }
+    }
+    for ((column, s), v) in columns.iter().zip(s).zip(v.chunks_exact_mut(n)) {
+        *s = dot(&column[..n], &column[..n]).re().sqrt();
+        (v.iter_mut().zip(&column[n..])).for_each(|(v, &x)| *v = Field::conj(x));
+    }
+}
+
 /// The weights with which the function is nearest to the values, from the rows of the matrix of Loewner `a` with `n`
 /// columns: the direction that it makes the smallest. `badly` is set once the columns need to be scaled.
 fn weights<T: Field>(a: Vec<T>, n: usize, badly: &mut bool) -> Result<Vec<T>> {
@@ -230,33 +313,11 @@ fn weights<T: Field>(a: Vec<T>, n: usize, badly: &mut bool) -> Result<Vec<T>> {
         let v = load::<T>(&v, v.shape())?;
         return Ok(v.chunks(count).map(|v| sum(v) * ones(count)).collect());
     }
-    let parts = |a: &[T], n: usize| {
-        let (_, s, v) = svd(&store(a.to_vec(), &[rows, n])?, false)?;
-        Ok::<_, numers::Error>((load::<f64>(&s, &[n])?, load::<T>(&v, &[n, n])?))
-    };
     let decompose = |a: Vec<T>| {
-        let (mut s, mut v) = parts(&a, n)?;
-        // Singular values below rounding come as 0: what the matrix makes of their vectors tells which is the least.
-        let from = s.iter().position(|&s| s == 0.0).unwrap_or(n);
-        let zeros = n - from;
-        if zeros > 1 {
-            let product = |a: &[T], v: &[T]| {
-                a.iter()
-                    .zip(v)
-                    .fold(<T as Field>::zero(), |s, (&a, &v)| s + a * Field::conj(v))
-            };
-            let small = (a.chunks_exact(n))
-                .flat_map(|a| v[from * n..].chunks_exact(n).map(move |v| product(a, v)))
-                .collect::<Vec<T>>();
-            let (least, turn) = parts(&small, zeros)?;
-            let mut turned = vec![<T as Field>::zero(); zeros * n];
-            for (to, turn) in turned.chunks_exact_mut(n).zip(turn.chunks_exact(zeros)) {
-                for (&by, v) in turn.iter().zip(v[from * n..].chunks_exact(n)) {
-                    to.iter_mut().zip(v).for_each(|(to, &v)| *to += by * v);
-                }
-            }
-            s[from..].copy_from_slice(&least);
-            v[from * n..].copy_from_slice(&turned);
+        let (_, s, v) = svd(&store(a.clone(), &[rows, n])?, false)?;
+        let (mut s, mut v) = (load::<f64>(&s, &[n])?, load::<T>(&v, &[n, n])?);
+        if s[n - 1] < 1e-10 * s[0] {
+            refine(a, &mut s, &mut v);
         }
         Ok::<_, numers::Error>((s, v))
     };
@@ -264,7 +325,7 @@ fn weights<T: Field>(a: Vec<T>, n: usize, badly: &mut bool) -> Result<Vec<T>> {
     let mut found = None;
     if !*badly {
         let (s, v) = decompose(a.clone())?;
-        *badly = s[0] / s[n - 1] > 1.0 / (3.0 * f64::EPSILON);
+        *badly = largest(&s) / smallest(&s) > 1.0 / (3.0 * f64::EPSILON);
         found = Some((s, v));
     }
     let (s, v) = match found {
@@ -288,7 +349,7 @@ fn weights<T: Field>(a: Vec<T>, n: usize, badly: &mut bool) -> Result<Vec<T>> {
             decompose(scaled)?
         }
     };
-    let least = (0..n).filter(|&i| s[i] == s[n - 1]);
+    let least = (0..n).filter(|&i| s[i] == smallest(&s));
     let count = least.clone().count() as f64;
     let mut out = vec![<T as Field>::zero(); n];
     for i in least {

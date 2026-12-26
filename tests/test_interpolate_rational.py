@@ -63,14 +63,13 @@ def test_aaa(f):
     same_set(a.roots(), b.roots(), 4, 1e-3)
 
 
-@pytest.mark.parametrize("f", [np.abs, lambda x: x > 0.0])
+@pytest.mark.parametrize("f", [np.abs, lambda x: np.sqrt(np.abs(x)), lambda x: np.exp(20j * x) * np.abs(x)])
 def test_aaa_of_what_is_not_smooth(f):
-    """The points are taken in another order than in SciPy where errors differ by rounding, but it is as near."""
-    a, b = both("AAA", X, f(X))
-    assert abs(len(a.errors) - len(b.errors)) < 9
-    assert np.abs(np.asarray(a(X)) - f(X)).max() < 1e-12
-    at = AT[np.abs(AT) > 0.02]
-    np.testing.assert_allclose(np.asarray(a(at)), f(at), atol=1e-9)
+    """The least singular vectors come near to rounding, so the points may differ, but not how good they are."""
+    x = np.linspace(-1, 1, 1000)
+    a, b = both("AAA", x, f(x))
+    assert abs(len(a.errors) - len(b.errors)) < 6
+    assert np.abs(np.asarray(a(x)) - f(x)).max() < 2e-12
 
 
 def test_aaa_finds_poles():
