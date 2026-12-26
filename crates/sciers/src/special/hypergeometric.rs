@@ -720,6 +720,13 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
 pub fn hyp2f1(a: f64, b: f64, c: f64, x: f64) -> f64 {
     let polynomial = (a <= 0.0 && whole(a)) || (b <= 0.0 && whole(b));
     if x > 1.0 && !polynomial && a.is_finite() && b.is_finite() && c.is_finite() {
+        // (1 - x)^-b where c is a, which stays real for a whole b.
+        if c == a && whole(b) {
+            return (1.0 - x).powf(-b);
+        }
+        if c == b && whole(a) {
+            return (1.0 - x).powf(-a);
+        }
         return f64::INFINITY;
     }
     let value = chyp2f1(a, b, c, real(x)).re;

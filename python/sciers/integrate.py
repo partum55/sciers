@@ -39,8 +39,15 @@ class IntegrationWarning(UserWarning):
 def trapezoid(y, x=None, dx=1.0, axis=-1):
     """The integral of the samples ``y`` along ``axis`` by the trapezoidal rule.
 
-    The samples were taken at ``x``, which has one axis or the shape of ``y``, or at a distance of ``dx``.
+    The samples were taken at ``x``, which has one axis or the shape of ``y``, or at a distance of ``dx``. Of a masked
+    array, the steps with a hidden end are left out.
     """
+    if isinstance(y, _nm.ma.MaskedArray) or isinstance(x, _nm.ma.MaskedArray):
+        y = _nm.moveaxis(_nm.ma.asarray(y), axis, -1)
+        if x is not None:
+            x = _nm.ma.asarray(x)
+            dx = _nm.diff(x if x.ndim == 1 else _nm.moveaxis(x, axis, -1))
+        return (dx * (y[..., 1:] + y[..., :-1]) / 2.0).sum(-1)[()]
     return _integrate.trapezoid(y, x, dx if x is None else 1.0, axis)[()]
 
 

@@ -68,6 +68,11 @@ def lu(a, permute_l=False, overwrite_a=False, check_finite=True, p_indices=False
     ``(p @ l, u)`` if ``permute_l``. If ``p_indices``, ``p`` is an array of row indices, with ``a = l[p] @ u``.
     """
     p, low, u = _linalg.lu(a, check_finite)
+    if low.shape[-1] == 0:
+        # as SciPy, no rows to permute where there is no column of L
+        p = p[..., :0]
+        if permute_l:
+            return low, u
     if permute_l:
         return _nm.take_along_axis(low, p[..., None], axis=-2), u
     if p_indices:

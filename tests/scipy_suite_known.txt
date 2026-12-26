@@ -2425,6 +2425,7 @@ special.test_basic.TestFactorialFunctions::test_factorialk_dtype[10-True-zero]
 special.test_basic.TestFactorialFunctions::test_factorialk_dtype[11-True-zero]
 special.test_basic.TestSoftplus::test_softplus_with_kwargs
 special.test_basic::test_error_raising
+special.test_cdflib.TestCDFlib::test_btdtria
 special.test_cdflib.TestNegativeBinomialFunctions::test_inverses[5-0.3214569091796875-0.25-3-5e-16]
 special.test_cdflib::test_nctdtrinc_gh19896
 special.test_cython_special::test_cython_api[beta]
@@ -2462,6 +2463,17 @@ special.test_hyp2f1.TestHyp2f1::test_region5[hyp2f1_test_case35]
 special.test_hyp2f1.TestHyp2f1::test_region5[hyp2f1_test_case3]
 special.test_hyp2f1.TestHyp2f1::test_region5[hyp2f1_test_case40]
 special.test_logit.TestExpit::test_large
+special.test_mpmath.TestSystematic::test_besseli
+special.test_mpmath.TestSystematic::test_digamma_complex
+special.test_mpmath.TestSystematic::test_gegenbauer_int
+special.test_mpmath.TestSystematic::test_hyp0f1
+special.test_mpmath.TestSystematic::test_legendre_int
+special.test_mpmath.TestSystematic::test_pcfw
+special.test_mpmath.TestSystematic::test_spherical_in
+special.test_mpmath.TestSystematic::test_wrightomega
+special.test_mpmath::test_digamma_boundary
+special.test_mpmath::test_digamma_negreal
+special.test_mpmath::test_hyperu_around_0
 special.test_nan_inputs::test_nan_inputs[agm]
 special.test_nan_inputs::test_nan_inputs[airy]
 special.test_nan_inputs::test_nan_inputs[airye]

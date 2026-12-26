@@ -22,6 +22,14 @@ All notable changes to this project will be documented in this file.
 - `special.logsumexp` of complex numbers.
 - `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.
 
+### Fixed
+
+- `special.lambertw` of real numbers between -1 and about -0.67 gave a wrong real value for the complex one.
+- `special.hyp2f1` beyond 1 with `c` equal to `a` or `b` was infinite where it is a finite number.
+- `special.beta` of two numbers far below zero was infinite or NaN where it is finite or zero.
+- `integrate.trapezoid` of a masked array summed over the hidden values.
+- `linalg.lu` of a matrix with no columns gave a `p` of the size of its rows.
+
 ## [0.3.0] - 2026-12-25
 
 All of `scipy.optimize` and `scipy.special`.

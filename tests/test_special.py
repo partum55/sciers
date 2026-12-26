@@ -295,3 +295,23 @@ def test_logsumexp_of_complex_numbers(a, b):
             np.testing.assert_allclose(mine, theirs, rtol=1e-12, atol=1e-15)
     empty = [np.zeros(0), np.zeros(0, complex)]
     assert so.logsumexp(empty, axis=0).dtype == sp.logsumexp(empty, axis=0).dtype
+
+
+def test_lambertw_left_of_the_branch_point():
+    """Between -1 and -1/e the principal branch is complex; a real start never leaves the real axis."""
+    x = np.linspace(-20, 1, 2101)
+    nm.testing.assert_allclose(so.lambertw(nm.asarray(x)), nm.asarray(sp.lambertw(x)), rtol=1e-12)
+
+
+@pytest.mark.parametrize("a, b, c, x", [(-1.8, 1.0, -1.8, 1.5), (2.0, -1.5, -1.5, 3.0), (0.5, 2.0, 0.5, 3.0),
+                                        (-2.5, 3.0, -2.5, 1.5), (0.5, 0.3, 0.5, 2.0),
+                                        (1.0, 0.5, 1.0, 1.5), (2.0, 3.0, 2.0, np.inf)])
+def test_hyp2f1_beyond_one_with_c_of_a_or_b(a, b, c, x):
+    nm.testing.assert_allclose(so.hyp2f1(a, b, c, x), sp.hyp2f1(a, b, c, x), rtol=1e-14)
+
+
+@pytest.mark.parametrize("a, b", [(-100.3, -100.3), (-120.5, -60.25), (-150.2, -30.7), (-169.5, -169.5), (-90.1, -80.2),
+                                  (-200.5, -0.5)])
+def test_beta_of_two_far_below_zero(a, b):
+    """``1 / gamma(a + b)`` leaves the range of numbers where the gamma of each does not."""
+    nm.testing.assert_allclose(so.beta(a, b), sp.beta(a, b), rtol=1e-11)

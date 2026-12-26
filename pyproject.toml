@@ -37,6 +37,7 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
+    "mpmath",  # SciPy's tests of `special` against it are skipped without it
     "ruff>=0.17.8",
 ]
 

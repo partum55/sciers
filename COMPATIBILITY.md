@@ -470,6 +470,11 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **`wofz` and `voigt_profile`** can differ in the last digits, about 2e-15.
 - **`erfcinv(5e-324)`** is finite and `spence(inf)` is `-inf`.
 - **Bessel and Hankel functions of orders above 86 at arguments of 1e10** are NaN.
+- **`eval_gegenbauer(0, 0, x)`** is 1, as `C_0` is of every `alpha`, where SciPy gives 0.
+- **Failures of SciPy's tests against mpmath**, which run only where mpmath is installed. Wrong at the edge of the range:
+  `digamma` of complex numbers left of zero beyond about 1e16, `iv` and `spherical_in` at 1e307 (0 where the value is
+  infinite), `wrightomega` at -9e307 and `hyp0f1` of orders and arguments of thousands (infinite). In the last digits:
+  `hyperu` and `btdtria`, `pbwa` at `(5, 5)` (4e-9), and `eval_legendre` at its zeros (1e-16 instead of 0).
 - **`jnjnp_zeros`** puts the zero of `J_1` before the equal one of `J_0'`; SciPy does not keep an order.
 - **`log_ndtr` of complex numbers near its zeros** loses digits to cancellation, as SciPy's does.
 - **`tol` of `lambertw`** changes nothing.
