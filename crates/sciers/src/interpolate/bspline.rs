@@ -771,16 +771,16 @@ impl Triangle<f64> {
         // The kept rows and columns are a triangle `b`; the other columns are rotated into it.
         let mut b = vec![0.0; rank * band];
         let mut v = vec![0.0; rank];
-        for i in 0..n {
-            if let Some(to) = at[i] {
+        for (i, &to) in at.iter().enumerate() {
+            if let Some(to) = to {
                 b[to * band] = r(i, i);
                 v[to] = a.c.data[i];
                 above(i).for_each(|(j, row)| b[row * band + to - row] = r(j, i));
             }
         }
         let mut kept = 0;
-        for i in 0..n {
-            if at[i].is_some() {
+        for (i, to) in at.iter().enumerate() {
+            if to.is_some() {
                 kept += 1;
                 continue;
             }

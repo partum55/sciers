@@ -48,7 +48,7 @@ def same_set(ours, theirs, size, tol):
             assert np.abs(b - z).min() < tol
 
 
-@pytest.mark.parametrize("f", [np.exp, lambda x: np.tan(2 * x), lambda x: 1 / (x - 2j), lambda x: x * 0,
+@pytest.mark.parametrize("f", [np.exp, lambda x: np.tan(2 * x + 0.1), lambda x: 1 / (x - 2j), lambda x: x * 0,
                                lambda x: np.exp(x).astype(np.float32)])
 def test_aaa(f):
     for kwargs in ({}, {"max_terms": 5}, {"rtol": 1e-4}):

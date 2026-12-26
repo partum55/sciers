@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use sciers::interpolate::{
     self, Barycentric, Basis, Boundary, Derivatives, Extrapolate, FitStatus, GridMethod, Kernel,
-    Krogh, Lookup, NdPPoly, PPoly, Points, Rbf, RbfOptions, SmoothOptions,
+    Krogh, Lookup, NdPPoly, PPoly, Points, Pole, Rbf, RbfOptions, SmoothOptions, SurfaceKnots,
 };
 use sciers::{Array, Error};
 
@@ -322,7 +322,7 @@ fn periodic_fits_repeat() {
     let x: Vec<f64> = (0..=40).map(|i| f64::from(i) / 40.0).collect();
     let y: Vec<f64> = x
         .iter()
-        .map(|x| (6.283_185_307 * x).sin() + (40.0 * x).cos() * 0.1)
+        .map(|x| (std::f64::consts::TAU * x).sin() + (40.0 * x).cos() * 0.1)
         .collect();
     let w = vec![1.0; 41];
     let options = SmoothOptions {
@@ -351,7 +351,7 @@ fn rational_functions_find_poles() {
     assert!(fit.converged);
     let poles = fit.function.poles().unwrap();
     let near = |z: &Array, to: f64| {
-        let z = z.to_vec::<sciers::Complex<f64>>().unwrap();
+        let z = z.to_vec::<numers::Complex<f64>>().unwrap();
         z.iter().any(|z| (z.re - to).hypot(z.im) < 1e-9)
     };
     assert!(near(&poles, 1.5));

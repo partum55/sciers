@@ -212,7 +212,7 @@ pub fn sphere_fit(points: Points, knots: SurfaceKnots, eps: f64) -> Result<Surfa
             given = Some(all_knots(&theta, &phi));
         }
         SurfaceKnots::Smooth { s, most, start } => {
-            if !(s >= 0.0) || most[0] < 8 || most[1] < 8 {
+            if s.is_nan() || s < 0.0 || most[0] < 8 || most[1] < 8 {
                 return Err(invalid());
             }
             smooth = Some((s, most));
@@ -434,7 +434,7 @@ impl<'a> SphereSystem<'a> {
         let mut free = Vec::new();
         for (side, pole) in self.grid.poles.iter().enumerate() {
             let step = steps[side];
-            if !(step > 0.0) {
+            if step.is_nan() || step <= 0.0 {
                 continue;
             }
             if !pole.exact {
@@ -461,7 +461,7 @@ impl<'a> SphereSystem<'a> {
         for (i, &(k, step)) in free.iter().enumerate() {
             let (above, below) = (sum(&[(k, step)])?, sum(&[(k, -step)])?);
             a[i][i] = (above + below - 2.0 * here) / (step * step);
-            if !(a[i][i] > 0.0) {
+            if a[i][i].is_nan() || a[i][i] <= 0.0 {
                 return Ok(at);
             }
             slope.push((below - above) / (2.0 * step));

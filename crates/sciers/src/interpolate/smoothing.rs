@@ -139,6 +139,9 @@ pub(super) struct Knots {
     most: usize,
 }
 
+/// What a new fit with these knots leaves at each point, squared.
+type Squares<'a> = &'a mut dyn FnMut(&[f64]) -> Result<Vec<f64>>;
+
 impl Knots {
     /// Those of a polynomial on the interval `ends`, or `start` with the number that was added last.
     pub fn new(
@@ -231,7 +234,7 @@ impl Knots {
         x: &[f64],
         squares: &[f64],
         plus: usize,
-        mut again: Option<&mut dyn FnMut(&[f64]) -> Result<Vec<f64>>>,
+        mut again: Option<Squares>,
     ) -> Result<bool> {
         let (k, before) = (self.k, self.t.len());
         let ends = (self.t[k], self.t[before - k - 1]);
@@ -454,7 +457,12 @@ impl Fit<'_> {
             && from <= self.x[0]
             && self.x[m - 1] <= to
             && from < to;
-        if self.k == 0 || !ordered || self.w.iter().any(|w| w.is_nan()) || !(options.s >= 0.0) {
+        if self.k == 0
+            || !ordered
+            || self.w.iter().any(|w| w.is_nan())
+            || options.s.is_nan()
+            || options.s < 0.0
+        {
             return Err(value("Error on input data"));
         }
         Ok(())
@@ -553,7 +561,12 @@ pub fn smooth_fit(
             break fit.search(&knots.t, s, polynomial, &best)?;
         }
         if knots.is_full() {
-            break (best, FitStatus::Interpolating);
+            // What is left is rounding, which is above a very small `s` too.
+            let status = match s > 0.0 {
+                true => FitStatus::Impossible,
+                false => FitStatus::Interpolating,
+            };
+            break (best, status);
         }
         if knots.is_at_limit() {
             break (best, FitStatus::KnotLimit);

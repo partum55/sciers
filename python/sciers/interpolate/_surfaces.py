@@ -100,8 +100,8 @@ class _Bivariate:
             return _nm.zeros(shape)
         if not (0 <= dx < self.degrees[0] and 0 <= dy < self.degrees[1]) and (dx or dy):
             raise ValueError(f"Error code returned by {'parder' if grid else 'pardeu'}: 10")
-        tck = (*self.tck, *self.degrees)
-        out = _interpolate_more.surface_values(tck, x.ravel(), y.ravel(), (_index(dx), _index(dy)), bool(grid))
+        of = self.partial_derivative(_index(dx), _index(dy))
+        out = _interpolate_more.surface_values((*of.tck, *of.degrees), x.ravel(), y.ravel(), (0, 0), bool(grid))
         return out.reshape(shape)
 
     def partial_derivative(self, dx, dy):

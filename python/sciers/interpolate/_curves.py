@@ -58,11 +58,14 @@ def generate_knots(x, y, *, w=None, xb=None, xe=None, k=3, s=0, nest=None, bc_ty
     if s == 0:
         if nest is not None or w is not None:
             raise ValueError("s == 0 is interpolation only")
-        x = _nm.asarray(x, dtype=float)
+        x = _nm.asarray(x)
+        # The points themselves are the knots for odd degrees.
+        dtype = x.dtype if k % 2 and x.dtype.kind in "iuf" else float
+        x = x.astype(float)
         if periodic and k > 1:
             yield _interpolate.periodic_spline(x, _nm.zeros(x.shape), k)[0]
         else:
-            yield _interpolate.not_a_knot(x.tolist(), k)
+            yield _nm.asarray(_interpolate.not_a_knot(x.tolist(), k)).astype(dtype)
         return
     x, y, w, how = _checked(x, y, w, k, s, xb, xe, nest, periodic, (1, 2))
     yield from _interpolate_more.knot_sets(x, y, w, how)

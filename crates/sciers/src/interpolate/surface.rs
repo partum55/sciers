@@ -355,7 +355,7 @@ pub fn surface_fit(
             (t, None, f64::NAN)
         }
         SurfaceKnots::Smooth { s, most, start } => {
-            if !(s >= 0.0) || most[0] < 2 * k[0] + 2 || most[1] < 2 * k[1] + 2 {
+            if s.is_nan() || s < 0.0 || most[0] < 2 * k[0] + 2 || most[1] < 2 * k[1] + 2 {
                 return Err(invalid());
             }
             match start {
@@ -573,7 +573,12 @@ pub fn grid_fit(
             && (b - a).is_finite()
             && most[i] >= 2 * k[i] + 2
     });
-    if !ok || !(s >= 0.0) || z.len() != x.len() * y.len() || z.iter().any(|z| !z.is_finite()) {
+    if !ok
+        || s.is_nan()
+        || s < 0.0
+        || z.len() != x.len() * y.len()
+        || z.iter().any(|z| !z.is_finite())
+    {
         return Err(invalid());
     }
     let (mx, my) = (x.len(), y.len());
