@@ -6,7 +6,7 @@ use super::noncentral::{chi_square, f_pair, t_side};
 use crate::optimize::{RootOptions, brentq};
 
 /// Where a rising function is 0.
-pub(super) enum Solved {
+pub(crate) enum Solved {
     At(f64),
     /// It is positive down to the lowest bound.
     Below,
@@ -17,7 +17,7 @@ pub(super) enum Solved {
 
 /// The zero of a function that rises from `low` to `high`, looking from `start`. With bounds that
 /// are not negative, the search goes by factors, else by steps.
-pub(super) fn solve(f: impl Fn(f64) -> f64, low: f64, high: f64, start: f64) -> Solved {
+pub(crate) fn solve(f: impl Fn(f64) -> f64, low: f64, high: f64, start: f64) -> Solved {
     let mut x = start.clamp(low, high);
     let mut value = f(x);
     if value == 0.0 {

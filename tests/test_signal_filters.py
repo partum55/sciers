@@ -341,3 +341,8 @@ def test_whittaker(order):
         theirs = ss.whittaker_henderson(y, order=order, **kwargs)
         np.testing.assert_allclose(ours.lamb, theirs.lamb, rtol=1e-4)
         np.testing.assert_allclose(np.asarray(ours.x), theirs.x, rtol=1e-5, atol=1e-6)
+
+
+def test_sosfilt_zi_of_sections_whose_a0_is_not_one():
+    sos = np.asarray([[4.0, 5.0, 6.0, 2.0, 1.0, 0.5], [1.0, 2.0, 3.0, 4.0, 1.0, 1.0]])
+    np.testing.assert_allclose(ks.sosfilt_zi(sos).tolist(), ss.sosfilt_zi(sos), rtol=1e-12)

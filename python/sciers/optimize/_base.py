@@ -13,6 +13,7 @@ from operator import index as _index
 import numers as _nm
 
 from .. import linalg as _la
+from .._rng import default_rng
 from .._sciers import _optimize
 from ..sparse import csr_array as _csr_array
 from ..sparse import issparse as _issparse
@@ -1048,7 +1049,7 @@ def check_grad(func, grad, x0, *args, epsilon=_STEP, direction="all", rng=None):
     if direction == "random":
         if exact.ndim > 1:
             raise ValueError("'random' can only be used with scalar valued func")
-        v = _nm.asarray(_nm.random.default_rng(rng).standard_normal(x0.shape))
+        v = _nm.asarray(default_rng(rng).standard_normal(x0.shape))
         slope = approx_fprime([0.0], lambda t: func(x0 + t[0] * v, *args), epsilon)
         return abs(float((exact * v).sum()) - float(slope[0]))
     return float(_nm.sqrt(((exact - approx_fprime(x0, func, epsilon, *args)) ** 2).sum()))

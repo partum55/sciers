@@ -482,7 +482,7 @@ pub fn generic_filter(
 }
 
 /// The sum that NumPy takes of contiguous numbers, pairwise and in eights.
-fn pairwise_sum(x: &[f64]) -> f64 {
+pub(crate) fn pairwise_sum(x: &[f64]) -> f64 {
     let n = x.len();
     if n < 8 {
         x.iter().sum()

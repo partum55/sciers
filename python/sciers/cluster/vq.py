@@ -9,6 +9,7 @@ import warnings as _warnings
 
 import numers as _nm
 
+from .._rng import default_rng
 from .._sciers import _cluster
 from ..spatial import distance as _distance
 
@@ -35,7 +36,7 @@ def _generator(rng, seed):
             raise TypeError("got multiple values for argument now known as `rng`. Specify one of `rng` or `seed`.")
         if rng is None or hasattr(rng, "choice"):
             return _nm.random if rng is None else rng
-        return _nm.random.default_rng(rng)
+        return default_rng(rng)
     if seed is _UNSET or seed is None:
         return _nm.random
     if hasattr(seed, "choice"):

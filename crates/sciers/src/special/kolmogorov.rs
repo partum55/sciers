@@ -11,7 +11,7 @@ use super::orthogonal::{Family, gauss_points};
 
 /// The distribution function and the survival function of the largest distance `D` between the
 /// empirical distribution and the true one, times `sqrt(n)`, for large `n`.
-fn kolmogorov_pair(x: f64) -> (f64, f64) {
+pub(crate) fn kolmogorov_pair(x: f64) -> (f64, f64) {
     if x <= 0.0 {
         return (0.0, 1.0);
     }
@@ -21,7 +21,12 @@ fn kolmogorov_pair(x: f64) -> (f64, f64) {
         let sum: f64 = (0..6)
             .map(|k| (t * f64::from((2 * k + 1) * (2 * k + 1))).exp())
             .sum();
-        let p = (2.0 * PI).sqrt() / x * sum;
+        // Near 0 the sum is 0 before the factor `1 / x` is infinite.
+        let p = if sum == 0.0 {
+            0.0
+        } else {
+            (2.0 * PI).sqrt() / x * sum
+        };
         (p, 1.0 - p)
     } else {
         let t = -2.0 * x * x;
@@ -31,6 +36,34 @@ fn kolmogorov_pair(x: f64) -> (f64, f64) {
             .sum();
         let q = 2.0 * sum;
         (1.0 - q, q)
+    }
+}
+
+/// The density of Kolmogorov's distribution, from the series of [`kolmogorov_pair`].
+pub(crate) fn kolmogorov_density(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x < 0.82 {
+        let sum: f64 = (0..6)
+            .map(|k| {
+                let a = PI * PI * f64::from((2 * k + 1) * (2 * k + 1)) / 8.0;
+                (-a / (x * x)).exp() * (2.0 * a / (x * x) - 1.0)
+            })
+            .sum();
+        let p = (2.0 * PI).sqrt() / (x * x) * sum;
+        // Past the smallest exponential, the powers of `x` overflow.
+        if p.is_nan() { 0.0 } else { p }
+    } else {
+        let t = -2.0 * x * x;
+        let sum: f64 = (1..12)
+            .rev()
+            .map(|k| {
+                let k2 = f64::from(k * k);
+                (t * k2).exp() * k2 * if k % 2 == 1 { 1.0 } else { -1.0 }
+            })
+            .sum();
+        if sum == 0.0 { 0.0 } else { 8.0 * x * sum }
     }
 }
 
@@ -101,6 +134,35 @@ fn smirnov_above(n: f64, d: f64) -> f64 {
         }
     };
     (0..=top).map(term).sum::<f64>().min(1.0)
+}
+
+/// The density of Smirnov's one-sided distribution of `n` points, minus the slope of
+/// [`smirnov`], for a whole `n >= 1` and `d` in `[0, 1]`.
+pub(crate) fn smirnov_density(n: f64, d: f64) -> f64 {
+    if n * d <= 1.0 {
+        return (1.0 + d).powf(n - 2.0) * (1.0 + n * d);
+    }
+    if d >= 1.0 {
+        return if n == 1.0 { 1.0 } else { 0.0 };
+    }
+    if n > 1e7 {
+        return 2.0 / 3.0 * (6.0 * n * d + 1.0) * smirnov_above(n, d);
+    }
+    let top = (n * (1.0 - d)).floor() as u64;
+    let term = |j: u64| {
+        let j = j as f64;
+        let q = d + j / n;
+        let rest = (n * (1.0 - d) - j) / n;
+        if j == 0.0 {
+            n * ((n - 1.0) * (-d).ln_1p()).exp()
+        } else if rest <= 0.0 {
+            0.0
+        } else {
+            let value = d / q * beta_prefix(j + 1.0, n - j + 1.0, q, rest) / (q * rest * (n + 1.0));
+            value * ((n - j) / rest - 1.0 / d - (j - 1.0) / q)
+        }
+    };
+    (0..=top).map(term).sum::<f64>().max(0.0)
 }
 
 /// The survival function of Smirnov's one-sided distribution of `n` points, the integer part of

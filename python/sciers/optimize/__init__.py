@@ -16,6 +16,7 @@ from . import (
     _nonlin,
     _roots,
     _tnc,
+    elementwise,
 )
 from ._assignment import *
 from ._base import *
@@ -30,7 +31,7 @@ from ._roots import *
 from ._shgo import *
 from ._tnc import *
 
-__all__: list[str] = []
+__all__: list[str] = ["elementwise"]
 __all__ += _assignment.__all__
 __all__ += _base.__all__
 __all__ += _derivative_free.__all__

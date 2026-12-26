@@ -204,7 +204,7 @@ def test_dtypes_and_shapes():
 
 
 def test_complex_arguments():
-    for f in (so.logsumexp, so.zeta):
+    for f in (so.zeta,):
         with pytest.raises(NotImplementedError, match="complex"):
             f([1j])
     with pytest.raises(TypeError, match="complex"):
@@ -279,3 +279,64 @@ def test_stub_matches():
                 names.add(node.target.id)
     assert set(so.__all__) == names
     assert all(getattr(so, name).__doc__ for name in so.__all__)
+
+
+@pytest.mark.parametrize("a, b", [
+    ([1j, 1 + 2j, -3.0], None), ([1000 + 1j, 1000 - 2j], None), ([0j, 1e-20j - 40], None), ([1 + 1j, 2], [1j, -1.0]),
+    ([1 + 1j, 2 + 1j], [0, 0]), ([-np.inf, 1j], None), ([[1j, 2], [3, 4j]], None), ([np.inf, 1j], None),
+    ([complex(np.inf, 1.0), 2.0], None),
+])
+def test_logsumexp_of_complex_numbers(a, b):
+    a = np.asarray(a, dtype=complex)
+    b = None if b is None else np.asarray(b)
+    for kw in ({}, {"axis": 0}, {"keepdims": True}):
+        np.testing.assert_allclose(so.logsumexp(a, b=b, **kw), sp.logsumexp(a, b=b, **kw), rtol=1e-12, atol=1e-15)
+        for mine, theirs in zip(so.logsumexp(a, b=b, return_sign=True, **kw), sp.logsumexp(a, b=b, return_sign=True, **kw)):
+            np.testing.assert_allclose(mine, theirs, rtol=1e-12, atol=1e-15)
+    empty = [np.zeros(0), np.zeros(0, complex)]
+    assert so.logsumexp(empty, axis=0).dtype == sp.logsumexp(empty, axis=0).dtype
+
+
+def test_lambertw_left_of_the_branch_point():
+    """Between -1 and -1/e the principal branch is complex; a real start never leaves the real axis."""
+    x = np.linspace(-20, 1, 2101)
+    nm.testing.assert_allclose(so.lambertw(nm.asarray(x)), nm.asarray(sp.lambertw(x)), rtol=1e-12)
+
+
+@pytest.mark.parametrize("a, b, c, x", [(-1.8, 1.0, -1.8, 1.5), (2.0, -1.5, -1.5, 3.0), (0.5, 2.0, 0.5, 3.0),
+                                        (-2.5, 3.0, -2.5, 1.5), (0.5, 0.3, 0.5, 2.0),
+                                        (1.0, 0.5, 1.0, 1.5), (2.0, 3.0, 2.0, np.inf)])
+def test_hyp2f1_beyond_one_with_c_of_a_or_b(a, b, c, x):
+    nm.testing.assert_allclose(so.hyp2f1(a, b, c, x), sp.hyp2f1(a, b, c, x), rtol=1e-14)
+
+
+@pytest.mark.parametrize("a, b", [(-100.3, -100.3), (-120.5, -60.25), (-150.2, -30.7), (-169.5, -169.5), (-90.1, -80.2),
+                                  (-200.5, -0.5)])
+def test_beta_of_two_far_below_zero(a, b):
+    """``1 / gamma(a + b)`` leaves the range of numbers where the gamma of each does not."""
+    nm.testing.assert_allclose(so.beta(a, b), sp.beta(a, b), rtol=1e-11)
+
+
+@pytest.mark.parametrize("a", [1e-3, 1e-8, 1e-12, 1e-16])
+def test_hyp1f1_next_to_a_of_zero(a):
+    """The part of the asymptotic expansion that is about 1 counts next to the other."""
+    x = np.asarray([20.0, 35.0, 50.0, 100.0])
+    nm.testing.assert_allclose(so.hyp1f1(a, 3.32, nm.asarray(x)), nm.asarray(sp.hyp1f1(a, 3.32, x)), rtol=1e-12)
+
+
+@pytest.mark.parametrize("x", [-0.99, -0.7, -0.1, 0.3, 0.999])
+def test_polynomials_of_a_high_degree_with_a_fraction(x):
+    n = np.asarray([5.5, 70.5, 100.5, 474.2])
+    angle = math.acos(x)
+    nm.testing.assert_allclose(so.eval_chebyt(nm.asarray(n), x), nm.asarray(np.cos(n * angle)), rtol=1e-11)
+    nm.testing.assert_allclose(so.eval_chebyu(nm.asarray(n), x), nm.asarray(np.sin((n + 1) * angle) / math.sin(angle)),
+                               rtol=1e-11)
+
+
+@pytest.mark.parametrize("n, x, exact", [
+    (60.5, 0.7, -0.09921826111700681),
+    (50.5, -0.7, 0.11553208993036385),
+    (400.5, -0.3, -0.03681963083735257),
+])
+def test_legendre_of_a_high_degree_with_a_fraction(n, x, exact):
+    nm.testing.assert_allclose(so.eval_legendre(n, x), exact, rtol=1e-11)

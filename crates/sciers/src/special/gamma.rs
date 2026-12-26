@@ -616,10 +616,13 @@ pub fn beta(a: f64, b: f64) -> f64 {
         return beta_at_pole(b, a);
     }
     let n = a + b;
+    if is_pole(n) {
+        return 0.0; // 1 / gamma(a + b) is zero and neither gamma(a) nor gamma(b) has a pole
+    }
     if b >= 10.0 && 0.0 < a && a < 1.0 {
         return ln_gamma_ratio(a, b).exp() / rgamma(a);
     }
-    if n < 170.0 && b < 170.0 && a > -170.0 {
+    if n < 170.0 && b < 170.0 && a > -170.0 && n > -170.0 {
         if a.abs() < 1e-3 && b > 0.5 {
             // gamma(b) / gamma(a + b) is close to 1.
             return (gammaln(b) - gammaln(n)).exp() / rgamma(a);

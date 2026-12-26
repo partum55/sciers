@@ -242,7 +242,13 @@ pub fn lambertw(z: c64, k: i64) -> c64 {
         if p.re.hypot(p.im) < 0.01 {
             return w;
         }
-    } else if k == 0 && z.re > -1.0 && z.re < 1.5 && z.im.abs() < 1.0 {
+    } else if k == 0
+        && z.re > -1.0
+        && z.re < 1.5
+        && z.im.abs() < 1.0
+        && z.re > -0.2 - 2.5 * z.im.abs()
+    {
+        // Not further left, where ln(z + 1) of a real z never leaves the real axis.
         w = (z + 1.0).ln();
     } else if lower && near.re > 0.0 {
         let l = (-z.re).ln();

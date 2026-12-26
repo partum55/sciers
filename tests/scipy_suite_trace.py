@@ -19,7 +19,9 @@ def public():
     names = ["scipy." + m.name for m in pkgutil.iter_modules(scipy.__path__) if not m.name.startswith("_")]
     names += ["scipy.sparse.linalg", "scipy.sparse.csgraph", "scipy.spatial.distance", "scipy.spatial.transform",
               "scipy.signal.windows",
-              "scipy.cluster.hierarchy", "scipy.cluster.vq", "scipy.special.cython_special"]
+              "scipy.cluster.hierarchy", "scipy.cluster.vq", "scipy.special.cython_special",
+              "scipy.stats.contingency", "scipy.stats.mstats", "scipy.stats.qmc", "scipy.stats.sampling",
+              "scipy.optimize.elementwise"]
     found = {}
     for name in names:
         if name not in ("scipy.conftest", "scipy.version"):

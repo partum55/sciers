@@ -320,6 +320,11 @@ pub fn det(a: &Array) -> Result<Array> {
             av.chunks_exact(n * n)
                 .map(|a| {
                     let f = LuParts::new(view(a, n, n), par);
+                    let zero = <W as Field>::parts(0.0, 0.0);
+                    // Of a singular matrix it is 0, also where the other pivots overflow.
+                    if (0..n).any(|k| f.lu[(k, k)].widen() == zero) {
+                        return zero;
+                    }
                     let sign = if f.odd { -<W as Field>::one() } else { <W as Field>::one() };
                     (0..n).fold(sign, |d, k| d * f.lu[(k, k)].widen())
                 })

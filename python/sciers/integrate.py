@@ -9,17 +9,20 @@ import math as _math
 import warnings as _warnings
 from functools import partial as _partial
 from itertools import pairwise as _pairwise
+from typing import NamedTuple as _NamedTuple
 
 import numers as _nm
 
 from ._sciers import _integrate
+from ._tanhsinh import nsum, tanhsinh
 from .optimize import OptimizeResult as _OptimizeResult
 from .sparse import csr_array as _csr_array
 from .sparse import issparse as _issparse
+from .special import logsumexp as _logsumexp
 
 __all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
-           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "quad", "romb",
-           "simpson", "solve_ivp", "tplquad", "trapezoid"]
+           "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "nsum", "qmc_quad", "quad", "romb",
+           "simpson", "solve_ivp", "tanhsinh", "tplquad", "trapezoid"]
 
 DenseOutput = _integrate.DenseOutput
 
@@ -36,8 +39,15 @@ class IntegrationWarning(UserWarning):
 def trapezoid(y, x=None, dx=1.0, axis=-1):
     """The integral of the samples ``y`` along ``axis`` by the trapezoidal rule.
 
-    The samples were taken at ``x``, which has one axis or the shape of ``y``, or at a distance of ``dx``.
+    The samples were taken at ``x``, which has one axis or the shape of ``y``, or at a distance of ``dx``. Of a masked
+    array, the steps with a hidden end are left out.
     """
+    if isinstance(y, _nm.ma.MaskedArray) or isinstance(x, _nm.ma.MaskedArray):
+        y = _nm.moveaxis(_nm.ma.asarray(y), axis, -1)
+        if x is not None:
+            x = _nm.ma.asarray(x)
+            dx = _nm.diff(x if x.ndim == 1 else _nm.moveaxis(x, axis, -1))
+        return (dx * (y[..., 1:] + y[..., :-1]) / 2.0).sum(-1)[()]
     return _integrate.trapezoid(y, x, dx if x is None else 1.0, axis)[()]
 
 
@@ -545,3 +555,91 @@ def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, e
                1: "A termination event occurred.", -1: _TOO_SMALL}[status]
     return OdeResult(t=_nm.asarray(r["t"], dtype=float), y=r["y"], sol=sol, t_events=t_events, y_events=y_events,
                      nfev=r["nfev"], njev=r["njev"], nlu=r["nlu"], status=status, message=message, success=status >= 0)
+
+
+class QMCQuadResult(_NamedTuple):
+    """What :func:`qmc_quad` returns."""
+
+    integral: object
+    standard_error: object
+
+
+def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None, log=False):
+    """The integral of ``func`` over the box from ``a`` to ``b`` by randomized quasi-Monte Carlo.
+
+    ``func`` takes points as the columns of an array, or one point. ``n_estimates`` samples of ``n_points`` points
+    of the engine ``qrng`` (``scipy.stats.qmc.Halton`` if none is given), each scrambled anew, give estimates whose
+    mean and standard error are returned. With ``log``, ``func`` returns the logarithm of the integrand, and the
+    result is that of the integral.
+    """
+    from .stats import qmc
+
+    if not callable(func):
+        raise TypeError("`func` must be callable.")
+    a, b = _nm.atleast_1d(_nm.asarray(a)), _nm.atleast_1d(_nm.asarray(b))
+    dtype = _nm.result_type(a.dtype, b.dtype)
+    if dtype.kind != "f":
+        dtype = _nm.float64
+    a, b = (v.astype(dtype) for v in _nm.broadcast_arrays(a, b))
+    dim = a.shape[0]
+    try:
+        func((a + b) / 2)
+    except Exception as e:
+        raise ValueError("`func` must evaluate the integrand at points within the integration range; e.g. "
+                         "`func( (a + b) / 2)` must return the integrand at the centroid of the integration "
+                         "volume.") from e
+    try:
+        func(_nm.stack([a, b]).T)
+        vectorized = func
+    except Exception as e:  # noqa: BLE001 - whatever `func` raises for two dimensions
+        _warnings.warn(f"Exception encountered when attempting vectorized call to `func`: {e}. For better "
+                       "performance, `func` should accept two-dimensional array `x` with shape `(len(a), n_points)` "
+                       "and return an array of the integrand value at each of the `n_points`.", stacklevel=2)
+
+        def vectorized(x):
+            return _nm.apply_along_axis(func, -1, x)
+
+    if n_points != int(n_points):
+        raise TypeError("`n_points` must be an integer.")
+    if n_estimates != int(n_estimates):
+        raise TypeError("`n_estimates` must be an integer.")
+    n_points, n_estimates = int(n_points), int(n_estimates)
+    if qrng is None:
+        qrng = qmc.Halton(dim)
+    elif not isinstance(qrng, qmc.QMCEngine):
+        raise TypeError("`qrng` must be an instance of scipy.stats.qmc.QMCEngine.")
+    if qrng.d != dim:
+        raise ValueError("`qrng` must be initialized with dimensionality equal to the number of variables in `a`, "
+                         "i.e., `qrng.random().shape[-1]` must equal `a.shape[0]`.")
+    if not isinstance(log, bool):
+        raise TypeError("`log` must be boolean (`True` or `False`).")
+
+    if (a == b).any():
+        _warnings.warn("A lower limit was equal to an upper limit, so the value of the integral is zero by "
+                       "definition.", stacklevel=2)
+        return QMCQuadResult(_nm.asarray(-_nm.inf if log else 0, dtype=dtype)[()], _nm.asarray(0.0, dtype=dtype)[()])
+    swapped = b < a
+    sign = -1.0 if _nm.count_nonzero(swapped) % 2 else 1.0
+    a, b = _nm.where(swapped, b, a), _nm.where(swapped, a, b)
+    step = _nm.prod(b - a) / n_points
+
+    estimates = _nm.zeros(n_estimates, dtype=dtype)
+    children = qrng.rng.spawn(n_estimates)
+    for i, child in enumerate(children):
+        sample = _nm.asarray(qrng.random(n_points), dtype=dtype)
+        values = vectorized((sample * (b - a) + a).T)
+        estimates[i] = _logsumexp(values) + _math.log(step) if log else _nm.sum(values * step)
+        qrng = type(qrng)(seed=child, **qrng._init_quad)
+
+    if log:
+        integral = _logsumexp(estimates) - _math.log(n_estimates)
+        # The logarithm of |exp(estimates) - exp(integral)|, without leaving the logarithms.
+        gap = _nm.abs(estimates - integral)
+        deviations = _nm.maximum(estimates, integral) + _nm.log(-_nm.expm1(-gap))
+        error = 0.5 * (_logsumexp(2 * deviations) - _math.log(n_estimates - 1)) - 0.5 * _math.log(n_estimates)
+        integral = integral + _math.pi * 1j if sign < 0 else integral
+    else:
+        integral = _nm.mean(estimates)
+        error = _nm.std(estimates, ddof=1) / _math.sqrt(n_estimates)
+        integral = integral * sign
+    return QMCQuadResult(integral, error)

@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
+- `stats`: `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram` and subclasses of users, all 21
+  discrete distributions and all 110 continuous ones, with their functions in the Rust core, and fits of censored
+  data.
+- `stats`: the functions that describe samples, transform them and estimate from them, with `gaussian_kde`.
+- `stats`: the hypothesis tests, correlation and regression, 56 functions.
+- `stats`: `bootstrap`, `permutation_test`, `monte_carlo_test`, `stats.qmc`, `sobol_indices`, `fit`, `ecdf`,
+  `logrank`, `CensoredData`, probability plots and graph correlation; `integrate.qmc_quad`, and `sobol` and `halton`
+  starts of `differential_evolution`.
+- `stats`: `contingency` and `mstats`.
+- `stats`: the multivariate, matrix and random orthogonal and correlation distributions, `Covariance`,
+  `random_table`, `vonmises_fisher`, `bayes_mvs` and `mvsdist`.
+- `stats`: the random variables (`Normal`, `Uniform`, `Logistic`, `Binomial`, `Mixture`, `make_distribution`,
+  `order_statistic`, `truncate`, `abs`, `exp`, `log`), `stats.sampling` and `stats.distributions`.
+- `integrate.tanhsinh` and `nsum`, `optimize.elementwise` and `differentiate`.
+- The functions of every element in `special` keep the mask of a masked array.
+- `special.logsumexp` of complex numbers.
+- `linalg.det` of a singular matrix is 0 also where the other pivots overflow, not NaN.
+- `interpolate.interp1d` of points that are in order and `special.softmax` are faster.
+
+### Fixed
+
+- `interpolate.interp1d` of kind `"nearest-up"` at a knot that is repeated.
+- `stats`: the values that a masked array of NumPy hides were counted; so were those hidden in a numers one by
+  `anderson`, `cumfreq`, `relfreq` and `obrientransform`.
+- `rng` and `random_state` take a generator of NumPy. It seeds a sciers one, so the samples are not SciPy's.
+- `signal.sosfilt_zi` of sections whose first coefficient of `a` is not 1.
+- `special`: `hyp1f1` next to `a = 0`, and `eval_legendre`, `eval_chebyt` and `eval_chebyu` of a high degree with a
+  fraction.
+- `special.lambertw` of real numbers between -1 and about -0.67 gave a wrong real value for the complex one.
+- `special.hyp2f1` beyond 1 with `c` equal to `a` or `b` was infinite where it is a finite number.
+- `special.beta` of two numbers far below zero was infinite or NaN where it is finite or zero.
+- `integrate.trapezoid` of a masked array summed over the hidden values.
+- `linalg.lu` of a matrix with no columns gave a `p` of the size of its rows.
+
 ## [0.3.0] - 2026-12-25
 
 All of `scipy.optimize` and `scipy.special`.

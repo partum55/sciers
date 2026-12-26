@@ -47,7 +47,21 @@ fn fraction(n: f64) -> bool {
 /// The polynomial of Legendre.
 pub fn eval_legendre(n: f64, x: f64) -> f64 {
     if fraction(n) {
-        return hyp2f1(-n, n + 1.0, 1.0, 0.5 * (1.0 - x));
+        let series = |n: f64| hyp2f1(-n, n + 1.0, 1.0, 0.5 * (1.0 - x));
+        // Symmetric in the degree about -1/2.
+        let n = if n < -0.5 { -n - 1.0 } else { n };
+        // The terms of the series of a high degree cancel. Between -1 and 1 the recurrence on the
+        // degree is stable, from the two lowest.
+        if x.abs() > 1.0 || !(2.0..=LONGEST).contains(&n) {
+            return series(n);
+        }
+        let mut k = n.fract() + 1.0;
+        let (mut before, mut now) = (series(n.fract()), series(k));
+        while k < n - 0.5 {
+            (before, now) = (now, ((2.0 * k + 1.0) * x * now - k * before) / (k + 1.0));
+            k += 1.0;
+        }
+        return now;
     }
     // Symmetric in the degree about -1/2.
     let n = if n < 0.0 { -n - 1.0 } else { n };
@@ -71,6 +85,13 @@ pub fn eval_legendre(n: f64, x: f64) -> f64 {
 /// The polynomial of Chebyshev of the first kind.
 pub fn eval_chebyt(n: f64, x: f64) -> f64 {
     if fraction(n) {
+        // The terms of the series cancel where there are closed forms.
+        if x.abs() <= 1.0 {
+            return (n * x.acos()).cos();
+        }
+        if x > 1.0 {
+            return (n * x.acosh()).cosh();
+        }
         return hyp2f1(-n, n, 0.5, 0.5 * (1.0 - x));
     }
     recur(n.abs(), [1.0, x], |_| [2.0 * x, 1.0])
@@ -79,6 +100,14 @@ pub fn eval_chebyt(n: f64, x: f64) -> f64 {
 /// The polynomial of Chebyshev of the second kind.
 pub fn eval_chebyu(n: f64, x: f64) -> f64 {
     if fraction(n) {
+        if x.abs() < 1.0 {
+            let angle = x.acos();
+            return ((n + 1.0) * angle).sin() / angle.sin();
+        }
+        if x > 1.0 {
+            let angle = x.acosh();
+            return ((n + 1.0) * angle).sinh() / angle.sinh();
+        }
         return (n + 1.0) * hyp2f1(-n, n + 2.0, 1.5, 0.5 * (1.0 - x));
     }
     if n == -1.0 {

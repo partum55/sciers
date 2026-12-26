@@ -208,6 +208,13 @@ fn sos_steady<T: Field>(s: &[T]) -> Result<Vec<T>> {
     let mut zi = Vec::with_capacity(s.len() / 3);
     let mut scale = T::one();
     for s in s.as_chunks::<6>().0 {
+        if s[3] == T::zero() {
+            return Err(value(
+                "First coefficient of parameter `a` must be non-zero!".into(),
+            ));
+        }
+        // By the first coefficient of `a`, as `lfilter_zi` does.
+        let s: Vec<T> = s.iter().map(|x| x.over(s[3])).collect();
         let (b, a) = s.split_at(3);
         zi.extend(steady(b, a)?.into_iter().map(|z| z * scale));
         scale = (b[0] + b[1] + b[2]).over(a[0] + a[1] + a[2]) * scale;

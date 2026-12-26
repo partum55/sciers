@@ -34,6 +34,7 @@ from warnings import warn
 
 import numers as np
 
+from .._rng import default_rng
 from ._base import issparse, sparray, spmatrix
 from ._bsr import bsr_array, bsr_matrix
 from ._coo import coo_array, coo_matrix
@@ -58,7 +59,7 @@ def _transition_to_rng(function):
                                 "Specify one of `rng` or `random_state`.")
             kwargs["rng"] = kwargs.pop("random_state")
         elif "rng" in kwargs and not hasattr(kwargs["rng"], "choice"):
-            kwargs["rng"] = np.random.default_rng(kwargs["rng"])
+            kwargs["rng"] = default_rng(kwargs["rng"])
         return function(*args, **kwargs)
 
     return f

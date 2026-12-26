@@ -436,3 +436,17 @@ def test_results_are_ours():
         r = si.solve_ivp(decay, (0, 1), [1.0], dense_output=True, events=lambda t, y: y[0] - 0.9)
     for x in (r.t, r.y, r.t_events[0], r.y_events[0], r.sol(0.5), r.sol([0.1, 0.2]), r.sol.ts):
         assert isinstance(x, nm.Array)
+
+
+def test_trapezoid_leaves_out_the_hidden_steps():
+    values, hidden = np.arange(13.0) ** 2, np.arange(13) % 5 == 4
+    y = nm.ma.array(values.tolist(), mask=hidden.tolist())
+    theirs = np.ma.array(values, mask=hidden)
+    x = nm.arange(13.0) / 2
+    assert float(si.trapezoid(y)) == sp.trapezoid(theirs)
+    assert float(si.trapezoid(y, x)) == sp.trapezoid(theirs, np.arange(13.0) / 2)
+    assert float(si.trapezoid(y, dx=0.5)) == sp.trapezoid(theirs, dx=0.5)
+    assert float(si.trapezoid(nm.asarray(values.tolist()), nm.ma.array(np.arange(13.0).tolist(), mask=hidden.tolist()))) \
+        == sp.trapezoid(values, np.ma.array(np.arange(13.0), mask=hidden))
+    rows = si.trapezoid(nm.ma.stack([y, y]).T, axis=0)
+    nm.testing.assert_allclose(rows, nm.asarray([sp.trapezoid(theirs)] * 2))

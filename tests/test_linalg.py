@@ -369,3 +369,15 @@ def test_layouts_and_ownership(rng):
     want = np.asarray(y).copy()
     del x
     np.testing.assert_array_equal(np.asarray(y), want)
+
+
+def test_det_of_a_singular_matrix_with_huge_pivots():
+    a = np.diag([1e200, 1e200, 0.0])
+    assert sp.det(a) == sl.det(a) == 0
+
+
+@pytest.mark.parametrize("shape", [(3, 0), (0, 3), (0, 0), (2, 3, 0)])
+@pytest.mark.parametrize("arguments", [{}, {"permute_l": True}, {"p_indices": True}])
+def test_lu_of_an_empty_matrix(shape, arguments):
+    ours, theirs = sl.lu(nm.zeros(shape), **arguments), sp.lu(np.zeros(shape), **arguments)
+    assert [x.shape for x in ours] == [x.shape for x in theirs]
