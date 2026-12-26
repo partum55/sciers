@@ -3,7 +3,7 @@
 
 #![allow(clippy::excessive_precision)] // The cosines are as published.
 
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use std::sync::LazyLock;
 
 use numers::{Array, Result};
@@ -49,7 +49,7 @@ const QUARTER: [f64; 13] = [
     0.923879532511286756128183189396788,
     0.866025403784438646763723170752936,
     0.793353340291235164579776961501299,
-    0.707106781186547524400844362104849,
+    FRAC_1_SQRT_2,
     0.608761429008720639416097542898164,
     0.5,
     0.382683432365089771728459984030399,
