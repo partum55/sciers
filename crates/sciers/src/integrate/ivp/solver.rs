@@ -297,9 +297,14 @@ enum Stepper<T: Field> {
 }
 
 /// LSODA as a method of [`OdeSolver`].
+/// After so many steps that do not change `t` there will not be one that does.
+const MOST_STALLED: usize = 100;
+
 struct Multi<T: Field> {
     driver: Driver<T, lsoda::Core<T>>,
     orders: lsoda::Orders,
+    /// The steps in a row that were too short to change `t`.
+    stalled: usize,
 }
 
 impl<T: Field> Multi<T> {
@@ -316,7 +321,11 @@ impl<T: Field> Multi<T> {
             ..Default::default()
         };
         let (driver, orders) = lsoda::driver(s.y.clone(), s.t, &options);
-        Ok(Multi { driver, orders })
+        Ok(Multi {
+            driver,
+            orders,
+            stalled: 0,
+        })
     }
 
     fn step(&mut self, s: &mut State<T>, system: &mut System<'_>) -> Result<bool> {
@@ -332,12 +341,16 @@ impl<T: Field> Multi<T> {
             njev: info.nje,
             nlu: info.nje,
         };
+        self.stalled = match self.driver.t == s.t {
+            true => self.stalled + 1,
+            false => 0,
+        };
         s.t = self.driver.t;
         s.y = self.driver.y.clone();
         if let Some(method) = &self.driver.method {
             s.h_abs = method.past().h.abs();
         }
-        Ok(status == OdeStatus::Success)
+        Ok(status == OdeStatus::Success && self.stalled < MOST_STALLED)
     }
 
     fn interpolant(&self) -> Interpolant<T> {

@@ -329,7 +329,7 @@ def _quad(func, a, b, args, full_output, epsabs, epsrel, limit, points, weight, 
             details[0].update(nnlog=_nm.asarray(r["level"] + [0] * (limit - len(r["level"])), dtype="int32"),
                               momcom=min(len(r["moments"]), maxp1 - 1), chebmo=chebmo)
     if status:
-        message = (_CYCLE_MESSAGES if cycles else _MESSAGES)[status].format(limit=limit)
+        message = ({**_MESSAGES, **_CYCLE_MESSAGES} if cycles else _MESSAGES)[status].format(limit=limit)
         if full_output:
             details += (message, _CYCLE_ERRORS) if cycles else (message,)
         else:
@@ -711,7 +711,7 @@ def _event(event):
     return terminal, float(getattr(event, "direction", 0))
 
 
-_MESSAGES = "The solver successfully reached the end of the integration interval.", "A termination event occurred."
+_ENDS = "The solver successfully reached the end of the integration interval.", "A termination event occurred."
 
 
 def _steps(solver, t0, tf, y0, t_eval, dense_output, events):
@@ -779,7 +779,7 @@ def _steps(solver, t0, tf, y0, t_eval, dense_output, events):
                      t_events=None if events is None else [_nm.asarray(t, dtype=float) for t in t_events],
                      y_events=None if events is None else [_nm.asarray(y, dtype=None if y else float) for y in y_events],
                      nfev=solver.nfev, njev=solver.njev, nlu=solver.nlu, status=status,
-                     message=message if status < 0 else _MESSAGES[status], success=status >= 0)
+                     message=message if status < 0 else _ENDS[status], success=status >= 0)
 
 
 def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, events=None, vectorized=False, args=None,
@@ -843,7 +843,7 @@ def solve_ivp(fun, t_span, y0, method="RK45", t_eval=None, dense_output=False, e
         t_events = [_nm.asarray(t, dtype=float) for t in r["t_events"]]
         y_events = [y if y.shape[0] else _nm.asarray([], dtype=float) for y in r["y_events"]]
     status = r["status"]
-    message = _METHODS[method].TOO_SMALL_STEP if status < 0 else _MESSAGES[status]
+    message = _METHODS[method].TOO_SMALL_STEP if status < 0 else _ENDS[status]
     return OdeResult(t=_nm.asarray(r["t"], dtype=float), y=r["y"], sol=sol, t_events=t_events, y_events=y_events,
                      nfev=r["nfev"], njev=r["njev"], nlu=r["nlu"], status=status, message=message, success=status >= 0)
 

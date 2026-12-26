@@ -107,6 +107,8 @@ def cubature(f, a, b, *, rule="gk21", rtol=1e-8, atol=0, max_subdivisions=10000,
     The result has ``estimate``, ``error``, ``status`` (``"converged"`` or ``"not_converged"``), ``subdivisions`` and
     ``regions``.
     """
+    if not isinstance(rule, str):
+        raise NotImplementedError("`rule` must be the name of a rule")
     points = [] if points is None else points
     a, b, *points = _nm.broadcast_arrays(_nm.asarray(a), _nm.asarray(b), *map(_nm.asarray, points))
     dtype = _nm.result_type(a.dtype, b.dtype, *(p.dtype for p in points))
@@ -120,7 +122,7 @@ def cubature(f, a, b, *, rule="gk21", rtol=1e-8, atol=0, max_subdivisions=10000,
         raise ValueError("`a` and `b` must be 1D arrays")
     with _mapper(workers) as mapper:
         estimate, error, converged, subdivisions, regions = _integrate_vec.cubature(
-            _WithArgs(f, args) if args else f, a.astype(dtype), b.astype(dtype), str(rule), float(rtol), float(atol),
+            _WithArgs(f, args) if args else f, a.astype(dtype), b.astype(dtype), rule, float(rtol), float(atol),
             None if max_subdivisions is None or max_subdivisions == _nm.inf else max(_index(max_subdivisions), 0),
             mapper, [p.tolist() for p in points])
     return CubatureResult(estimate=estimate[()], error=error[()], status="converged" if converged else "not_converged",

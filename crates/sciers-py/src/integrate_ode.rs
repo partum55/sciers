@@ -30,7 +30,15 @@ impl<'py> Function<'py> {
         let first = if self.t_first { [t, y] } else { [y, t] };
         let all: Vec<_> = first.into_iter().chain(self.args.iter()).collect();
         let r = self.f.call1(PyTuple::new(py, all)?)?;
-        Ok(r.extract::<Arg>()?.0)
+        // What is not made of numbers has no type for an array; NumPy fails to convert it instead.
+        let r: PyResult<Arg> = r.extract();
+        r.map(|r| r.0).map_err(|e| {
+            if e.is_instance_of::<PyTypeError>(py) {
+                PyValueError::new_err(e.value(py).to_string())
+            } else {
+                e
+            }
+        })
     }
 
     /// The value of a system, which has to have the size of `y`.
@@ -78,7 +86,7 @@ impl<'py> Function<'py> {
                 got[1]
             )));
         }
-        let j = j.reshape(&got).expect("as many elements");
+        let j = j.broadcast_to(&got).map_err(|e| to_py(py, e))?;
         Ok(if self.transposed { j.t() } else { j })
     }
 }

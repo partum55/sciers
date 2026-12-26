@@ -191,8 +191,6 @@ def test_quad_errors():
             m.quad(math.sin, 0, INF, points=[1])
         with pytest.raises(ValueError, match="must be less than subinterval limit"):
             m.quad(math.sin, 0, 1, points=[0.1, 0.2, 0.3], limit=3)
-    with pytest.raises(NotImplementedError, match="weight"):
-        si.quad(math.sin, 0, 1, weight="cos", wvar=2)
 
 
 def test_several_variables():
@@ -426,8 +424,6 @@ def test_ivp_errors():
             m.solve_ivp(decay, (0, 1), [1.0], jac=1)
         with pytest.warns(UserWarning, match="element of `rtol` is too small"):
             m.solve_ivp(decay, (0, 1), [1.0], rtol=1e-20)
-    with pytest.raises(NotImplementedError, match="LSODA"):
-        si.solve_ivp(decay, (0, 1), [1.0], method="LSODA")
 
 
 def test_results_are_ours():
