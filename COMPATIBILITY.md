@@ -152,7 +152,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `differential_evolution`, `dual_annealing`, `basinhopping`, `brute` | the same; `brute` without its `finish` | yes |
 | `fmin`, `fmin_powell`, `fmin_bfgs`, `fmin_cg`, `fmin_ncg`, `fmin_l_bfgs_b`, `fmin_slsqp`, `fminbound`, `brent`, `golden` | the methods of `minimize` and `minimize_scalar` above | yes |
 | `direct` | the same | yes |
-| `shgo` | `shgo` with the `Shgo` trait, `sampling_method='simplicial'` only | yes |
+| `shgo` | `shgo` with the `Shgo` trait, which samples the points for `ShgoOptions::sampled` | yes |
 | `line_search` | `line_search_wolfe` | yes |
 | `rosen_hess`, `rosen_hess_prod`, `show_options` | no | yes |
 | `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
@@ -309,6 +309,9 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
   Its `nfev` counts all evaluations (SciPy's is out of date where the last iteration found no new minimizer).
   `success` is false where every minimum is NaN. Without a limit of iterations, points or time it stops after 100000
   points, where SciPy goes on until memory ends. More than 16 variables need `n` below `2^d`.
+  With `'sobol'`, many of the points lie on common spheres: the triangulation, and so the starting points of the local
+  searches, may then be other ones than in SciPy. One test of SciPy, whose constraint has a Jacobian of twice its size,
+  ends in another point for that.
 - **`show_options` lists the names of the options**, not their descriptions.
 - **`fmin_ncg(retall=True)` gives each point**; SciPy 1.18 gives the last one as often as there were points.
 
@@ -316,8 +319,7 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` (`'sobol'` and `'halton'` need `scipy.spatial.Delaunay`) and its
-option `symmetry`.
+`x0=` with `method='revised simplex'`; the option `symmetry` of `shgo`.
 
 ## `integrate`
 
@@ -712,6 +714,10 @@ systems, in Rust.
 | `procrustes`, `geometric_slerp` | yes | yes |
 | `transform.Rotation`, `RigidTransform`: every method, one or an array of them of any shape | yes (`transform`) | yes |
 | `transform.Slerp`, `transform.RotationSpline` | yes | yes |
+| `ConvexHull`, `HalfspaceIntersection` | yes | yes |
+| `Delaunay`, `Voronoi`, also of the furthest site | yes; `Delaunay::voronoi` | yes |
+| `SphericalVoronoi` | yes | yes |
+| `QhullError`, `convex_hull_plot_2d`, `delaunay_plot_2d`, `voronoi_plot_2d` | no | yes |
 
 Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
 pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it gives in SciPy.
@@ -736,9 +742,36 @@ pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it
 - **A group of order above 2\*\*24** is a `ValueError`.
 - **There is one implementation of rotations**, so none of the private backends of SciPy's.
 
-### Not yet implemented
+#### Hulls, triangulations and diagrams
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots.
+They are not a port of Qhull. The signs of all determinants are exact, so most of what Qhull does about rounding is not
+needed, and results differ from SciPy's where the input is degenerate:
+
+- **The order** of facets, simplices, ridges, Voronoi vertices and regions, and of the vertices within them, is not
+  Qhull's. For points in general position the sets are the same.
+- **Points on one sphere**, such as grids, are split into simplices by another rule, which only depends on the order of
+  the points and not on whether they were added in steps. All simplices are proper: `Delaunay` never
+  gives one of volume 0, and every point but copies of others is a vertex, where Qhull may leave some out as `coplanar`.
+- **`Qz` and `Qbb` are not needed** for points on one circle: `Delaunay` works without. Points whose coordinates along
+  one axis are 1e-300 times those along another are not refused as flat.
+- **`Voronoi` has all ridges.** Qhull leaves out those to infinity with fewer vertices than dimensions, so in three
+  dimensions and more some neighbours at the border are missing in SciPy.
+- **`vertex_to_simplex` of a copy of a point** is a simplex of that point; SciPy 1.18 gives the number of a vertex there.
+- **`coplanar` of `ConvexHull`** names one facet that the point is on, which may be another one.
+- **`furthest_site=True`** has the points that are no vertices in a region without vertices.
+- **`QhullError`** has messages of its own, and the attributes of a closed object stay usable.
+- **Of `qhull_options`**, `QJ`, `Qc`, `Qt`, `Qz`, `Qu`, `QGn` and `QG-n` are followed, and those about rounding and printing
+  (`Qbb`, `Qx`, `Qs`, `Qv`, `Qw`, `Q0` ... `Q15`, `Pp`) change nothing. Others raise `NotImplementedError`. `QJ` moves the
+  points by random numbers of its own. `Delaunay` and `ConvexHull` give simplices with and without `Qt`, which
+  `Voronoi` does not take.
+- **At most 16 dimensions** for hulls and 15 for triangulations; more raise `NotImplementedError`.
+- **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) compare the order of facets, vertices and regions or, with
+  `QJ`, the split of points on one circle; ask that fewer than 23 of 18,855 simplices are too flat for `transform`, of which
+  the exact triangulation has 31; and pass an object to `find_simplex`, which is a `TypeError` here and an `IndexError`
+  in SciPy.
+- **Coordinates that range over hundreds of decades** (1e-300 next to 1e300) need long exact integers: a triangulation of 1000
+  such points in three dimensions takes seconds. Regular grids in four and five dimensions, where nearly every sign is an
+  exact 0, take 2 to 10 times as long as with Qhull.
 
 ## `constants`
 
@@ -1083,6 +1116,8 @@ Differences from SciPy:
 - Exact p-values that SciPy cannot reach are given: one-sided and large `ks_2samp`, where SciPy warns and takes the
   asymptotic value, and `kendalltau` of long samples, where SciPy rounds a denormal to 0. Some tests of SciPy expect
   its values there.
+- `optimization="lloyd"` takes the regions of the points from their Voronoi diagram. SciPy's options `Qz QJ` give it a
+  diagram with one more point near the middle, which moves the points around it, so its samples are other ones.
 - `binomtest` does not raise the `OverflowError` that SciPy raises for a probability near the smallest number.
 - `anderson_ksamp` of data with NaN is NaN.
 - `anderson` of data of extreme scale, and `shapiro` of a constant sample, do not lose what SciPy loses; `anderson`
@@ -1120,7 +1155,6 @@ The distributions and multivariate functions differ from SciPy's in the last dig
 
 Not yet implemented:
 
-- `optimization="lloyd"` of the `qmc` engines, which needs Qhull.
 - Complex data, but in `binned_statistic*`.
 - `gaussian_kde.integrate_box` in two or more dimensions.
 - `longdouble`, which numers does not have.

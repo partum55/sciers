@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 - `constants`, `fftpack` and `datasets`, `linalg.cdf2rdf` and `cluster.vq.py_vq`.
+- `spatial`: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots, with exact
+  signs instead of Qhull; `sampling_method` of `optimize.shgo` and `optimization="lloyd"` of `stats.qmc`.
 
 ## [0.4.0] - 2026-12-26
 

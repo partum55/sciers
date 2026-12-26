@@ -1,10 +1,16 @@
-"""``scipy.spatial`` on the Rust core: distances, kd-trees, transforms, ``procrustes`` and ``geometric_slerp``.
-
-The Qhull triangulations and hulls are not implemented.
+"""``scipy.spatial`` on the Rust core: distances, kd-trees, transforms, convex hulls, Delaunay triangulations, Voronoi
+diagrams, ``procrustes`` and ``geometric_slerp``.
 """
 
 from . import distance, transform
 from ._geometry import geometric_slerp, procrustes
 from ._kdtree import KDTree, Rectangle, cKDTree
+from ._plotutils import convex_hull_plot_2d, delaunay_plot_2d, voronoi_plot_2d
+from ._qhull import ConvexHull, Delaunay, HalfspaceIntersection, QhullError, Voronoi
+from ._spherical_voronoi import SphericalVoronoi
 
-__all__ = ["KDTree", "Rectangle", "cKDTree", "distance", "geometric_slerp", "procrustes", "transform"]
+__all__ = [
+    "ConvexHull", "Delaunay", "HalfspaceIntersection", "KDTree", "QhullError", "Rectangle", "SphericalVoronoi", "Voronoi",
+    "cKDTree", "convex_hull_plot_2d", "delaunay_plot_2d", "distance", "geometric_slerp", "procrustes", "transform",
+    "voronoi_plot_2d",
+]

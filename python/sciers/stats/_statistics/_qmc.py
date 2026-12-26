@@ -12,9 +12,11 @@ import numers as _nm
 
 from ... import special
 from ..._rng import default_rng, is_numpy_generator
+from ..._sciers import _hull
 from ..._sciers import _stats_statistics as _rs
 from ...sparse import csgraph
 from ...spatial import distance
+from ...spatial._qhull import _call
 
 __all__ = [
     "Halton", "LatinHypercube", "MultinomialQMC", "MultivariateNormalQMC", "PoissonDisk", "QMCEngine", "Sobol",
@@ -193,7 +195,8 @@ def van_der_corput(n, base=2, *, start_index=0, scramble=False, permutations=Non
 class QMCEngine(ABC):
     """The base class of the quasi-Monte Carlo engines: subclass it and define ``_random``.
 
-    ``optimization="random-cd"`` lowers the centered discrepancy of each sample by exchanging coordinates.
+    ``optimization="random-cd"`` lowers the centered discrepancy of each sample by exchanging coordinates, and ``"lloyd"``
+    spreads the points out by moving them to the middle of their Voronoi regions.
     """
 
     @abstractmethod
@@ -214,13 +217,12 @@ class QMCEngine(ABC):
         self._optimization = optimization  # SciPy's distributions make more engines like a given one
         if optimization is not None:
             name = optimization.lower()
-            if name == "lloyd":
-                raise NotImplementedError("optimization='lloyd' needs Qhull, which sciers does not have")
-            if name != "random-cd":
+            if name not in ("random-cd", "lloyd"):
                 raise ValueError(f"{optimization!r} is not a valid optimization method. It must be one of "
                                  "{'random-cd', 'lloyd'}")
             # As in SciPy, the optimizer keeps this generator after `reset` too.
-            self.optimization_method = functools.partial(_random_cd, rng=self.rng)  # picklable, unlike a lambda
+            self.optimization_method = (  # picklable, unlike a lambda
+                _lloyd if name == "lloyd" else functools.partial(_random_cd, rng=self.rng))
 
     @abstractmethod
     def _random(self, n=1, *, workers=1):
@@ -578,6 +580,31 @@ class MultinomialQMC:
             draws = _nm.ascontiguousarray(self.engine.random(self.n_trials).ravel(), dtype=_nm.float64)
             sample[i] = _rs.categorize(draws, p)
         return sample
+
+
+def _lloyd(sample, tol=1e-5, maxiter=10):
+    """Moves the points of ``sample`` towards the means of the vertices of their Voronoi regions, first by twice the way
+    and in the end by all of it, until the least distance changes by less than ``tol``. Steps out of the unit cube are not
+    taken.
+    """
+    sample = _nm.array(sample, dtype=_nm.float64)
+    if sample.ndim != 2:
+        raise ValueError("`sample` is not a 2D array")
+    if sample.shape[1] < 2:
+        raise ValueError("`sample` dimension is not >= 2")
+    if sample.max() > 1.0 or sample.min() < 0.0:
+        raise ValueError("`sample` is not in unit hypercube")
+    least = distance.pdist(sample, "cityblock").min()
+    for i in range(maxiter):
+        # Joggled, so that equal points come apart.
+        means = _call(_hull.Delaunay, sample, False, 0.0).region_means()
+        moved = sample + (means - sample) * (0.1 ** (i / maxiter) + 0.9)
+        inside = ((moved >= 0) & (moved <= 1)).all(axis=1)
+        sample[inside] = moved[inside]
+        before, least = least, distance.pdist(sample, "cityblock").min()
+        if abs(least - before) < tol:
+            break
+    return sample
 
 
 def _random_cd(sample, rng, n_iters=10_000, n_nochange=100):

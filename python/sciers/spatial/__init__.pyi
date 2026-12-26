@@ -10,7 +10,11 @@ from . import transform as transform
 type _ArrayLike = Any
 type _Output = Literal["dok_matrix", "dok_array", "coo_matrix", "coo_array", "dict", "ndarray"]
 
-__all__ = ["KDTree", "Rectangle", "cKDTree", "distance", "geometric_slerp", "procrustes", "transform"]
+__all__ = [
+    "ConvexHull", "Delaunay", "HalfspaceIntersection", "KDTree", "QhullError", "Rectangle", "SphericalVoronoi", "Voronoi",
+    "cKDTree", "convex_hull_plot_2d", "delaunay_plot_2d", "distance", "geometric_slerp", "procrustes", "transform",
+    "voronoi_plot_2d",
+]
 
 class cKDTreeNode:
     level: int
@@ -103,6 +107,103 @@ class Rectangle:
     def min_distance_rectangle(self, other: Rectangle, p: float = 2.0) -> Any: ...
     def max_distance_rectangle(self, other: Rectangle, p: float = 2.0) -> Any: ...
 
+class QhullError(RuntimeError): ...
+
+class _Incremental:
+    ndim: int
+    npoints: int
+    min_bound: Array
+    max_bound: Array
+    def close(self) -> None: ...
+
+class ConvexHull(_Incremental):
+    simplices: Array
+    neighbors: Array
+    equations: Array
+    vertices: Array
+    coplanar: Array
+    good: Array | None
+    nsimplex: int
+    volume: float
+    area: float
+    def __init__(self, points: _ArrayLike, incremental: bool = False, qhull_options: str | None = None) -> None: ...
+    @property
+    def points(self) -> Array: ...
+    def add_points(self, points: _ArrayLike, restart: bool = False) -> None: ...
+
+class Delaunay(_Incremental):
+    simplices: Array
+    neighbors: Array
+    equations: Array
+    coplanar: Array
+    good: Array
+    nsimplex: int
+    paraboloid_scale: float
+    paraboloid_shift: float
+    furthest_site: bool
+    def __init__(self, points: _ArrayLike, furthest_site: bool = False, incremental: bool = False,
+                 qhull_options: str | None = None) -> None: ...
+    @property
+    def points(self) -> Array: ...
+    @property
+    def transform(self) -> Array: ...
+    @property
+    def vertex_to_simplex(self) -> Array: ...
+    @property
+    def vertex_neighbor_vertices(self) -> tuple[Array, Array]: ...
+    @property
+    def convex_hull(self) -> Array: ...
+    def add_points(self, points: _ArrayLike, restart: bool = False) -> None: ...
+    def find_simplex(self, xi: _ArrayLike, bruteforce: bool = False, tol: float | None = None) -> Array: ...
+    def plane_distance(self, xi: _ArrayLike) -> Array: ...
+    def lift_points(self, x: _ArrayLike) -> Array: ...
+
+class Voronoi(_Incremental):
+    vertices: Array
+    ridge_points: Array
+    ridge_vertices: list[list[int]]
+    regions: list[list[int]]
+    point_region: Array
+    furthest_site: bool
+    def __init__(self, points: _ArrayLike, furthest_site: bool = False, incremental: bool = False,
+                 qhull_options: str | None = None) -> None: ...
+    @property
+    def points(self) -> Array: ...
+    @property
+    def ridge_dict(self) -> dict[tuple[int, int], list[int]]: ...
+    def add_points(self, points: _ArrayLike, restart: bool = False) -> None: ...
+
+class HalfspaceIntersection(_Incremental):
+    interior_point: Array
+    intersections: Array
+    dual_points: Array
+    dual_facets: list[list[int]]
+    dual_equations: Array
+    dual_volume: float
+    dual_area: float
+    nineq: int
+    def __init__(self, halfspaces: _ArrayLike, interior_point: _ArrayLike, incremental: bool = False,
+                 qhull_options: str | None = None) -> None: ...
+    @property
+    def halfspaces(self) -> Array: ...
+    @property
+    def dual_vertices(self) -> Array: ...
+    def add_halfspaces(self, halfspaces: _ArrayLike, restart: bool = False) -> None: ...
+
+class SphericalVoronoi:
+    points: Array
+    radius: float
+    center: Array
+    vertices: Array
+    regions: list[list[int]]
+    def __init__(self, points: _ArrayLike, radius: float = 1, center: _ArrayLike | None = None,
+                 threshold: float = 1e-06) -> None: ...
+    def sort_vertices_of_regions(self) -> None: ...
+    def calculate_areas(self) -> Array: ...
+
+def delaunay_plot_2d(tri: Delaunay, ax: Any = None) -> Any: ...
+def convex_hull_plot_2d(hull: ConvexHull, ax: Any = None) -> Any: ...
+def voronoi_plot_2d(vor: Voronoi, ax: Any = None, **kw: Any) -> Any: ...
 def procrustes(data1: _ArrayLike, data2: _ArrayLike) -> tuple[Array, Array, float]: ...
 def geometric_slerp(start: _ArrayLike, end: _ArrayLike, t: _ArrayLike,
                     tol: float = 1e-7) -> Array: ...

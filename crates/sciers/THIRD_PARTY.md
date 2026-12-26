@@ -114,6 +114,39 @@ These parts of `scipy/spatial` have authors of their own, and are under the same
   Distributed under the same BSD license as SciPy.
 - `procrustes` follows `_procrustes.py`, written by Justin Kucynski and ported from scikit-bio by Yoshiki Vazquez-Baeza.
 
+## spatial: hulls, triangulations and Voronoi diagrams
+
+`spatial/polytope.rs`, `spatial/exact.rs`, `spatial/hull.rs` and `spatial/delaunay.rs` hold no code of Qhull. They are
+written from C. B. Barber, D. P. Dobkin and H. T. Huhdanpaa, The Quickhull algorithm for convex hulls (ACM Transactions on
+Mathematical Software 22, 1996). `python/sciers/spatial/_qhull.py` follows the interface of `scipy/spatial/_qhull.pyx`
+(Copyright (C) Pauli Virtanen, 2010), and `_plotutils.py` that of `scipy/spatial/_plotutils.py`, under SciPy's licence.
+
+`spatial/spherical.rs` and `python/sciers/spatial/_spherical_voronoi.py` follow `scipy/spatial/_spherical_voronoi.py`:
+Copyright (C) Tyler Reddy, Ross Hemsley, Edd Edmondson, Nikolai Nowaczyk, Joe Pitt-Francis, 2015. Distributed under the
+same BSD license as SciPy.
+
+`optimization="lloyd"` of `stats.qmc` follows `scipy/stats/_qmc.py`, which is based on
+<https://github.com/stefanv/lloyd>:
+
+```
+MIT License
+
+Copyright (c) 2021-04-21 Stéfan van der Walt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ## cluster
 
 These parts of `scipy/cluster` have authors of their own.
