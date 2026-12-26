@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use numers::{Array, Error};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::{PyFloat, PyList};
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
@@ -67,6 +68,21 @@ impl<'py> Caller<'py> {
         let call = || f.call1((to_python(self.py, x.clone())?, y))?.is_truthy();
         self.keep(call())
     }
+}
+
+/// The values of a function as an array. Lists of floats, those of numers as well, are what such
+/// functions mostly give, and take much longer by way of `asarray`.
+pub fn values(y: &Bound<'_, PyAny>) -> PyResult<Array> {
+    if let Ok(list) = y.cast_exact::<PyList>()
+        && list
+            .get_item(0)
+            .is_ok_and(|x| x.is_instance_of::<PyFloat>())
+        && let Ok(x) = list.extract::<Vec<f64>>()
+    {
+        let n = x.len();
+        return Array::from_vec(x, &[n]).map_err(|e| to_py(y.py(), e));
+    }
+    Ok(y.extract::<Arg>()?.0)
 }
 
 /// A float, also from an array with one element.

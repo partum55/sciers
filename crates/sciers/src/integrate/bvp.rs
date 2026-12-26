@@ -357,14 +357,14 @@ impl<T: Field> Wrapped<'_, '_, T> {
         let width = 2 * n + k;
         let mut data = Vec::with_capacity(size * width);
         let mut indices: Vec<i64> = Vec::with_capacity(size * width);
-        for q in 0..m - 1 {
+        for (q, &h) in h[..m - 1].iter().enumerate() {
             let block = |a: &[T], m: usize, q: usize| column(a, m, q);
             let middle = block(&dy_middle, m - 1, q);
             let (left, right) = (block(&dy, m, q), block(&dy, m, q + 1));
             let (mut left_2, mut right_2) = (vec![T::zero(); n * n], vec![T::zero(); n * n]);
             add_product(&mut left_2, &middle, &left, n, n, n);
             add_product(&mut right_2, &middle, &right, n, n, n);
-            let (sixth, twelfth) = (h[q] / 6.0, h[q] * h[q] / 12.0);
+            let (sixth, twelfth) = (h / 6.0, h * h / 12.0);
             let mut of_p = vec![T::zero(); n * k];
             if k > 0 {
                 let (left, right) = (block(&dp, m, q), block(&dp, m, q + 1));
@@ -372,7 +372,7 @@ impl<T: Field> Wrapped<'_, '_, T> {
                 add_product(&mut of_p, &middle, &change, n, n, k);
                 let middle = block(&dp_middle, m - 1, q);
                 for (i, r) in of_p.iter_mut().enumerate() {
-                    let middle = middle[i] + by(*r, 0.125 * h[q]);
+                    let middle = middle[i] + by(*r, 0.125 * h);
                     *r = by(left[i] + right[i] + by(middle, 4.0), -sixth);
                 }
             }
@@ -650,7 +650,7 @@ fn solve<T: Field>(
             load(&linalg::pinv(&store(a, &[n, n])?, None, None)?.0, &[n, n])
         };
         let one = |i: usize| {
-            if i % (n + 1) == 0 {
+            if i.is_multiple_of(n + 1) {
                 T::one()
             } else {
                 T::zero()

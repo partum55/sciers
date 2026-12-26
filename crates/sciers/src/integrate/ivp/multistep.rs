@@ -606,7 +606,7 @@ impl<T: Field> Newton<T> {
             Jacobian::Differences | Jacobian::BandDifferences(_) => None,
             _ => {
                 return Err(numers::Error::NotImplemented(
-                    "this method takes no sparse Jacobian".into(),
+                    "this method takes no sparse Jacobian",
                 ));
             }
         };
@@ -725,7 +725,7 @@ impl<T: Field> Newton<T> {
                     *old = h;
                 }
                 for (x, &d) in x.iter_mut().zip(over.iter()) {
-                    *x = *x * d;
+                    *x *= d;
                 }
             }
         }

@@ -574,7 +574,7 @@ impl<T: Field> Multistep<T> for Core<T> {
                 (h * high).sqrt()
             };
             let ratio = next / h;
-            if i >= 2 && i < 4 && ratio >= 2.0 {
+            if (2..4).contains(&i) && ratio >= 2.0 {
                 // The second derivative must be wrong, from rounding.
                 break;
             }

@@ -10,7 +10,7 @@ use sciers::integrate::{
 };
 
 use crate::bridge::{Arg, to_python};
-use crate::caller::Caller;
+use crate::caller::{Caller, values};
 use crate::error::to_py;
 
 /// A function of `t` and `y`, or of `y` and `t`, and of more arguments.
@@ -31,8 +31,7 @@ impl<'py> Function<'py> {
         let all: Vec<_> = first.into_iter().chain(self.args.iter()).collect();
         let r = self.f.call1(PyTuple::new(py, all)?)?;
         // What is not made of numbers has no type for an array; NumPy fails to convert it instead.
-        let r: PyResult<Arg> = r.extract();
-        r.map(|r| r.0).map_err(|e| {
+        values(&r).map_err(|e| {
             if e.is_instance_of::<PyTypeError>(py) {
                 PyValueError::new_err(e.value(py).to_string())
             } else {
@@ -216,8 +215,8 @@ fn odeint<'py>(
 }
 
 enum Inner {
-    Lsoda(Lsoda),
-    Vode(Vode),
+    Lsoda(Box<Lsoda>),
+    Vode(Box<Vode>),
 }
 
 /// The solvers `lsoda`, `vode` and `zvode`.
@@ -240,7 +239,7 @@ impl Multistep {
         let options = lsoda_options(limits, max_order_adams, max_order_bdf);
         let inner = Lsoda::new(&y0.0, t0, options).map_err(|e| to_py(py, e))?;
         Ok(Multistep {
-            inner: Inner::Lsoda(inner),
+            inner: Inner::Lsoda(Box::new(inner)),
         })
     }
 
@@ -272,7 +271,7 @@ impl Multistep {
         };
         let inner = Vode::new(&y0.0, t0, options).map_err(|e| to_py(py, e))?;
         Ok(Multistep {
-            inner: Inner::Vode(inner),
+            inner: Inner::Vode(Box::new(inner)),
         })
     }
 
