@@ -5,8 +5,8 @@ use numers::Array;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use sciers::interpolate::{
-    self, BSpline, Barycentric, Basis, Boundary, Derivatives, Extrapolate, FitStatus, GridMethod,
-    Kernel, Krogh, Lookup, NdSpline, PPoly, RbfOptions,
+    self, BSpline, Barycentric, Basis, Boundary, Derivatives, Extrapolate, GridMethod, Kernel,
+    Krogh, Lookup, NdSpline, PPoly, RbfOptions,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -299,28 +299,6 @@ fn lsq_spline(py: Python<'_>, x: Arg, y: Arg, t: Arg, k: usize, w: Arg) -> Objec
     })
 }
 
-/// The spline, the sum of squares and FITPACK's number for how the search ended.
-#[pyfunction]
-fn smooth_fit<'py>(
-    py: Python<'py>,
-    x: Arg,
-    y: Arg,
-    w: Arg,
-    ends: (f64, f64),
-    k: usize,
-    s: f64,
-) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, f64, i32)> {
-    let fit = run(py, || interpolate::smooth_fit(&x.0, &y.0, &w.0, ends, k, s))?;
-    let status = match fit.status {
-        FitStatus::Smoothed => 0,
-        FitStatus::Polynomial => -2,
-        FitStatus::Impossible => 2,
-        FitStatus::MaxIterations => 3,
-    };
-    let (t, c, _) = tck(py, fit.spline)?;
-    Ok((t, c, fit.residual, status))
-}
-
 #[pyfunction]
 fn smoothing_spline(py: Python<'_>, x: Arg, y: Arg, w: Arg, lam: Option<f64>) -> Tck<'_> {
     let s = run(py, || interpolate::smoothing_spline(&x.0, &y.0, &w.0, lam))?;
@@ -508,7 +486,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(ppoly_integrate, &m)?)?;
     m.add_function(wrap_pyfunction!(ppoly_solve, &m)?)?;
     m.add_function(wrap_pyfunction!(raise_degree, &m)?)?;
-    m.add_function(wrap_pyfunction!(smooth_fit, &m)?)?;
     m.add_function(wrap_pyfunction!(smoothing_spline, &m)?)?;
     Ok(m)
 }

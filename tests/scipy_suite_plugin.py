@@ -1242,6 +1242,35 @@ shgo.from_sciers = True
 scipy.optimize.shgo = scipy.optimize._shgo.shgo = shgo
 
 
+import scipy.interpolate._interpnd
+import scipy.interpolate._rbf
+
+# The private modules that tests take interpolators from, and what only those have.
+_interpnd = scipy.interpolate._interpnd
+sciers.interpolate._scattered.GradientEstimationWarning = _interpnd.GradientEstimationWarning
+_interpnd.estimate_gradients_2d_global = swapped(sciers.interpolate._scattered.estimate_gradients_2d_global,
+                                                 _interpnd.estimate_gradients_2d_global)
+for name in ("LinearNDInterpolator", "CloughTocher2DInterpolator"):
+    setattr(_interpnd, name, getattr(scipy.interpolate, name))
+scipy.interpolate._rbf.Rbf = scipy.interpolate.Rbf
+triangulations = {}
+
+
+def into(x, _into=into):
+    y = _into(x)
+    if isinstance(y, sciers.spatial.Delaunay) and y is not x:
+        triangulations[id(y)] = x
+    return y
+
+
+def out(x, _out=out):
+    """An interpolator gives back the very stand-in for a triangulation that it was made from, and sets of knots come one
+    after the other."""
+    if isinstance(x, types.GeneratorType):
+        return map(out, x)
+    return triangulations[id(x)] if id(x) in triangulations and triangulations[id(x)]._ours is x else _out(x)
+
+
 # -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
 # Lane B of the last batch adds its stand-ins here, above the next heading.
 import sciers.constants

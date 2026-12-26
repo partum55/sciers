@@ -9,6 +9,9 @@ All notable changes to this project will be documented in this file.
   signs instead of Qhull; `sampling_method` of `optimize.shgo` and `optimization="lloyd"` of `stats.qmc`.
 - `io` with `io.matlab`, `io.wavfile` and `io.arff`: MAT-files, Matrix Market, WAV, NetCDF 3, IDL, ARFF, Harwell-Boeing and
   Fortran files. Cells and structs of MATLAB and IDL come in an array class of its own, as numers has no objects.
+- `interpolate`: `LinearNDInterpolator`, `CloughTocher2DInterpolator`, `NearestNDInterpolator` and `griddata` in several
+  dimensions; the splines of two variables, on rectangles and spheres; `make_splrep`, `make_splprep`, `generate_knots` and
+  periodic smoothing splines; `AAA`, `FloaterHormannInterpolator`, `NdPPoly` and `Rbf`.
 
 ## [0.4.0] - 2026-12-26
 
