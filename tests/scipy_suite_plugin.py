@@ -157,7 +157,7 @@ SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "sign
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
            "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate",
            "stats.distributions", "constants", "fftpack", "io", "io.arff", "io.matlab", "io.wavfile", "datasets",
-           "linalg.blas", "linalg.interpolative")
+           "linalg.blas", "linalg.lapack", "linalg.interpolative")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1525,6 +1525,7 @@ def library(name, ours):
 
 
 library("blas", sciers.linalg.blas)
+library("lapack", sciers.linalg.lapack)
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------
 # The distributions lane adds its stand-ins here, above the next heading.

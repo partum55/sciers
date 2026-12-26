@@ -521,7 +521,7 @@ def gges(f, select, a, b, jobvsl=1, jobvsr=1, sort_t=0, ldvsl=None, ldvsr=None, 
     f.check(rows == n, "shape(a,0)==shape(a,1)", "a")
     b = f.matrix("b", b, n, n)[0]
     least = max(1, 8 * n, 6 * n + 16) if f.is_real else max(1, 2 * n)
-    lwork = f.whole("lwork", lwork, least)
+    lwork = f.whole("lwork", lwork, max(8 * n + 16, 1) if f.is_real else least)
     f.check(lwork == -1 or lwork >= least, "lwork>=MAX(1,MAX(8*n,6*n+16))||lwork==-1", "lwork", lwork)
     size = (lwork, 40 * n + 16)
     count = 10 if f.is_real else 9

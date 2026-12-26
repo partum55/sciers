@@ -413,11 +413,15 @@ impl<W: Wide> Coupled<'_, W> {
             .map(|i| c64::new(1.0 + (i % 7) as f64 / 7.0, 0.0))
             .collect();
         let mut largest = 0.0f64;
-        for step in 0..10 {
+        for step in 0..100 {
             let size = norm(&x);
             x.iter_mut().for_each(|x| *x /= size);
             apply(&mut x, step % 2 == 1);
+            let old = largest;
             largest = largest.max(norm(&x));
+            if step > 5 && largest <= 1.001 * old {
+                break;
+            }
         }
         1.0 / largest
     }

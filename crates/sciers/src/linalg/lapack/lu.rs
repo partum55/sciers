@@ -757,6 +757,10 @@ fn gtsv<T: Element>(args: &Args<'_>) -> Result<Out> {
             }
         }
     }
+    // An array that is longer comes back as long as it was.
+    let (old_dl, old_du) = (args.vec::<T>(0, 0)?, args.vec::<T>(2, 0)?);
+    dl.extend(old_dl.into_iter().skip(dl.len()));
+    du.extend(old_du.into_iter().skip(du.len()));
     Ok(Out::default()
         .vec(dl)?
         .vec(d)?

@@ -555,9 +555,12 @@ fn syconv<T: Element>(a: &mut Mat<T>, piv: &[i64], back: bool, e: &mut [T]) {
         blocks.iter().rev().for_each(|block| swap(a, block));
     }
     for &(k, two) in &blocks {
-        if two && !back {
-            e[k] = a[(k + 1, k)];
-            a[(k + 1, k)] = T::ZERO;
+        if two {
+            // Back, it takes `e`, which SciPy has as an output only: zeros.
+            std::mem::swap(&mut e[k], &mut a[(k + 1, k)]);
+        }
+        if two && back {
+            e[k] = T::ZERO;
         }
     }
     if !back {
