@@ -301,6 +301,7 @@ pub fn rotmg<T: Element + PartialOrd>(d1: T, d2: T, x1: T, y1: T) -> [T; 5] {
         h[2] = -y1.over(x1);
         h[3] = p2.over(p1);
         let u = one - h[3] * h[2];
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // also for a NaN
         if !(u > zero) {
             return none;
         }

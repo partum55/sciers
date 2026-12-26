@@ -1458,7 +1458,7 @@ class Routine:
     """A function of BLAS or LAPACK. Unlike a function, it is no method when a test keeps it in a class."""
 
     def __init__(self, ours):
-        self._ours = ours
+        self._ours, self.from_sciers = ours, True
 
     def __call__(self, *args, **kwargs):
         return out(self._ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))

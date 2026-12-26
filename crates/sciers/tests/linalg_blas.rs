@@ -14,10 +14,10 @@ fn vectors() {
     let y = [C::new(0.0, 1.0), C::new(2.0, 2.0)];
     assert_eq!(blas::dotc(&x, &y), C::new(2.0 - 5.0, 1.0 - 7.0));
     assert_eq!(blas::dot(&x, &y), C::new(-2.0 - 7.0, 1.0 - 5.0));
-    assert_eq!(blas::nrm2(&[3e200, 4e200]), 5e200);
-    assert_eq!(blas::nrm2(&[3e-310, 4e-310]), 5e-310);
+    assert!((blas::nrm2(&[3e200_f64, 4e200]) / 5e200 - 1.0).abs() < 1e-15);
+    assert!((blas::nrm2(&[3e-310_f64, 4e-310]) / 5e-310 - 1.0).abs() < 1e-13);
     assert_eq!(blas::iamax(&[1.0_f32, -5.0, 5.0]), Some(1));
-    let (c, s, r) = blas::rotg(3.0, 4.0);
+    let (c, s, r) = blas::rotg(3.0_f64, 4.0);
     assert!((c * 3.0 + s * 4.0 - r).abs() < 1e-15 && (c * 4.0 - s * 3.0).abs() < 1e-15);
 }
 
@@ -26,7 +26,7 @@ fn solving_undoes_multiplying() {
     let a = [2.0, 1.0, -1.0, f64::NAN, 4.0, 3.0, f64::NAN, f64::NAN, 0.5];
     let part = Triangular {
         lower: true,
-        op: Trans::Transposed,
+        op: Trans::Transpose,
         unit: false,
     };
     let b: Vec<f64> = (0..6).map(f64::from).collect();

@@ -357,7 +357,7 @@ pub fn sketch(a: &Array, mixing: Mixing<'_>) -> Result<Array> {
                 let at = step * m..(step + 1) * m;
                 if T::DTYPE.is_complex() {
                     let phases = &phases[at.clone()];
-                    x.iter_mut().zip(phases).for_each(|(x, p)| *x = *x * T::new(p[0], p[1]));
+                    x.iter_mut().zip(phases).for_each(|(x, p)| *x *= T::new(p[0], p[1]));
                 }
                 for (i, &[c, s]) in rotations[at.clone()][..m - 1].iter().enumerate() {
                     let (p, q) = (x[i], x[i + 1]);

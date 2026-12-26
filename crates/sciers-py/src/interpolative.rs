@@ -46,6 +46,7 @@ fn id_to_svd<'py>(
 
 /// The rank of a random transform of `a`, which is `None` if it is nearly full, and the transform.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 fn estimate_rank<'py>(
     py: Python<'py>,
     a: Arg,
