@@ -6,8 +6,8 @@ from typing import Any, Literal
 import numers as nm
 from numpy.typing import ArrayLike
 
-__all__ = ["coshm", "cosm", "expm_cond", "expm_frechet", "fractional_matrix_power", "funm", "hessenberg", "logm",
-           "ordqz", "qz", "rsf2csf", "schur", "signm", "sinhm", "sinm", "solve_continuous_are",
+__all__ = ["cdf2rdf", "coshm", "cosm", "expm_cond", "expm_frechet", "fractional_matrix_power", "funm", "hessenberg",
+           "logm", "ordqz", "qz", "rsf2csf", "schur", "signm", "sinhm", "sinm", "solve_continuous_are",
            "solve_continuous_lyapunov", "solve_discrete_are", "solve_discrete_lyapunov", "solve_lyapunov",
            "solve_sylvester", "sqrtm", "tanhm", "tanm"]
 
@@ -22,6 +22,7 @@ def hessenberg(a: ArrayLike, calc_q: bool = ..., overwrite_a: bool = ..., check_
 def schur(a: ArrayLike, output: _Output = ..., lwork: int | None = ..., overwrite_a: bool = ...,
           sort: _Sort | None = ..., check_finite: bool = ...) -> Any: ...
 def rsf2csf(T: ArrayLike, Z: ArrayLike, check_finite: bool = ...) -> tuple[nm.ndarray, nm.ndarray]: ...
+def cdf2rdf(w: ArrayLike, v: ArrayLike) -> tuple[nm.ndarray, nm.ndarray]: ...
 def qz(A: ArrayLike, B: ArrayLike, output: _Output = ..., lwork: int | None = ..., sort: None = ...,
        overwrite_a: bool = ..., overwrite_b: bool = ..., check_finite: bool = ...) -> tuple[nm.ndarray, ...]: ...
 def ordqz(A: ArrayLike, B: ArrayLike, sort: _Sort = ..., output: _Output = ..., overwrite_a: bool = ...,

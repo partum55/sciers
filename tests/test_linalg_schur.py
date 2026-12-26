@@ -610,3 +610,29 @@ def test_schur_of_a_complex_constant_matrix():
     a = np.full((25, 25), 1 + 1j)
     t, z = map(np.asarray, ours.schur(nm.asarray(a)))
     np.testing.assert_allclose(z @ t @ z.conj().T, a, atol=1e-12)
+
+
+@pytest.mark.parametrize("shape", [(1, 1), (5, 5), (0, 0), (3, 6, 6), (2, 0, 3, 3), (2, 3, 0, 0)])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_cdf2rdf(shape, dtype):
+    x = random(*shape, dtype=np.float64)
+    w, v = np.linalg.eig(x) if x.size else (np.empty(shape[:-1]), np.empty(shape))
+    if np.dtype(dtype).kind == "f":
+        w, v = w.real, v.real
+    elif w.dtype.kind == "f":
+        w = w.astype(complex)
+    w, v = w.astype(dtype if np.dtype(dtype).kind == w.dtype.kind else complex), v.astype(dtype)
+    for mine, theirs in zip(ours.cdf2rdf(w, v), sl.cdf2rdf(w, v), strict=True):
+        close(mine, theirs, rtol=tol(dtype))
+
+
+def test_cdf2rdf_errors():
+    eye = np.eye(3)
+    for w, v, message in [(1.0, eye, "at least 1D"), ([1.0], [1.0], "at least 2D"), ([1.0], eye[None], "exactly one"),
+                          ([1.0, 2.0], eye[:2], "square"), ([1.0, 2.0], eye, "same number"),
+                          ([1, 2, 1j], eye, "conjugate pairs"), ([1, np.nan, 1], eye, "infs or NaNs")]:
+        with pytest.raises(ValueError, match=message):
+            ours.cdf2rdf(w, v)
+    # Two in the stack, but not in one matrix.
+    with pytest.raises(ValueError, match="conjugate pairs"):
+        ours.cdf2rdf([[1, 2, 1j], [1, 2, -1j]], np.stack([eye, eye]))

@@ -1227,6 +1227,25 @@ def into(x, _into=into):
 
 # -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
 # Lane B of the last batch adds its stand-ins here, above the next heading.
+import sciers.constants
+import sciers.datasets
+import scipy.cluster.vq
+import scipy.constants
+
+# The numbers and the table too, and the same class of warnings.
+sciers.constants.ConstantWarning = scipy.constants.ConstantWarning
+for name in sciers.constants.__all__:
+    if not callable(value := getattr(sciers.constants, name)):
+        setattr(scipy.constants, name, value)
+# What fftpack only exports from NumPy was swapped in ``numpy.fft`` as well, where it should stay NumPy's.
+for name in ("fftfreq", "fftshift", "ifftshift"):
+    setattr(np.fft, name, getattr(np.fft._helper, name))
+# The tests call the function behind the deprecated one.
+theirs = sys.modules["scipy.cluster.vq._vq_impl"]
+theirs._py_vq = swapped(sciers.cluster.vq._py_vq, theirs._py_vq)
+# With ``pooch``, without which SciPy skips them, the tests of the data sets look for the files in its folder.
+if fetcher := sys.modules["scipy.datasets._fetchers"].data_fetcher:
+    fetcher.path = sciers.datasets._cache()
 
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------
