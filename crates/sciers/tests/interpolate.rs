@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use sciers::interpolate::{
     self, Barycentric, Basis, Boundary, Derivatives, Extrapolate, FitStatus, GridMethod, Kernel,
-    Krogh, Lookup, PPoly, Rbf, RbfOptions,
+    Krogh, Lookup, PPoly, Rbf, RbfOptions, SmoothOptions,
 };
 use sciers::{Array, Error};
 
@@ -119,7 +119,14 @@ proptest! {
     #[test]
     fn smooth_fits_reach_the_sum((x, y) in data(8), s in 0.1..3.0f64) {
         let (xs, ys, w) = (array(&x), array(&y), array(&vec![1.0; x.len()]));
-        let fit = interpolate::smooth_fit(&xs, &ys, &w, (x[0], x[x.len() - 1]), 3, s).unwrap();
+        let options = SmoothOptions {
+            ends: (x[0], x[x.len() - 1]),
+            k: 3,
+            s,
+            periodic: false,
+            most: None,
+        };
+        let fit = interpolate::smooth_fit(&xs, &ys, &w, &options, None).unwrap();
         let at = vec(&fit.spline.evaluate(&xs, 0, Extrapolate::No).unwrap());
         let sum: f64 = at.iter().zip(&y).map(|(a, b)| (a - b).powi(2)).sum();
         prop_assert!((sum - fit.residual).abs() < 1e-8);

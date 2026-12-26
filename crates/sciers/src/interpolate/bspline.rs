@@ -549,7 +549,7 @@ pub fn lsq_spline(x: &Array, y: &Array, t: &Array, k: usize, w: &Array) -> Resul
     }
     let n = t.len() - k - 1;
     with_number!(is_complex(y)?, T => {
-        let r = Triangle::fit(&x, &Rows::<T>::load(y)?, &t, k, &w, k + 1)?;
+        let r = Triangle::fit(&x, &Rows::<T>::load(y)?, &t, k, &w, k + 1, None)?;
         let c = store(r.solve()?.data, &[&[n], &y.shape()[1..]].concat())?;
         Ok(BSpline { t, c, k })
     })
@@ -564,7 +564,55 @@ pub(super) struct Triangle<T> {
     c: Rows<T>,
 }
 
+/// What a B-spline basis lacks to be a polynomial, rows with one element more than the degree has terms, and by what they
+/// are divided.
+pub(super) type Penalty<'a> = Option<(&'a [Vec<f64>], f64)>;
+
+/// Calls `add` with the first column, the elements and the right-hand sides of each equation for the coefficients of a
+/// spline: those of the data, and those of the penalty as soon as no later one starts before them. In this order no row
+/// of a triangle fills more than a band.
+pub(super) fn equations<T: Field>(
+    x: &[f64],
+    y: &Rows<T>,
+    t: &[f64],
+    k: usize,
+    w: &[f64],
+    penalty: Penalty,
+    mut add: impl FnMut(usize, Vec<f64>, Vec<T>),
+) -> Result<()> {
+    let (jumps, p) = penalty.unwrap_or((&[], 1.0));
+    let mut jumps = jumps.iter().enumerate().peekable();
+    let mut jump = |add: &mut dyn FnMut(usize, Vec<f64>, Vec<T>), before: usize| {
+        while let Some((from, row)) = jumps.next_if(|(from, _)| *from < before) {
+            let row = row.iter().map(|b| b / p).collect();
+            add(from, row, vec![T::zero(); y.width]);
+        }
+    };
+    for (i, (&x, &w)) in x.iter().zip(w).enumerate() {
+        let (from, mut h) = row(t, k, x, 0)?;
+        jump(&mut add, from);
+        h.iter_mut().for_each(|h| *h *= w);
+        add(from, h, y.row(i).iter().map(|&y| scale(y, w)).collect());
+    }
+    jump(&mut add, usize::MAX);
+    Ok(())
+}
+
 impl<T: Field> Triangle<T> {
+    /// For `n` unknowns, rows with room for `band` elements, and `width` right-hand sides.
+    pub fn new(n: usize, band: usize, width: usize) -> Result<Self> {
+        let mut r = Vec::new();
+        let size = n.saturating_mul(band);
+        r.try_reserve_exact(size)
+            .map_err(|_| Error::Memory(format!("Unable to allocate {size} numbers for the fit")))?;
+        r.resize(size, 0.0);
+        Ok(Triangle {
+            band,
+            r,
+            c: Rows::zeros(n, width),
+        })
+    }
+
     /// The least-squares problem for the coefficients of a spline, in a triangle whose rows have
     /// room for `band` elements.
     pub fn fit(
@@ -574,40 +622,34 @@ impl<T: Field> Triangle<T> {
         k: usize,
         w: &[f64],
         band: usize,
+        penalty: Penalty,
     ) -> Result<Self> {
-        let n = t.len() - k - 1;
-        let mut out = Triangle {
-            band,
-            r: vec![0.0; n * band],
-            c: Rows::zeros(n, y.width),
-        };
-        for (i, (&x, &w)) in x.iter().zip(w).enumerate() {
-            let (from, mut h) = row(t, k, x, 0)?;
-            h.iter_mut().for_each(|h| *h *= w);
-            out.add(from, h, y.row(i).iter().map(|&y| scale(y, w)).collect());
-        }
+        let mut out = Triangle::new(t.len() - k - 1, band, y.width)?;
+        equations(x, y, t, k, w, penalty, |from, h, rest| {
+            out.add(from, h, rest);
+        })?;
         Ok(out)
     }
 
-    /// Another equation: `h` from column `from` on, and its right-hand sides.
-    pub fn add(&mut self, from: usize, mut h: Vec<f64>, mut rest: Vec<T>) {
+    /// Another equation: `h` from column `from` on, and its right-hand sides. What is left of these after all unknowns
+    /// are taken out.
+    pub fn add(&mut self, from: usize, mut h: Vec<f64>, mut rest: Vec<T>) -> Vec<T> {
+        debug_assert!(h.len() <= self.band);
         h.resize(self.band, 0.0);
-        for at in from..self.r.len() / self.band {
-            // Take out the first element. What is left goes one column further each time.
-            if at > from {
-                h.rotate_left(1);
-                h[self.band - 1] = 0.0;
-            }
-            if h[0] == 0.0 {
-                if h.iter().all(|&h| h == 0.0) {
+        for (gone, at) in (from..self.r.len() / self.band).enumerate() {
+            // Take out the first of the elements that are left.
+            let left = &mut h[gone..];
+            if left[0] == 0.0 {
+                if left.iter().all(|&h| h == 0.0) {
                     break;
                 }
+                h.push(0.0);
                 continue;
             }
             let row = &mut self.r[at * self.band..][..self.band];
-            let norm = row[0].hypot(h[0]);
-            let (cos, sin) = (row[0] / norm, h[0] / norm);
-            for (r, h) in row.iter_mut().zip(&mut h) {
+            let norm = row[0].hypot(left[0]);
+            let (cos, sin) = (row[0] / norm, left[0] / norm);
+            for (r, h) in row.iter_mut().zip(left) {
                 (*r, *h) = (cos * *r + sin * *h, cos * *h - sin * *r);
             }
             for (c, y) in self.c.row_mut(at).iter_mut().zip(&mut rest) {
@@ -615,17 +657,43 @@ impl<T: Field> Triangle<T> {
                 *c = scale(old, cos) + scale(new, sin);
                 *y = scale(new, cos) - scale(old, sin);
             }
+            h.push(0.0);
         }
+        rest
+    }
+
+    /// The elements on the diagonal.
+    fn diagonal(&self) -> impl Iterator<Item = f64> {
+        self.r.iter().step_by(self.band).copied()
     }
 
     /// The sum of the elements on the diagonal.
     pub fn trace(&self) -> f64 {
-        self.r.iter().step_by(self.band).sum()
+        self.diagonal().sum()
+    }
+
+    /// The same with room for `band` elements in each row, which are not fewer.
+    pub fn widened(&self, band: usize) -> Result<Self> {
+        let mut out = Triangle::new(self.c.data.len() / self.c.width, band, self.c.width)?;
+        for (to, from) in (out.r.chunks_exact_mut(band)).zip(self.r.chunks_exact(self.band)) {
+            to[..self.band].copy_from_slice(from);
+        }
+        out.c = self.c.clone();
+        Ok(out)
+    }
+
+    /// The right-hand sides after all turns.
+    pub fn right(&self) -> &Rows<T> {
+        &self.c
     }
 
     /// The solution of the least-squares problem.
     pub fn solve(&self) -> Result<Rows<T>> {
-        let mut c = self.c.clone();
+        self.solve_for(self.c.clone())
+    }
+
+    /// The solution for other right-hand sides, which have the turns already.
+    pub fn solve_for(&self, mut c: Rows<T>) -> Result<Rows<T>> {
         let n = self.r.len() / self.band;
         for i in (0..n).rev() {
             let row = &self.r[i * self.band..][..self.band];
@@ -634,15 +702,132 @@ impl<T: Field> Triangle<T> {
                     "the points do not determine the spline with these knots".into(),
                 ));
             }
-            for j in 0..c.width {
-                let mut sum = c.row(i)[j];
-                for (a, &r) in row.iter().enumerate().take(n - i).skip(1) {
-                    sum -= scale(c.row(i + a)[j], r);
+            let (to, below) = c.data[i * c.width..].split_at_mut(c.width);
+            for (&r, below) in row[1..].iter().zip(below.chunks_exact(to.len().max(1))) {
+                if r != 0.0 {
+                    for (to, &x) in to.iter_mut().zip(below) {
+                        *to -= scale(x, r);
+                    }
                 }
-                c.row_mut(i)[j] = scale(sum, 1.0 / row[0]);
             }
+            to.iter_mut().for_each(|to| *to = scale(*to, 1.0 / row[0]));
         }
         Ok(c)
+    }
+}
+
+/// A solution of [`Triangle::solve_deficient`].
+pub(super) struct Solution {
+    pub c: Vec<f64>,
+    /// How much the sum of squares is larger than without unknowns being taken for dependent.
+    pub lost: f64,
+    pub rank: usize,
+}
+
+impl Triangle<f64> {
+    /// The solution for one right-hand side. Unknowns whose diagonal element is not above `eps` times the largest are taken
+    /// for dependent on the others, and the solution is then the one with the least norm.
+    pub fn solve_deficient(&self, eps: f64) -> Result<Solution> {
+        let (n, band) = (self.c.data.len(), self.band);
+        let limit = eps * self.diagonal().fold(0.0, f64::max);
+        if self.diagonal().all(|d| d > limit) {
+            let c = self.solve()?.data;
+            return Ok(Solution {
+                c,
+                lost: 0.0,
+                rank: n,
+            });
+        }
+        let mut a = self.clone();
+        let mut lost = 0.0;
+        // Rows with a small diagonal element go into those below. `at` are the numbers of the others among themselves.
+        let mut at = Vec::with_capacity(n);
+        let mut rank = 0;
+        for i in 0..n {
+            let row = &a.r[i * band..][..band];
+            if row[0] > limit {
+                at.push(Some(rank));
+                rank += 1;
+                continue;
+            }
+            at.push(None);
+            let left = a.add(i + 1, row[1..].to_vec(), vec![a.c.data[i]]);
+            lost += left[0] * left[0];
+        }
+        if rank == 0 {
+            return Ok(Solution {
+                c: vec![0.0; n],
+                lost,
+                rank,
+            });
+        }
+        let r = |i: usize, j: usize| a.r[i * band + j - i];
+        // The rows above `i` that have an element in column `i` and are kept, the nearest first.
+        let above = |i: usize| {
+            let rows = (i.saturating_sub(band - 1)..i).rev();
+            rows.filter_map(|j| Some((j, at[j]?)))
+        };
+        // The kept rows and columns are a triangle `b`; the other columns are rotated into it.
+        let mut b = vec![0.0; rank * band];
+        let mut v = vec![0.0; rank];
+        for i in 0..n {
+            if let Some(to) = at[i] {
+                b[to * band] = r(i, i);
+                v[to] = a.c.data[i];
+                above(i).for_each(|(j, row)| b[row * band + to - row] = r(j, i));
+            }
+        }
+        let mut kept = 0;
+        for i in 0..n {
+            if at[i].is_some() {
+                kept += 1;
+                continue;
+            }
+            // Of the rows kept - 1, kept - 2, ...
+            let mut h: Vec<f64> = above(i).map(|(j, _)| r(j, i)).collect();
+            h.resize(band, 0.0);
+            for column in (0..kept).rev() {
+                let first = h[0];
+                let others = column.min(band - 1);
+                if first != 0.0 {
+                    let d = &mut b[column * band];
+                    let norm = d.hypot(first);
+                    let (cos, sin) = (*d / norm, first / norm);
+                    *d = norm;
+                    for up in 1..=others {
+                        let x = &mut b[(column - up) * band + up];
+                        (*x, h[up]) = (cos * *x + sin * h[up], cos * h[up] - sin * *x);
+                    }
+                }
+                h[0] = 0.0;
+                h.rotate_left(1);
+            }
+        }
+        // `b b^T v = v`, and the solution is the transpose of the kept rows times `v`.
+        for i in (0..rank).rev() {
+            let sum: f64 = (1..band.min(rank - i))
+                .map(|j| b[i * band + j] * v[i + j])
+                .sum();
+            v[i] = (v[i] - sum) / b[i * band];
+        }
+        for i in 0..rank {
+            let sum: f64 = (1..band.min(i + 1))
+                .map(|j| b[(i - j) * band + j] * v[i - j])
+                .sum();
+            v[i] = (v[i] - sum) / b[i * band];
+        }
+        let c: Vec<f64> = (0..n)
+            .map(|i| {
+                let own = at[i].map_or(0.0, |row| r(i, i) * v[row]);
+                own + above(i).map(|(j, row)| r(j, i) * v[row]).sum::<f64>()
+            })
+            .collect();
+        for i in (0..n).filter(|&i| at[i].is_none()) {
+            let sum: f64 = (i + 1..n.min(i + band)).map(|j| c[j] * r(i, j)).sum();
+            let own = r(i, i) * c[i];
+            lost += own * (own - 2.0 * (a.c.data[i] - sum));
+        }
+        Ok(Solution { c, lost, rank })
     }
 }
 

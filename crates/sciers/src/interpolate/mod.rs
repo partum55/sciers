@@ -25,8 +25,11 @@ mod grid;
 mod lookup;
 mod ppoly;
 mod rbf;
+mod ring;
 mod scattered;
 mod smoothing;
+mod sphere;
+mod surface;
 
 pub use bernstein::{from_derivatives, raise_degree};
 pub use bspline::{
@@ -39,7 +42,12 @@ pub use lookup::{Lookup, lookup};
 pub use ppoly::{Basis, PPoly};
 pub use rbf::{Kernel, Rbf, RbfOptions, monomials};
 pub use scattered::{Scattered, estimate_gradients};
-pub use smoothing::{FitStatus, SmoothFit, smooth_fit, smoothing_spline};
+pub use smoothing::{
+    FitStart, FitStatus, SmoothFit, SmoothOptions, fit_with_knots, knot_sets, smooth_fit,
+    smoothing_spline,
+};
+pub use sphere::{Pole, sphere_fit, sphere_grid_fit};
+pub use surface::{Points, Surface, SurfaceFit, SurfaceKnots, grid_fit, surface_fit};
 
 use numers::{Array, Error, Result};
 
