@@ -485,8 +485,6 @@ def test_rbf(kernel):
 def test_not_implemented():
     x = np.linspace(0, 1, 9)
     calls = [
-        lambda: si.griddata(x[:, None], x, x), lambda: si.splrep(x, x * 0, per=1, s=1),
-        lambda: si.interpn((x, x), np.ones((9, 9)), [0.1, 0.1], "splinef2d"), lambda: si.splrep(x, x, task=1),
         lambda: si.interp1d(x, x, "what"),
     ]
     for f in calls:

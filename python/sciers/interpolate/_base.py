@@ -5,17 +5,18 @@ Interpolants are objects to call with new points; they hold ``numers.Array`` and
 
 import math as _math
 import warnings as _warnings
+from bisect import bisect_right as _bisect_right
 from operator import index as _index
 
 import numers as _nm
 
-from .._sciers import _interpolate
+from .._sciers import _interpolate, _interpolate_more
 from ..sparse import csr_array as _csr_array
 
 __all__ = ["Akima1DInterpolator", "BPoly", "BSpline", "BarycentricInterpolator", "CubicHermiteSpline", "CubicSpline",
            "InterpolatedUnivariateSpline", "KroghInterpolator", "LSQUnivariateSpline", "NdBSpline", "PPoly",
            "PchipInterpolator", "RBFInterpolator", "RegularGridInterpolator", "UnivariateSpline",
-           "barycentric_interpolate", "griddata", "insert", "interp1d", "interpn", "krogh_interpolate",
+           "barycentric_interpolate", "insert", "interp1d", "interpn", "krogh_interpolate",
            "make_interp_spline", "make_lsq_spline", "make_smoothing_spline", "pchip_interpolate", "spalde",
            "splantider", "splder", "splev", "splint", "splprep", "splrep", "sproot"]
 
@@ -658,7 +659,9 @@ def splrep(x, y, w=None, xb=None, xe=None, k=3, task=0, s=None, t=None, full_out
         raise TypeError("Lengths of the first three arguments (x,y,w) must be equal")
     if x.ndim != 1 or y.ndim != 1:
         raise ValueError("x and y must be 1-dimensional")
-    tck, fp, ier = _fit(x, y, w, xb, xe, k, task, s, t, per)
+    if t is not None:
+        task = -1
+    tck, fp, ier, _last["splrep"] = _fit(x, y, w, xb, xe, k, task, s, t, per, start=_go_on("splrep", task, k, m))
     return _fitted(tck, tck, fp, ier, full_output, quiet)
 
 
@@ -691,9 +694,24 @@ def splprep(x, w=None, u=None, ub=None, ue=None, k=3, task=0, s=None, t=None, fu
         t = t[k + 1:len(t) - k - 1] if task == -1 else None
     elif task == -1:
         raise TypeError("Knots must be given for task=-1")
-    (t, c, k), fp, ier = _fit(u, x.T, w, ub, ue, k, task, s, t, per)
+    nest = None if nest is None or nest < 0 else max(nest, 2 * k + 3)
+    (t, c, k), fp, ier, _last["splprep"] = _fit(u, x.T, w, ub, ue, k, task, s, t, per, nest,
+                                                _go_on("splprep", task, k, m))
     tcku = [t, [c[:len(t) - k - 1, j] for j in range(len(x))], k], u
     return _fitted((t, c, k), tcku, fp, ier, full_output, quiet)
+
+
+# What ``task=1`` goes on from: the knots of the last call, with its degree and number of points.
+_last = {}
+
+
+def _go_on(name, task, k, m):
+    if task != 1:
+        return None
+    if name not in _last:
+        raise TypeError("must call with task=1 only after call with task=0,-1")
+    start = _last[name]
+    return start[0] if start is not None and start[1:] == (k, m) else None
 
 
 _MESSAGES = {
@@ -701,10 +719,13 @@ _MESSAGES = {
     -1: "The spline is an interpolating spline (fp=0)",
     -2: "The spline is weighted least-squares polynomial of degree k.\nfp gives the upper bound fp0 for the smoothing "
         "factor s",
+    1: "The required storage space exceeds the available storage space.\nProbable causes: data (x,y) size is too small "
+       "or smoothing parameter\ns is too small (fp>s).",
     2: "A theoretically impossible result was found during the iteration\nprocess for finding a smoothing spline with "
        "fp = s: s too small. (abs(fp-s)/s>0.001)",
     3: "The maximal number of iterations maxit (set to 20 by the program)\nallowed for finding a smoothing spline with "
        "fp=s has been reached: s\ntoo small.\n(abs(fp-s)/s>0.001)",
+    5: "No more knots can be added because the additional knot would\ncoincide with an old one: s too small. (fp>s)",
 }
 
 
@@ -718,57 +739,63 @@ def _fitted(tck, result, fp, ier, full_output, quiet):
     return result
 
 
-def _fit(x, y, w, xb, xe, k, task, s, t, per):
-    """The spline, the weighted sum of squares of the distances and FITPACK's ``ier``."""
+def _fit(x, y, w, xb, xe, k, task, s, t, per, nest=None, start=None):
+    """The spline, the weighted sum of squares of the distances, FITPACK's ``ier`` and what ``task=1`` goes on from.
+    ``nest`` is the most knots there may be for ``s > 0``."""
     k, m = _index(k), len(x)
     if not 1 <= k <= 5:
         raise TypeError(f"Given degree of the spline (k={k}) is not supported. (1<=k<=5)")
     if m <= k:
         raise TypeError("m > k must hold")
-    if task == 1:
-        raise NotImplementedError("going on from the last call (task=1) is not implemented")
-    if task not in (-1, 0):
+    if task not in (-1, 0, 1):
         raise TypeError("task must be -1, 0 or 1")
     if task == -1 and t is None:
         raise TypeError("Knots must be given for task=-1")
     if per:
-        if t is not None or s > 0:
-            raise NotImplementedError("periodic splines are only implemented through all points (s=0)")
         y = _nm.concatenate((y[:-1], y[:1]))
-        if (x[1:] <= x[:-1]).any():
-            raise ValueError("Error on input data")
-        t, c, k = _interpolate.periodic_spline(x, y, k)
-        return (t, _nm.concatenate((c, _nm.zeros((k + 1, *c.shape[1:])))), k), 0.0, -1
+        xb = xe = None
     xb, xe = float(x[0] if xb is None else xb), float(x[-1] if xe is None else xe)
-    if not (xb <= x[0] and x[-1] <= xe and s >= 0) or (x[1:] < x[:-1]).any():
+    steps = _nm.diff(x)
+    if (not (xb <= x[0] and x[-1] <= xe and s >= 0) or (steps < 0).any()
+            or ((per or (s == 0 and t is None)) and (steps == 0).any()) or (per and (w[:-1] <= 0).any())):
         raise ValueError("Error on input data")
-    if t is not None:
-        t = _nm.asarray(t, dtype=float).ravel()
-        t = _nm.concatenate((_nm.full(k + 1, xb), t, _nm.full(k + 1, xe)))
-        _check_knots(x, t, k)
-        c = _interpolate.lsq_spline(x, y, t, k, w)
-        left = w * (_interpolate.bspline_evaluate((t.tolist(), c, k), x, 0, True) - y).T
-        fp, ier = float((left**2).sum()), 0
-    elif s > 0:
-        try:
-            t, c, fp, ier = _interpolate.smooth_fit(x, y, w, (xb, xe), k, float(s))
-        except _nm.linalg.LinAlgError as e:  # too few different points
-            raise ValueError("Error on input data") from e
-    else:
-        if (x[1:] == x[:-1]).any():
-            raise ValueError("Error on input data")
-        t = _interpolate.not_a_knot(x.tolist(), k)
-        t[:k + 1], t[len(t) - k - 1:] = xb, xe
-        none = [], _nm.zeros((0, *y.shape[1:]))
-        c, fp, ier = _interpolate.interp_spline(x, y, t, k, none, none), 0.0, -1
+    after = None
+    how = (xb, xe), k, 0.0 if t is not None else float(s), bool(per), nest
+    try:
+        if t is not None:
+            t = _nm.asarray(t, dtype=float).ravel()
+            t = _nm.concatenate((_nm.full(k + 1, xb), t, _nm.full(k + 1, xe)))
+            if per:
+                end = len(t) - k - 1
+                for j in range(1, k + 1):
+                    t[k - j], t[end + j] = t[end - j] - (xe - xb), t[k + j] + (xe - xb)
+            _check_knots(x, t, k, per)
+            t, c, fp, ier, _ = _interpolate_more.fit_with_knots(x, y, w, t, how)
+        elif s > 0:
+            t, c, fp, ier, after = _interpolate_more.smooth_fit(x, y, w, how, start)
+        elif per:
+            t, c, k = _interpolate.periodic_spline(x, y, k)
+            fp, ier = 0.0, -1
+        else:
+            t = _interpolate.not_a_knot(x.tolist(), k)
+            t[:k + 1], t[len(t) - k - 1:] = xb, xe
+            none = [], _nm.zeros((0, *y.shape[1:]))
+            c, fp, ier = _interpolate.interp_spline(x, y, t, k, none, none), 0.0, -1
+    except _nm.linalg.LinAlgError as e:  # too few different points
+        raise ValueError("Error on input data") from e
     # FITPACK's coefficients are as many as its knots.
-    return (t, _nm.concatenate((c, _nm.zeros((k + 1, *c.shape[1:])))), k), fp, ier
+    return (t, _nm.concatenate((c, _nm.zeros((k + 1, *c.shape[1:])))), k), fp, ier, after and (after, k, m)
 
 
-def _check_knots(x, t, k):
+def _check_knots(x, t, k, per=False):
     """That there are points for every B-spline (Schoenberg and Whitney)."""
     n = len(t) - k - 1
     x, t = x.tolist(), t.tolist()
+    if per:
+        if not (n <= len(x) + k - 1 and all(a < b for a, b in zip(t[k:n], t[k + 1:n + 1], strict=True))
+                and _is_covered(x, t, k)):
+            raise ValueError("Error on input data")
+        return
     ok = n <= len(x) and all(a < b for a, b in zip(t[k:n], t[k + 1:n + 1], strict=True))
     i = 0
     for j in range(n if ok else 0):
@@ -779,6 +806,24 @@ def _check_knots(x, t, k):
         i += 1
     if not ok:
         raise ValueError("Error on input data")
+
+
+def _is_covered(x, t, k):
+    """Whether, from some point on around the period, each B-spline has a point of its own."""
+    m, n, period = len(x) - 1, len(t) - k - 1, t[len(t) - k - 1] - t[k]
+    x = x[:m] + [v + period for v in x]
+    for first in range(_bisect_right(x, t[k]), 2 * m):
+        if x[first] >= t[2 * k + 1]:
+            return False
+        i = first
+        for j in range(k, n):
+            i = max(i, _bisect_right(x, t[j]))
+            if i >= first + m or x[i] >= t[j + k + 1]:
+                break
+            i += 1
+        else:
+            return True
+    return False
 
 
 def splev(x, tck, der=0, ext=0):
@@ -939,7 +984,7 @@ class UnivariateSpline:
     def _solve(self, s, t=None):
         x, y, w, xb, xe, k = self._points
         try:
-            self._eval_args, self._residual, ier = _fit(x, y, w, xb, xe, k, 0, s, t, False)
+            self._eval_args, self._residual, ier, _ = _fit(x, y, w, xb, xe, k, 0, s, t, False)
         except TypeError as e:
             raise ValueError(str(e)) from e
         if ier > 0:
@@ -1380,7 +1425,7 @@ class RegularGridInterpolator:
 def interpn(points, values, xi, method="linear", bounds_error=True, fill_value=_nm.nan):
     """The values at ``xi`` of a ``RegularGridInterpolator``."""
     if method == "splinef2d":
-        raise NotImplementedError("the method 'splinef2d' is not implemented")
+        return _spline_2d(points, values, xi, bounds_error, fill_value)
     if method not in RegularGridInterpolator._ALL_METHODS:
         raise ValueError("interpn only understands the methods 'linear', 'nearest', 'slinear', 'cubic', 'quintic', "
                          f"'pchip', and 'splinef2d'. You provided {method}.")
@@ -1389,6 +1434,34 @@ def interpn(points, values, xi, method="linear", bounds_error=True, fill_value=_
         raise ValueError(f"The requested sample points xi have dimension {xi.shape[-1]}, but this "
                          f"RegularGridInterpolator has dimension {ndim}")
     return RegularGridInterpolator(points, values, method=method, bounds_error=bounds_error, fill_value=fill_value)(xi)
+
+
+def _spline_2d(points, values, xi, bounds_error, fill_value):
+    from ._surfaces import RectBivariateSpline
+
+    values = _nm.asarray(values)
+    if values.ndim > 2:
+        raise ValueError("The method splinef2d can only be used for 2-dimensional input data")
+    if values.dtype.kind == "c":
+        raise ValueError("The method splinef2d does not support complex values")
+    if not bounds_error and fill_value is None:
+        raise ValueError("The method splinef2d does not support extrapolation.")
+    if len(points) != 2:
+        raise ValueError(f"There are {len(points)} point arrays, but values has {values.ndim} dimensions")
+    xi = _coordinates(xi, 2)
+    if xi.shape[-1] != 2:
+        raise ValueError(f"The requested sample points xi have dimension {xi.shape[-1]}, but this RegularGridInterpolator "
+                         "has dimension 2")
+    grid = [_nm.asarray(p, dtype=float) for p in points]
+    inside = _nm.ones(xi.shape[:-1], dtype=bool)
+    for i, p in enumerate(grid):
+        within = (p[0] <= xi[..., i]) & (xi[..., i] <= p[-1])
+        if bounds_error and not within.all():
+            raise ValueError(f"One of the requested xi is out of bounds in dimension {i}")
+        inside &= within
+    out = _nm.full(inside.shape, fill_value, dtype=float)
+    out[inside] = RectBivariateSpline(*grid, values).ev(xi[..., 0][inside], xi[..., 1][inside])
+    return out
 
 
 class NdBSpline:
@@ -1479,12 +1552,6 @@ class NdBSpline:
             columns, width = columns.reshape(n, -1), width * one.shape[1]
         indptr = _nm.arange(n + 1, dtype=_nm.int64) * values.shape[1]
         return _csr_array((values.ravel(), columns.ravel(), indptr), shape=(n, width))
-
-
-def griddata(points, values, xi, method="linear", fill_value=_nm.nan, rescale=False):
-    """Interpolation from scattered points: not implemented, as it needs a Delaunay triangulation."""
-    raise NotImplementedError("griddata is not implemented: there is no Delaunay triangulation yet. RBFInterpolator "
-                              "takes scattered points.")
 
 
 # Radial basis functions

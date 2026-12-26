@@ -370,6 +370,13 @@ have not stopped. They take SciPy's steps, and give its statuses and counts of e
 | `UnivariateSpline`, `InterpolatedUnivariateSpline`, `LSQUnivariateSpline` | by `BSpline` and `smooth_fit` | yes |
 | `interp1d`, `KroghInterpolator`, `BarycentricInterpolator` and their functions | yes | yes |
 | `RegularGridInterpolator`, `interpn`, `RBFInterpolator` | yes | yes |
+| `make_splrep`, `make_splprep`, `generate_knots` | `fit_with_knots`, `knot_sets` | yes |
+| `griddata`, `LinearNDInterpolator`, `CloughTocher2DInterpolator`, `NearestNDInterpolator` | `Scattered`, `estimate_gradients` | yes |
+| `SmoothBivariateSpline`, `LSQBivariateSpline`, `RectBivariateSpline`, `BivariateSpline`, `bisplrep`, `bisplev` | `surface_fit`, `grid_fit`, `Surface` | yes |
+| `SmoothSphereBivariateSpline`, `LSQSphereBivariateSpline`, `RectSphereBivariateSpline` | `sphere_fit`, `sphere_grid_fit`, `Surface` | yes |
+| `AAA`, `FloaterHormannInterpolator` | `aaa`, `floater_hormann`, `Rational` | yes |
+| `NdPPoly` | `NdPPoly` | yes |
+| `Rbf`; `interp2d`, which only raises `NotImplementedError` as in SciPy | no | yes |
 
 ### Differences
 
@@ -381,12 +388,23 @@ have not stopped. They take SciPy's steps, and give its statuses and counts of e
 - **`BSpline.integrate`** works for complex coefficients, and without extrapolation the spline is 0 outside its knots.
 - **`BarycentricInterpolator.add_xi`** is right for an even number of old points, where SciPy 1.18 mixes up signs.
 - **`RegularGridInterpolator`** of integers with descending points does not cut off fractions.
-
-### Not yet implemented
-
-`griddata` and the interpolators of scattered points in several dimensions; periodic `splrep` and `splprep` with `s > 0`
-or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `generate_knots`, `NdPPoly`, `AAA`,
-`FloaterHormannInterpolator`, `Rbf` and the splines of two variables.
+- **`LinearNDInterpolator` and `CloughTocher2DInterpolator`** find points on the edge of the hull inside. SciPy gives NaN for
+  some of them, and its tests expect that.
+- **`task=1`** of `splrep`, `splprep` and `bisplrep` goes on from the knots of the last call. SciPy 1.18 raises
+  `UnboundLocalError` for the first two and an error about its workspace for `bisplrep`. After `task=-1`, or with other
+  numbers of points or degrees, it starts anew. `bisplrep` with `task=-1` works; SciPy 1.18 raises an error or crashes for it.
+- **`bisplrep`** has no limit from integers of 32 bits, so there is no `OverflowError` for many points, which a test of SciPy's
+  expects.
+- **`make_splrep` and `generate_knots`** with `bc_type="periodic"` that stop at `nest` knots still repeat at the ends. SciPy's
+  last set of knots there does not, and its spline jumps.
+- **`RectSphereBivariateSpline`** with `pole_continuity` and `s > 0` is what SciPy finds in memory that is all zeros. SciPy 1.18
+  reads some that it has not set, and gives other splines or NaN from call to call.
+- **Data that a fit cannot use** (NaN, infinities, weights of 0 for a surface, points outside `bbox`) raise `ValueError` for
+  all splines of two variables. SciPy's `SmoothBivariateSpline` and `LSQBivariateSpline` warn and hold numbers without a
+  sense.
+- **`RectBivariateSpline`** with an odd degree changes only the knots along the axis that has as many as there can be; FITPACK
+  then overwrites those of the other axis too.
+- **`AAA`** takes a column of zeros in its matrix as such, where SciPy divides by its norm.
 
 ## `special`
 
