@@ -2,6 +2,7 @@
 //!
 //! `rotg`, `rotmg` and `rotm` follow those of the reference BLAS 3.12.1.
 
+use super::level2::add;
 use super::{Element, simd};
 
 /// How many elements the loops that sum take at once, so that the compiler can use vector registers.
@@ -61,45 +62,70 @@ fn same_length<T>(x: &[T], y: &[T]) {
 pub fn axpy<T: Element>(a: T, x: &[T], y: &mut [T]) {
     same_length(x, y);
     if a != T::ZERO {
-        simd(|| y.iter_mut().zip(x).for_each(|(y, &x)| *y += a * x));
+        simd(
+            #[inline(always)]
+            || add(a, x, y),
+        );
     }
 }
 
 /// `x *= a`.
 pub fn scal<T: Element>(a: T, x: &mut [T]) {
-    simd(|| x.iter_mut().for_each(|x| *x = a * *x));
+    simd(
+        #[inline(always)]
+        || x.iter_mut().for_each(|x| *x = a * *x),
+    );
 }
 
 /// `x *= a` for a real `a`: `csscal` and `zdscal`.
 pub fn scal_real<T: Element>(a: T::Real, x: &mut [T]) {
-    simd(|| {
-        x.iter_mut()
-            .for_each(|x| *x = T::new(a * x.re(), a * x.im()));
-    });
+    simd(
+        #[inline(always)]
+        || {
+            x.iter_mut()
+                .for_each(|x| *x = T::new(a * x.re(), a * x.im()));
+        },
+    );
 }
 
 /// The sum of `x[i] * y[i]`: `dot`, and `dotu` of complex numbers.
 pub fn dot<T: Element>(x: &[T], y: &[T]) -> T {
     same_length(x, y);
-    simd(|| product(x, y, false))
+    simd(
+        #[inline(always)]
+        || product(x, y, false),
+    )
 }
 
 /// The sum of `x[i].conj() * y[i]`.
 pub fn dotc<T: Element>(x: &[T], y: &[T]) -> T {
     same_length(x, y);
-    simd(|| product(x, y, true))
+    simd(
+        #[inline(always)]
+        || product(x, y, true),
+    )
+}
+
+/// Factors that bring `largest`, which is finite and not 0, near 1. Their product is a power of two, by which nothing
+/// loses digits, and too large for one factor if `largest` is denormal.
+pub(crate) fn to_one(largest: f64) -> [f64; 2] {
+    let k = -largest.log2().floor() as i32;
+    [2f64.powi(k / 2), 2f64.powi(k - k / 2)]
 }
 
 /// The Euclidean norm, without overflow or underflow on the way.
 pub fn nrm2<T: Element>(x: &[T]) -> T::Real {
     let squares = |scale: [f64; 2]| {
-        simd(|| {
-            sum::<T, f64>(x, x, |x, _| {
-                let (re, im): (f64, f64) = (x.re().into(), x.im().into());
-                let (re, im) = (re * scale[0] * scale[1], im * scale[0] * scale[1]);
-                re * re + im * im
-            })
-        })
+        simd(
+            #[inline(always)]
+            || {
+                sum::<T, f64>(x, x, |x, _| {
+                    let (re, im): (f64, f64) = (x.re().into(), x.im().into());
+                    let (re, im) = (re * scale[0] * scale[1], im * scale[0] * scale[1]);
+                    re * re + im * im
+                })
+            },
+        )
     };
     let s = squares([1.0; 2]);
     // Squares that underflow are less than 1e-307 each, too little to be seen in this.
@@ -113,10 +139,7 @@ pub fn nrm2<T: Element>(x: &[T]) -> T::Real {
     if largest == 0.0 || largest.is_infinite() {
         return T::Real::round(largest, 0.0);
     }
-    // To a largest number near 1, by a power of two, which loses no digits. For denormal numbers it is too large for
-    // one factor.
-    let k = -largest.log2().floor() as i32;
-    let scale = [2f64.powi(k / 2), 2f64.powi(k - k / 2)];
+    let scale = to_one(largest);
     T::Real::round(squares(scale).sqrt() / scale[0] / scale[1], 0.0)
 }
 
@@ -128,7 +151,10 @@ fn magnitude<T: Element>(x: T) -> T::Real {
 
 /// The sum of the magnitudes, `|re| + |im|` for complex numbers.
 pub fn asum<T: Element>(x: &[T]) -> T::Real {
-    simd(|| sum(x, x, |x, _| magnitude(x)))
+    simd(
+        #[inline(always)]
+        || sum(x, x, |x, _| magnitude(x)),
+    )
 }
 
 /// Where the first of the elements of the largest magnitude is, `|re| + |im|` for complex numbers.
@@ -340,11 +366,14 @@ pub fn rotm<T: Element>(x: &mut [T], y: &mut [T], param: [T::Real; 5]) {
 /// `(x, y) = (h11 * x + h12 * y, h21 * x + h22 * y)`.
 fn rotate<T: Element>(x: &mut [T], y: &mut [T], [h11, h12, h21, h22]: [T::Real; 4]) {
     same_length(x, y);
-    simd(|| {
-        for (x, y) in x.iter_mut().zip(y) {
-            let (a, b) = (*x, *y);
-            *x = T::new(h11 * a.re() + h12 * b.re(), h11 * a.im() + h12 * b.im());
-            *y = T::new(h21 * a.re() + h22 * b.re(), h21 * a.im() + h22 * b.im());
-        }
-    });
+    simd(
+        #[inline(always)]
+        || {
+            for (x, y) in x.iter_mut().zip(y) {
+                let (a, b) = (*x, *y);
+                *x = T::new(h11 * a.re() + h12 * b.re(), h11 * a.im() + h12 * b.im());
+                *y = T::new(h21 * a.re() + h22 * b.re(), h21 * a.im() + h22 * b.im());
+            }
+        },
+    );
 }

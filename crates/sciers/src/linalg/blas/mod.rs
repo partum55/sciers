@@ -37,7 +37,7 @@
 //! - **The tests** call each name of `FAMILIES` with random arguments and compare with SciPy: `tests/test_linalg_blas.py`.
 
 mod element;
-mod level1;
+pub(super) mod level1;
 mod level2;
 mod level3;
 

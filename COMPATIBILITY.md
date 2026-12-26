@@ -57,7 +57,8 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 
 ### Not yet implemented
 
-The `blas` and `lapack` modules.
+The `lapack` module and `get_lapack_funcs`. For `blas` and `interpolative` see [`linalg.blas`](#linalgblas) and
+[`linalg.interpolative`](#linalginterpolative).
 
 ### Structured matrices and the updates of factorizations
 
@@ -132,6 +133,57 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
   1e12, the residual is 80 times SciPy's.
 - **`eig` and `svd` agree with LAPACK to rounding, not to the last digit**, so where SciPy's own tests ask for exactly
   equal arrays or a few units in the last place (`eigs` and `eigsh` with `k` near `n`, one test of `svds`), they fail.
+
+## `linalg.blas`
+
+All 150 functions of SciPy's 59 families, by their names, with SciPy's signatures, defaults and checks.
+
+| SciPy | Rust (`sciers::linalg::blas`) | Python (`sciers.linalg.blas`) |
+| --- | --- | --- |
+| the functions on vectors, such as `daxpy`, `zdotc`, `drotmg`, `idamax` | `axpy`, `dot`, `dotc`, `nrm2`, `asum`, `iamax`, `scal`, `scal_real`, `rot`, `rotg`, `rotm`, `rotmg` | yes |
+| of a matrix and vectors, such as `dgemv`, `zhbmv`, `dtpsv` | `gemv`, `gbmv`, `ger`, `gerc`; `symv`, `hemv`, `syr`, `her`, `syr2`, `her2`, `trmv`, `trsv` of a `Triangle` that is full, banded or packed | yes |
+| of matrices, such as `dgemm`, `zherk`, `strsm` | `gemm`, `symm`, `hemm`, `syrk`, `herk`, `syr2k`, `her2k`, `trmm`, `trsm` | yes |
+| all of them by name | `call`, `names` | `get_blas_funcs`, `find_best_blas_type` |
+
+### Differences
+
+- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored, and so do `axpy`, `swap` and `copy`, which
+  write to their arguments in SciPy without being asked, only give their results.
+- **`error` is a public class.** It is raised where SciPy raises `_fblas.error`, for the same conditions, and its messages
+  name the condition, the argument and the value as SciPy's do. SciPy's class has no public name.
+- **Arguments that the library refuses are an `error`** too: `trans=1` of `herk` and `her2k`, `trans=2` of `syrk` and
+  `syr2k` of complex matrices, matrices whose sizes do not fit each other in `syr2k` and `her2k`, and `gbmv` with less rows
+  than `kl + ku + 1`. There SciPy's OpenBLAS prints a message and the result is not computed.
+- **Functions for 64-bit sizes are always there.** `ilp64` only chooses the `int_dtype` and `module_name` that the function
+  objects have; every function takes arrays of any size.
+- **NaNs and infinities** in the matrices of `gemm`, `symm`, `trmm` and the like reach the result also where the other factor
+  is 0, as they do in OpenBLAS for some sizes. `beta=0` and `alpha=0` do not read what they multiply, and triangles that are
+  not used are never read.
+- **Empty vectors in `ger`** are taken; SciPy's reads outside of them.
+- **Lists with complex numbers for a real function** give a `ComplexWarning`, as arrays do, not a `TypeError`. `longdouble`,
+  strings and `None` are a `TypeError`.
+- **A call takes some 6 to 12 microseconds** more than SciPy's 0.1 to 1, as arrays are converted to those of `numers`, so
+  work on small arrays is better written with array operations.
+
+## `linalg.interpolative`
+
+| SciPy | Rust (`sciers::linalg::interpolative`) | Python (`sciers.linalg.interpolative`) |
+| --- | --- | --- |
+| `interp_decomp` | `interp_decomp`, for operators with `row_space`, for random sampling with `sketch` and `estimate_rank` | yes |
+| `reconstruct_interp_matrix`, `id_to_svd`, `estimate_spectral_norm` | `interp_matrix`, `id_to_svd`, `estimate_spectral_norm` | yes |
+| `reconstruct_matrix_from_id`, `reconstruct_skel_matrix`, `svd`, `estimate_rank`, `estimate_spectral_norm_diff` | made of the above | yes |
+
+For the same seed the random numbers are SciPy's.
+
+### Differences
+
+- **Matrices of one or two rows** work. SciPy raises `IndexError` for them, unless `rand=False` or a rank is given.
+- **A rank above `min(A.shape)`** is a `ValueError` in `interp_decomp` as in `svd`, for operators too, and so are empty
+  matrices and an `idx` that is no permutation.
+- **`proj` of a matrix whose rank is lower than asked for** is finite.
+- **Matrices of very large or small numbers** are scaled. SciPy finds a wrong rank where the squares of their elements
+  overflow or underflow.
+- **Of columns that are equally far from the others**, another one can come first in `idx`, as rounding decides.
 
 ## `optimize`
 

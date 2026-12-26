@@ -156,7 +156,8 @@ def solver(ours):
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
            "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate",
-           "stats.distributions", "constants", "fftpack", "io", "io.arff", "io.matlab", "io.wavfile", "datasets")
+           "stats.distributions", "constants", "fftpack", "io", "io.arff", "io.matlab", "io.wavfile", "datasets",
+           "linalg.blas", "linalg.interpolative")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1451,6 +1452,50 @@ scipy.io.readsav = filling(scipy.io.readsav, "idict", 1)
 for m in (scipy.io, scipy.io.matlab, sys.modules["scipy.io.matlab._mio"]):
     m.loadmat, m.savemat = filling(m.loadmat, "mdict", 1), savemat
 
+
+
+class Routine:
+    """A function of BLAS or LAPACK. Unlike a function, it is no method when a test keeps it in a class."""
+
+    def __init__(self, ours):
+        self._ours = ours
+
+    def __call__(self, *args, **kwargs):
+        return out(self._ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+
+    def __getattr__(self, name):
+        x = getattr(self._ours, name)
+        return np.dtype(x.str) if isinstance(x, numers.dtype) else x
+
+
+ROUTINES = {}
+
+
+def out(x, _out=out):
+    if isinstance(x, sciers.linalg._f2py.Routine):
+        return ROUTINES.setdefault(x, Routine(x))
+    return _out(x)
+
+
+def library(name, ours):
+    """New modules in place of ``scipy.linalg.<name>`` and the two behind it. SciPy's own code keeps the old ones, whose
+    functions write to the arrays that it gives them."""
+    old = getattr(scipy.linalg, name)
+    modules = {}
+    for suffix, table in zip(("", "_64"), ours._ROUTINES, strict=True):
+        key = f"_f{name}{suffix}"
+        modules[key] = types.ModuleType(f"scipy.linalg.{key}")
+        vars(modules[key]).update({f: out(routine) for f, routine in table.items()})
+        setattr(modules[key], f"_{key}_error", ours.error)
+    new = types.ModuleType(old.__name__, old.__doc__)
+    vars(new).update({k: v for k, v in vars(old).items() if not k.startswith("__")}, HAS_ILP64=True, **modules)
+    vars(new).update({k: v for k, v in vars(modules[f"_f{name}"]).items() if not k.startswith("_")})
+    for key, module in {name: new, **modules}.items():
+        sys.modules[f"scipy.linalg.{key}"] = module
+        setattr(scipy.linalg, key, module)
+
+
+library("blas", sciers.linalg.blas)
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------
 # The distributions lane adds its stand-ins here, above the next heading.

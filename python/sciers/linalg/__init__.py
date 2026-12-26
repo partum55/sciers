@@ -4,7 +4,7 @@ Arguments are anything ``numers.asarray`` takes, and results are ``numers.Array`
 accepted and change nothing: inputs are never written to.
 """
 
-from . import _base, _schur, _structured, blas
+from . import _base, _schur, _structured
 from ._base import *
 from ._schur import *
 from ._structured import *

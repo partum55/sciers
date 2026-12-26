@@ -24,6 +24,7 @@ pub mod blas;
 pub(crate) mod decomp;
 mod expm;
 pub(crate) mod factor;
+pub mod interpolative;
 mod schur;
 mod structured;
 

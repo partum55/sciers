@@ -4,12 +4,11 @@ import inspect
 
 import numpy as np
 import pytest
-import scipy.linalg.blas as theirs
-from scipy.linalg import _fblas
-
 import sciers.linalg
 import sciers.linalg.blas as ours
+import scipy.linalg.blas as theirs
 from sciers._sciers import _blas
+from scipy.linalg import _fblas
 
 NAMES = list(_blas.names())
 SIZES = 1, 2, 3, 7, 40
@@ -125,6 +124,8 @@ def arguments(name, family, code, seed):
     if family in ("spr", "hpr", "spr2", "hpr2"):
         two = family[-1] == "2"
         ap = d.array(n * (n + 1) // 2 + d.flag())
+        if name in ("cspr", "zspr"):  # with a negative increment, OpenBLAS reads what is not the vector's
+            at_x["incx"] = abs(at_x["incx"])
         return ((n, alpha, x, y, ap) if two else (n, alpha, x, ap)), {"lower": lower, **at_x, **(at_y if two else {})}
     k = d.size()
     if family == "gemm":
@@ -193,7 +194,7 @@ def test_names_and_signatures():
 def outcome(function, args, named):
     try:
         return function(*args, **named)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return type(e).__name__ if type(e).__name__ in ("error", "TypeError", "ValueError") else e
 
 
@@ -214,7 +215,7 @@ def test_checks():
         ("dspmv", (2, 1, [1, 2], v), {}), ("dspmv", (-1, 1, v, v), {}), ("dspr", (0, 1, v, v), {}),
         ("dtrmv", (a, v), {"trans": 3}), ("dtrsv", (a, v), {"trans": 3}), ("dtrsv", (a, v), {"diag": 2}),
         ("dtbsv", (1, a, v), {}), ("dtbsv", (-1, a, v), {}), ("dger", (1, v, w), {"incx": 2}),
-        ("dger", (1, v, w), {"a": a}), ("dger", (1, [], v), {}), ("dsyr", (1, v), {"n": 4}), ("dsyr", (1, v), {"n": 0}),
+        ("dger", (1, v, w), {"a": a}), ("dsyr", (1, v), {"n": 4}), ("dsyr", (1, v), {"n": 0}),
         ("dsyr", (1, []), {}), ("dsyr2", (1, v, w), {}), ("dsyr2", (1, v, w), {"n": 3}),
         ("dgemm", (1, a, a[:2]), {}), ("dgemm", (1, a, a[:2]), {"trans_b": 1}), ("dgemm", (1, a, a), {"c": a[:2]}),
         ("dgemm", (1, np.zeros((2, 0)), np.zeros((0, 3))), {}), ("dgemm", (1, np.zeros((0, 2)), np.zeros((2, 3))), {}),
@@ -238,6 +239,9 @@ def test_checks():
         ours.ddot(v, v, n=4)
     with pytest.raises(ours.error, match="failed for 3rd argument x"):
         ours.dgemv(1, a, w)
+    assert ours.dger(1, [], v).shape == (0, 3)  # SciPy's reads what is not there
+    x = np.array([1 + 1j, 2 - 1j, 3j])
+    same(ours.zspr(3, 2, x, np.zeros(6), incx=-1), _fblas.zspr(3, 2, x[::-1], np.zeros(6)), 1e-14)
     # What SciPy's functions do nothing for, with a message of the library.
     with pytest.raises(ours.error):
         ours.zherk(1, a, trans=1)
@@ -278,8 +282,8 @@ def test_what_is_not_read():
     assert all(np.isfinite(np.asarray(r)).all() for r in finite)
 
     # The diagonal of a hermitian matrix is real, whatever is there.
-    h = (a + 1j * nan * np.eye(3)).astype(complex)
-    h[~np.eye(3, dtype=bool)] = a[~np.eye(3, dtype=bool)]
+    h = a.astype(complex)
+    np.fill_diagonal(h.imag, nan)
     for r in (ours.zhemv(1, h, x), ours.zhemm(1, h, a)):
         assert np.isfinite(np.asarray(r)).all()
     for r in (ours.zher(1, x, a=h), ours.zher2(1, x, x, a=h), ours.zherk(1, a, beta=1, c=h),
@@ -293,7 +297,8 @@ def test_scale():
         info = np.finfo(t)
         for big in (info.max / 4, info.max / 1e3, info.tiny, info.smallest_subnormal * 8, 1.0):
             x = np.full(7, big, t)
-            np.testing.assert_allclose(getattr(ours, name)(x), np.sqrt(np.longdouble(7)) * np.longdouble(big), rtol=1e-6)
+            np.testing.assert_allclose(getattr(ours, name)(x), np.sqrt(np.longdouble(7)) * np.longdouble(big), rtol=1e-6,
+                                       atol=info.smallest_subnormal)
     assert ours.dnrm2([0.0, 0.0]) == 0
     assert ours.dnrm2([1.0, -np.inf]) == np.inf
     assert np.isnan(ours.dnrm2([np.inf, np.nan]))

@@ -2,11 +2,13 @@
 //!
 //! What has a triangle, dense, banded or packed, goes through [`Triangle`]: one function computes with all three.
 
+use std::array::from_fn;
 use std::ops::Range;
 
-use super::level1::product;
+use super::level1::{axpy, product};
 use super::{Element, simd};
 use crate::linalg::Trans;
+use crate::par;
 
 /// Where the elements of one triangle of a matrix are, column by column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,40 +128,81 @@ pub fn gemv<T: Element>(
     if alpha == T::ZERO {
         return;
     }
-    if op != Trans::No {
-        let conj = op == Trans::Adjoint;
-        simd(|| {
-            for (y, a) in y.iter_mut().zip(a.chunks_exact(m)) {
-                *y += alpha * product(a, x, conj);
-            }
-        });
-        return;
-    }
-    // Four columns at a time, since every pass reads and writes `y`; and a part of the rows that fits the cache.
-    const ROWS: usize = 2048;
-    simd(|| {
-        for (part, y) in y.chunks_mut(ROWS).enumerate() {
-            let rows = part * ROWS..part * ROWS + y.len();
-            let column = |j: usize| &a[j * m..][rows.clone()];
-            let whole = n - n % 4;
-            for j in (0..whole).step_by(4) {
-                let t = [0, 1, 2, 3].map(|k| alpha * x[j + k]);
-                let (a0, a1, a2, a3) = (column(j), column(j + 1), column(j + 2), column(j + 3));
-                for ((((y, &a0), &a1), &a2), &a3) in y.iter_mut().zip(a0).zip(a1).zip(a2).zip(a3) {
-                    *y += t[0] * a0 + t[1] * a1 + t[2] * a2 + t[3] * a3;
-                }
-            }
-            for j in whole..n {
-                add(alpha * x[j], column(j), y);
-            }
+    // Parts of `y` that threads can take, and that fit the cache with four columns of `a`.
+    let part = (rows / 16).next_multiple_of(16).min(2048);
+    let part = if m * n < par::WORK { 2048 } else { part };
+    let parts = y.chunks_mut(part).collect();
+    par::for_each(parts, m * n, |i, y| {
+        let first = i * part;
+        if op != Trans::No {
+            let conj = op == Trans::Adjoint;
+            return simd(
+                #[inline(always)]
+                || {
+                    for (y, a) in y.iter_mut().zip(a[first * m..].chunks_exact(m)) {
+                        *y += alpha * product(a, x, conj);
+                    }
+                },
+            );
         }
+        simd(
+            #[inline(always)]
+            || {
+                let len = y.len();
+                let column = |j: usize| &a[j * m + first..][..len];
+                // Four columns at a time, since every pass reads and writes `y`.
+                let (fours, rest) = x.as_chunks::<4>();
+                for (j, x) in fours.iter().enumerate() {
+                    combine(
+                        x.map(|x| alpha * x),
+                        [0, 1, 2, 3].map(|k| column(4 * j + k)),
+                        y,
+                    );
+                }
+                for (j, &x) in rest.iter().enumerate() {
+                    add(alpha * x, column(4 * fours.len() + j), y);
+                }
+            },
+        );
     });
 }
 
 /// `y += t * x`
 #[inline(always)]
-fn add<T: Element>(t: T, x: &[T], y: &mut [T]) {
-    y.iter_mut().zip(x).for_each(|(y, &x)| *y += t * x);
+pub(super) fn add<T: Element>(t: T, x: &[T], y: &mut [T]) {
+    combine([t], [x], y);
+}
+
+/// `y += t[0] * x[0] + t[1] * x[1] + ...`
+#[inline(always)]
+fn combine<T: Element, const K: usize>(t: [T; K], x: [&[T]; K], y: &mut [T]) {
+    // Real and imaginary parts of a few elements apart, for which the compiler does use vectors.
+    const LANES: usize = 16;
+    let len = y.len();
+    let (chunks, rest) = y.as_chunks_mut::<LANES>();
+    let whole = len - rest.len();
+    let x = x.map(|x| &x[..len]);
+    let complex = T::DTYPE.is_complex();
+    for (i, y) in chunks.iter_mut().enumerate() {
+        let mut re: [T::Real; LANES] = from_fn(|l| y[l].re());
+        let mut im: [T::Real; LANES] = from_fn(|l| y[l].im());
+        for k in 0..K {
+            let x: &[T; LANES] = x[k][i * LANES..][..LANES].try_into().expect("as long");
+            let (a, b) = (t[k].re(), t[k].im());
+            if complex {
+                re = from_fn(|l| re[l] + (a * x[l].re() - b * x[l].im()));
+                im = from_fn(|l| im[l] + (a * x[l].im() + b * x[l].re()));
+            } else {
+                re = from_fn(|l| re[l] + a * x[l].re());
+            }
+        }
+        *y = from_fn(|l| T::new(re[l], im[l]));
+    }
+    for (i, y) in rest.iter_mut().enumerate() {
+        for k in 0..K {
+            *y += t[k] * x[k][whole + i];
+        }
+    }
 }
 
 /// [`gemv`] of a matrix with `kl` diagonals under the main one and `ku` over it, which are the rows of `a`, the
@@ -191,19 +234,22 @@ pub fn gbmv<T: Element>(
     if alpha == T::ZERO {
         return;
     }
-    simd(|| {
-        for j in 0..n {
-            let (first, end) = (j.saturating_sub(ku), (j + kl + 1).min(m));
-            if first >= end {
-                break;
+    simd(
+        #[inline(always)]
+        || {
+            for j in 0..n {
+                let (first, end) = (j.saturating_sub(ku), (j + kl + 1).min(m));
+                if first >= end {
+                    break;
+                }
+                let a = &a[j * rows + ku + first - j..][..end - first];
+                match op {
+                    Trans::No => add(alpha * x[j], a, &mut y[first..end]),
+                    _ => y[j] += alpha * product(a, &x[first..end], op == Trans::Adjoint),
+                }
             }
-            let a = &a[j * rows + ku + first - j..][..end - first];
-            match op {
-                Trans::No => add(alpha * x[j], a, &mut y[first..end]),
-                _ => y[j] += alpha * product(a, &x[first..end], op == Trans::Adjoint),
-            }
-        }
-    });
+        },
+    );
 }
 
 /// `y = alpha * a @ x + beta * y` for a symmetric matrix, of which `a` holds one triangle: `symv`, `sbmv` and `spmv`.
@@ -230,42 +276,61 @@ fn symmetric<T: Element>(
     if alpha == T::ZERO {
         return;
     }
-    simd(|| {
-        for j in 0..shape.n {
-            let (column, first, diagonal) = shape.column(j);
-            let a_j = &a[column];
-            let rows = first..first + a_j.len();
-            let d = match conj {
-                true => T::new(a[diagonal].re(), T::Real::ZERO),
-                false => a[diagonal],
-            };
-            let t = alpha * x[j];
-            add(t, a_j, &mut y[rows.clone()]);
-            y[j] += t * d + alpha * product(a_j, &x[rows], conj);
-        }
+    // `y` gets something from every column, so threads need a `y` each.
+    let n = shape.n;
+    let columns = |range: Range<usize>, y: &mut [T]| {
+        simd(
+            #[inline(always)]
+            || {
+                for j in range {
+                    let (column, first, diagonal) = shape.column(j);
+                    let a_j = &a[column];
+                    let rows = first..first + a_j.len();
+                    let d = match conj {
+                        true => T::new(a[diagonal].re(), T::Real::ZERO),
+                        false => a[diagonal],
+                    };
+                    let t = alpha * x[j];
+                    add(t, a_j, &mut y[rows.clone()]);
+                    y[j] += t * d + alpha * product(a_j, &x[rows], conj);
+                }
+            },
+        );
+    };
+    if a.len() < 2 * par::WORK {
+        return columns(0..n, y);
+    }
+    let part = n.div_ceil(16);
+    let mut sums = vec![T::ZERO; n * n.div_ceil(part)];
+    par::for_each(sums.chunks_mut(n).collect(), a.len(), |i, y| {
+        columns(i * part..((i + 1) * part).min(n), y);
     });
+    sums.chunks(n).for_each(|sum| axpy(T::ONE, sum, y));
 }
 
 /// `x = op(a) @ x` for a triangular matrix, with ones on the diagonal if `unit`: `trmv`, `tbmv` and `tpmv`.
 pub fn trmv<T: Element>(a: &[T], shape: Triangle, op: Trans, unit: bool, x: &mut [T]) {
     shape.check(a.len(), &[x.len()]);
     let conj = |x: T| if op == Trans::Adjoint { x.conj() } else { x };
-    simd(|| {
-        // The order in which nothing is overwritten that is still needed.
-        in_order(shape.n, shape.lower == (op == Trans::No), |j| {
-            let (column, first, diagonal) = shape.column(j);
-            let a_j = &a[column];
-            let rows = first..first + a_j.len();
-            let t = x[j];
-            let d = if unit { t } else { conj(a[diagonal]) * t };
-            if op != Trans::No {
-                x[j] = d + product(a_j, &x[rows], op == Trans::Adjoint);
-            } else if t != T::ZERO {
-                add(t, a_j, &mut x[rows]);
-                x[j] = d;
-            }
-        });
-    });
+    simd(
+        #[inline(always)]
+        || {
+            // The order in which nothing is overwritten that is still needed.
+            in_order(shape.n, shape.lower == (op == Trans::No), |j| {
+                let (column, first, diagonal) = shape.column(j);
+                let a_j = &a[column];
+                let rows = first..first + a_j.len();
+                let t = x[j];
+                let d = if unit { t } else { conj(a[diagonal]) * t };
+                if op != Trans::No {
+                    x[j] = d + product(a_j, &x[rows], op == Trans::Adjoint);
+                } else if t != T::ZERO {
+                    add(t, a_j, &mut x[rows]);
+                    x[j] = d;
+                }
+            });
+        },
+    );
 }
 
 /// `f` of `0..n`, from the end if `backwards`.
@@ -281,20 +346,23 @@ fn in_order(n: usize, backwards: bool, mut f: impl FnMut(usize)) {
 pub fn trsv<T: Element>(a: &[T], shape: Triangle, op: Trans, unit: bool, x: &mut [T]) {
     shape.check(a.len(), &[x.len()]);
     let conj = |x: T| if op == Trans::Adjoint { x.conj() } else { x };
-    simd(|| {
-        in_order(shape.n, shape.lower != (op == Trans::No), |j| {
-            let (column, first, diagonal) = shape.column(j);
-            let a_j = &a[column];
-            let rows = first..first + a_j.len();
-            let divided = |t: T| if unit { t } else { t.over(conj(a[diagonal])) };
-            if op != Trans::No {
-                x[j] = divided(x[j] - product(a_j, &x[rows], op == Trans::Adjoint));
-            } else if x[j] != T::ZERO {
-                x[j] = divided(x[j]);
-                add(-x[j], a_j, &mut x[rows]);
-            }
-        });
-    });
+    simd(
+        #[inline(always)]
+        || {
+            in_order(shape.n, shape.lower != (op == Trans::No), |j| {
+                let (column, first, diagonal) = shape.column(j);
+                let a_j = &a[column];
+                let rows = first..first + a_j.len();
+                let divided = |t: T| if unit { t } else { t.over(conj(a[diagonal])) };
+                if op != Trans::No {
+                    x[j] = divided(x[j] - product(a_j, &x[rows], op == Trans::Adjoint));
+                } else if x[j] != T::ZERO {
+                    x[j] = divided(x[j]);
+                    add(-x[j], a_j, &mut x[rows]);
+                }
+            });
+        },
+    );
 }
 
 /// `a += alpha * outer(x, y)`: `ger`, and `geru` of complex numbers.
@@ -312,13 +380,16 @@ fn outer<T: Element>(alpha: T, x: &[T], y: &[T], a: &mut [T], conj: bool) {
     if alpha == T::ZERO || x.is_empty() {
         return;
     }
-    simd(|| {
-        for (a, &y) in a.chunks_exact_mut(x.len()).zip(y) {
-            if y != T::ZERO {
-                add(alpha * if conj { y.conj() } else { y }, x, a);
+    simd(
+        #[inline(always)]
+        || {
+            for (a, &y) in a.chunks_exact_mut(x.len()).zip(y) {
+                if y != T::ZERO {
+                    add(alpha * if conj { y.conj() } else { y }, x, a);
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 /// `a += alpha * outer(x, x)` in one triangle: `syr` and `spr`.
@@ -327,15 +398,18 @@ pub fn syr<T: Element>(alpha: T, x: &[T], a: &mut [T], shape: Triangle) {
     if alpha == T::ZERO {
         return;
     }
-    simd(|| {
-        for j in (0..shape.n).filter(|&j| x[j] != T::ZERO) {
-            let (column, first, diagonal) = shape.column(j);
-            let t = alpha * x[j];
-            let len = column.len();
-            add(t, &x[first..first + len], &mut a[column]);
-            a[diagonal] += x[j] * t;
-        }
-    });
+    simd(
+        #[inline(always)]
+        || {
+            for j in (0..shape.n).filter(|&j| x[j] != T::ZERO) {
+                let (column, first, diagonal) = shape.column(j);
+                let t = alpha * x[j];
+                let len = column.len();
+                add(t, &x[first..first + len], &mut a[column]);
+                a[diagonal] += x[j] * t;
+            }
+        },
+    );
 }
 
 /// `a += alpha * outer(x, x.conj())` in one triangle: `her` and `hpr`. The diagonal of the result is real.
@@ -344,19 +418,22 @@ pub fn her<T: Element>(alpha: T::Real, x: &[T], a: &mut [T], shape: Triangle) {
     if alpha == T::Real::ZERO {
         return;
     }
-    simd(|| {
-        for j in 0..shape.n {
-            let (column, first, diagonal) = shape.column(j);
-            let mut d = a[diagonal].re();
-            if x[j] != T::ZERO {
-                let t = T::new(alpha * x[j].re(), -(alpha * x[j].im()));
-                let len = column.len();
-                add(t, &x[first..first + len], &mut a[column]);
-                d += (x[j] * t).re();
+    simd(
+        #[inline(always)]
+        || {
+            for j in 0..shape.n {
+                let (column, first, diagonal) = shape.column(j);
+                let mut d = a[diagonal].re();
+                if x[j] != T::ZERO {
+                    let t = T::new(alpha * x[j].re(), -(alpha * x[j].im()));
+                    let len = column.len();
+                    add(t, &x[first..first + len], &mut a[column]);
+                    d += (x[j] * t).re();
+                }
+                a[diagonal] = T::new(d, T::Real::ZERO);
             }
-            a[diagonal] = T::new(d, T::Real::ZERO);
-        }
-    });
+        },
+    );
 }
 
 /// `a += alpha * (outer(x, y) + outer(y, x))` in one triangle: `syr2` and `spr2`.
@@ -375,27 +452,30 @@ fn rank_two<T: Element>(alpha: T, x: &[T], y: &[T], a: &mut [T], shape: Triangle
     if alpha == T::ZERO {
         return;
     }
-    simd(|| {
-        for j in 0..shape.n {
-            let (column, first, diagonal) = shape.column(j);
-            let mut d = a[diagonal];
-            if x[j] != T::ZERO || y[j] != T::ZERO {
-                let (s, t) = match conj {
-                    true => (alpha * y[j].conj(), (alpha * x[j]).conj()),
-                    false => (alpha * y[j], alpha * x[j]),
-                };
-                let rows = first..first + column.len();
-                let (x_j, y_j) = (&x[rows.clone()], &y[rows]);
-                for ((a, &x), &y) in a[column].iter_mut().zip(x_j).zip(y_j) {
-                    *a += x * s + y * t;
+    simd(
+        #[inline(always)]
+        || {
+            for j in 0..shape.n {
+                let (column, first, diagonal) = shape.column(j);
+                let mut d = a[diagonal];
+                if x[j] != T::ZERO || y[j] != T::ZERO {
+                    let (s, t) = match conj {
+                        true => (alpha * y[j].conj(), (alpha * x[j]).conj()),
+                        false => (alpha * y[j], alpha * x[j]),
+                    };
+                    let rows = first..first + column.len();
+                    let (x_j, y_j) = (&x[rows.clone()], &y[rows]);
+                    for ((a, &x), &y) in a[column].iter_mut().zip(x_j).zip(y_j) {
+                        *a += x * s + y * t;
+                    }
+                    d += x[j] * s + y[j] * t;
                 }
-                d += x[j] * s + y[j] * t;
+                a[diagonal] = if conj {
+                    T::new(d.re(), T::Real::ZERO)
+                } else {
+                    d
+                };
             }
-            a[diagonal] = if conj {
-                T::new(d.re(), T::Real::ZERO)
-            } else {
-                d
-            };
-        }
-    });
+        },
+    );
 }
