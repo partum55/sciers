@@ -133,8 +133,16 @@ def _samples(f, order, size, form, mmap):
     else:
         data = read_most(f, size)
         data = _nm.frombuffer(data, dtype, len(data) // _nm.dtype(dtype).itemsize)
+        data.flags.writeable = _is_file(f)
     f.seek(size % 2, 1)
     return data.reshape(-1, channels) if channels > 1 else data
+
+
+def _is_file(f):
+    try:
+        return f.fileno() >= 0
+    except (AttributeError, OSError):
+        return False
 
 
 def read(filename, mmap=False):
@@ -155,6 +163,7 @@ def read(filename, mmap=False):
     data : Array
         The samples: an axis for time, and one for the channels if there is more than one. Integers of up to 8 bits are
         ``uint8``, others have as many bytes as the file, or the next wider type, in which their highest bit is the highest.
+        Those of a stream that is not a file of the system are read-only, except if they had to be widened.
     """
     if not hasattr(filename, "read"):
         with open(filename, "rb") as f:

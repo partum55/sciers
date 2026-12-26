@@ -148,7 +148,9 @@ def write(f, name, x, options):
             raise TypeError("Cannot save void type arrays")
         if x.dtype.kind in "US":
             kind = _CHAR
-            x = options.characters(x)
+            characters = options.characters(x)
+            # Single characters are not strings along another axis.
+            x = characters if characters.shape[-1] > 1 or x.ndim < 1 else characters[..., 0]
             if x.dtype.kind == "U":
                 shape = x.shape
                 x = _nm.frombuffer("".join(x.ravel().tolist()).encode("latin1"), "u1").reshape(shape)

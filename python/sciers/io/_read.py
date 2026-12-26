@@ -15,8 +15,11 @@ def read_most(f, n):
     """The next ``n`` bytes of ``f``, or those that are left if there are fewer, as a writeable buffer."""
     if n > 1 << 16 and isinstance(f, (io.BufferedReader, io.BytesIO)):
         at = f.tell()
-        data = memoryview(_nm.empty(max(min(n, f.seek(0, 2) - at), 0), "u1"))
+        n = min(n, f.seek(0, 2) - at)
         f.seek(at)
+        if n <= 0:
+            return bytearray()
+        data = memoryview(_nm.empty(n, "u1"))
         return data[:f.readinto(data)]
     data = bytearray()
     while len(data) < n:

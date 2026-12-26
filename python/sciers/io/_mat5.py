@@ -106,7 +106,7 @@ class _Reader:
 
     def __init__(self, f, size, options, layouts, packed):
         self._f, self._left, self._options, self.packed = f, size, options, packed
-        self._data, self._at = bytearray(), 0
+        self._data, self._at, self._claimed = bytearray(), 0, 0
         self._pair, self._usual, self._dtypes = layouts
 
     def ended(self):
@@ -136,6 +136,12 @@ class _Reader:
             missing -= len(block)
             parts.append(block)
         self._data, self._at = bytearray().join(parts), skip
+
+    def _without_bytes(self, length):
+        """Counts elements that the file has no bytes for, of which it could claim any number."""
+        self._claimed += length
+        if self._claimed > MOST_WITHOUT_BYTES:
+            raise ValueError(f"The file has no bytes for {length} elements of an array.")
 
     def _tag(self):
         if self._at + 8 > len(self._data):
@@ -283,8 +289,7 @@ class _Reader:
         kind, start, size = self._element()
         data = bytes(self._data[start:start + size])
         if not data:  # as some files have it, whatever the shape
-            if length > MOST_WITHOUT_BYTES:
-                raise ValueError(f"The file has no bytes for {length} characters.")
+            self._without_bytes(length)
             text = " " * length
         elif kind == 4 and self._options.one_byte:
             text = data[self._options.byte_order == ">"::2].decode(self._options.codec, "replace")
@@ -315,8 +320,8 @@ class _Reader:
     def _struct(self):
         dims, length = self.dims, math.prod(self.dims)
         names = self._field_names()
-        if not names and length > MOST_WITHOUT_BYTES:
-            raise ValueError(f"The file has no bytes for {length} structs.")
+        if not names:
+            self._without_bytes(length)
         if self._options.struct_as_record:
             if not names:
                 return ObjectArray([None] * length, dims, "F")

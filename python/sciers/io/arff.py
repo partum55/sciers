@@ -78,6 +78,12 @@ def _date_format(text):
         raise ValueError("Date type attributes with time zone not supported, yet")
     if unit is None:
         raise ValueError("Invalid or unsupported date format")
+    try:
+        datetime.datetime.strptime("", pattern)
+    except re.error:  # as of a pattern that has the year twice
+        raise ValueError(f"Invalid date format {found[1]}") from None
+    except ValueError:  # no text is no date
+        pass
     return pattern, unit
 
 

@@ -254,7 +254,7 @@ class netcdf_file(_Attributes):
             if not var.isrec:
                 f.seek(begin - size)
                 f.write(data.tobytes() if data.nbytes < 1 << 16 else memoryview(_nm.ascontiguousarray(data)))
-                f.write(var._fill_bytes() * ((size - data.nbytes) // var.itemsize()))
+                f.write(var._get_encoded_fill_value() * ((size - data.nbytes) // var.itemsize()))
             elif size:
                 table.append((name, data, at))
                 at += size
@@ -267,7 +267,7 @@ class netcdf_file(_Attributes):
             data = _nm.ascontiguousarray(data).reshape(len(data), -1).view("u1")
             out[:len(data), at:at + data.shape[1]] = data
             if data.shape[1] < size:
-                fill = _nm.frombuffer(var._fill_bytes(), "u1")
+                fill = _nm.frombuffer(var._get_encoded_fill_value(), "u1")
                 out[:, at + data.shape[1]:at + size] = _nm.tile(fill, (size - data.shape[1]) // len(fill))
             begin -= size
         f.seek(begin)
@@ -485,7 +485,7 @@ class netcdf_variable(_Attributes):
     def _missing_value(self):
         return self._attributes.get("_FillValue", self._attributes.get("missing_value"))
 
-    def _fill_bytes(self):
+    def _get_encoded_fill_value(self):
         """The bytes of an element that nobody has written."""
         if "_FillValue" in self._attributes:
             fill = _nm.array(self._attributes["_FillValue"], self.data.dtype).tobytes()

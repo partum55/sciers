@@ -36,7 +36,7 @@ LEFT_OUT = {"integrate/_ivp/test_rk", "linalg/test_deprecations"}
 def all_modules():
     """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
     root, found = pathlib.Path(scipy.__file__).parent, []
-    for package, parts in {"integrate": [], "interpolate": [], "linalg": [], "constants": [], "fftpack": [], "io": [],
+    for package, parts in {"integrate": [], "interpolate": [], "linalg": [], "constants": [], "fftpack": [], "io": ["arff", "matlab", "wavfile"],
                            "datasets": [], "optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
                            "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
                            "sparse": ["linalg", "csgraph"], "stats": [], "differentiate": []}.items():
@@ -98,7 +98,8 @@ def run_part(module, swap, folder, part=0, select=None):
 
 
 SUBMODULES = ["optimize.elementwise", "cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
-              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc", "stats.sampling", "stats.distributions"]
+              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc", "stats.sampling", "stats.distributions",
+              "io.arff", "io.matlab", "io.wavfile"]
 HEAD = """# Progress
 
 How much of SciPy {version} works on sciers, written by `python tests/scipy_suite.py --progress`.
