@@ -830,6 +830,75 @@ All of SciPy's: `ascent`, `face`, `electrocardiogram`, `download_all`, `clear_ca
 - **`clear_cache` deletes the files that sciers wrote**, not the folder and what else is in it.
 - **`face(gray=...)`** takes anything true for true; SciPy only `True`. The colour image can be written to.
 
+## `io`
+
+All of `scipy.io`, `io.matlab`, `io.wavfile` and `io.arff` (the names in SciPy's `__all__`, without the deprecated
+modules `harwell_boeing`, `idl`, `mmio`, `netcdf` and `arff.arffread`).
+
+| SciPy | Rust (`sciers::io`) | Python (`sciers.io`) |
+| --- | --- | --- |
+| `mminfo`, `mmread`, `mmwrite` | `matrix_market`: the same names for paths, `Header::read`, `read` and `write` for bytes | yes, also files, `.gz` and `.bz2` |
+| `loadmat`, `savemat`, `whosmat`, and all of `io.matlab` | | yes, formats 4, 5 and 7 |
+| `netcdf_file`, `netcdf_variable` | | yes, NetCDF 3 (classic and 64-bit offsets) |
+| `wavfile.read`, `wavfile.write` | | yes |
+| `readsav` | | yes |
+| `arff.loadarff` | | yes |
+| `hb_read`, `hb_write` | | yes, without `hb_info` |
+| `FortranFile` and its errors | | yes |
+
+Files are taken for hostile: sizes in them are checked against the bytes that are there before memory is taken, and
+pointers, cells and structures cannot make a reader loop. Such a file is an ordinary exception.
+
+### Differences
+
+- **Arrays of objects are `sciers.io._objects.ObjectArray`.** numers has no dtype `object`, so MATLAB's cells and structs, and
+  IDL's pointers and structures with strings, come in a small class of their own. It has the shape, indexing, assignment,
+  iteration, fields, `ravel`, `reshape`, `item` and `tolist` of NumPy's arrays, and its `dtype == object`, but no arithmetic,
+  and `numpy.asarray` makes no such array of it. `savemat` takes it, nested lists, dicts and NumPy's own arrays.
+- **Names that the format gives to methods stay methods.** A NetCDF attribute called `close` or `data` is only in
+  `_attributes`; it does not replace the method.
+- **`spmatrix`** has `None` for its default and warns as SciPy does, but the message is sciers' own.
+
+MAT-files:
+
+- **Format 4 of `savemat`** writes arrays of `bytes` so that they can be read again, and `""`, which SciPy refuses.
+- **`whosmat` lists opaque objects**, for which SciPy raises `TypeError`.
+- **Arrays that take no bytes in the file**, such as structs without fields, may have about a million elements in all.
+- **`verify_compressed_data_integrity=False`** and the other options have SciPy's meaning. `long double` is not there, as in
+  all of sciers.
+
+Matrix Market:
+
+- **Dense matrices without rows** are written and read. SciPy hangs or ends the process.
+- **Files of symmetric dense matrices** that are too short, too long or not square are a `ValueError`, as is a symmetry of
+  a matrix that is not square. SciPy reads such files, and writes them.
+- **Exponents with `d`** (`1d3`) are read; SciPy gives 1.0.
+- **A sparse matrix without entries** keeps its field in the file. SciPy writes `real`.
+- **`float16` and `bool`** are written as `real` and `integer`.
+- **The last digit** of a number can differ where two shortest texts give the same number. Some messages name a line where
+  SciPy's do not.
+
+NetCDF:
+
+- **A scalar next to variables with records** is written where it belongs. SciPy writes it over the records.
+- **`assignValue`** works for scalars. Records that nobody wrote are zeros; SciPy repeats those of the last write.
+- **A file that cannot be read is not written over**, and a memory map cannot be written through `assignValue`.
+
+Others:
+
+- **`hb_write` leaves a column between numbers.** SciPy joins negative numbers of `float32`, which nothing can read then.
+  Unsigned integers are written too.
+- **`loadarff`** reads quoted values with spaces. Rows with too few values are a `ValueError` and a header without data a
+  `ParseArffError`, not an `IndexError` and a `StopIteration`.
+- **`readsav`** gives `None` for a pointer that only points to itself, where SciPy never returns.
+- **`wavfile.read`** raises `ValueError` for headers with no channels or no bytes for a sample.
+
+### Not yet implemented
+
+`hb_info` of `hb_write`. As in SciPy, these are a `NotImplementedError` or a `ValueError`: MAT-files of version 7.3 (HDF5),
+MATLAB functions in `savemat`, NetCDF 4, string and relational attributes of ARFF, Harwell-Boeing matrices that are symmetric,
+complex or not assembled, and IDL's system variables and compiled routines.
+
 ## `cluster`
 
 `sciers.cluster` is SciPy's `scipy.cluster`: all of `hierarchy` and `vq`.
