@@ -545,3 +545,9 @@ def test_lloyd(d, n):
     assert qmc.geometric_discrepancy(a) >= qmc.geometric_discrepancy(plain)
     with pytest.raises(ValueError):
         qmc.Halton(1, optimization="lloyd").random(5)
+
+
+@pytest.mark.parametrize("kind", ["ConvexHull", "Delaunay", "Voronoi"])
+def test_masked_points_of_numpy_are_refused(kind):
+    with pytest.raises(ValueError, match="masked array"):
+        getattr(ss, kind)(np.ma.masked_array(np.random.rand(9, 2), mask=np.eye(9, 2)))

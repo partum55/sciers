@@ -9,6 +9,7 @@ import re as _re
 import numers as _nm
 
 from .._sciers import _hull
+from ..sparse.csgraph._tools import as_masked as _as_masked
 
 __all__ = ["ConvexHull", "Delaunay", "HalfspaceIntersection", "QhullError", "Voronoi"]
 
@@ -21,8 +22,8 @@ class QhullError(RuntimeError):
 
 
 def _plain(x, what):
-    if isinstance(x, _nm.ma.MaskedArray):
-        raise ValueError(f"Input {what} cannot be a masked array")  # noqa: TRY004  as SciPy does
+    if _as_masked(x) is not None:
+        raise ValueError(f"Input {what} cannot be a masked array")
     return x
 
 
