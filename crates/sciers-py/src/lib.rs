@@ -12,6 +12,7 @@ mod fft;
 mod fftpack;
 mod integrate;
 mod interpolate;
+mod interpolate_more;
 mod linalg;
 mod ndimage;
 mod optimize;
@@ -54,6 +55,7 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_fftpack", fftpack::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;
+    m.add("_interpolate_more", interpolate_more::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
     m.add("_ndimage", ndimage::module(m.py())?)?;
     m.add("_optimize", optimize::module(m.py())?)?;

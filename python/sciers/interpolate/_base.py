@@ -15,7 +15,7 @@ from ..sparse import csr_array as _csr_array
 __all__ = ["Akima1DInterpolator", "BPoly", "BSpline", "BarycentricInterpolator", "CubicHermiteSpline", "CubicSpline",
            "InterpolatedUnivariateSpline", "KroghInterpolator", "LSQUnivariateSpline", "NdBSpline", "PPoly",
            "PchipInterpolator", "RBFInterpolator", "RegularGridInterpolator", "UnivariateSpline",
-           "barycentric_interpolate", "griddata", "insert", "interp1d", "interpn", "krogh_interpolate",
+           "barycentric_interpolate", "insert", "interp1d", "interpn", "krogh_interpolate",
            "make_interp_spline", "make_lsq_spline", "make_smoothing_spline", "pchip_interpolate", "spalde",
            "splantider", "splder", "splev", "splint", "splprep", "splrep", "sproot"]
 
@@ -1479,12 +1479,6 @@ class NdBSpline:
             columns, width = columns.reshape(n, -1), width * one.shape[1]
         indptr = _nm.arange(n + 1, dtype=_nm.int64) * values.shape[1]
         return _csr_array((values.ravel(), columns.ravel(), indptr), shape=(n, width))
-
-
-def griddata(points, values, xi, method="linear", fill_value=_nm.nan, rescale=False):
-    """Interpolation from scattered points: not implemented, as it needs a Delaunay triangulation."""
-    raise NotImplementedError("griddata is not implemented: there is no Delaunay triangulation yet. RBFInterpolator "
-                              "takes scattered points.")
 
 
 # Radial basis functions

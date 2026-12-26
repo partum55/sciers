@@ -25,6 +25,7 @@ mod grid;
 mod lookup;
 mod ppoly;
 mod rbf;
+mod scattered;
 mod smoothing;
 
 pub use bernstein::{from_derivatives, raise_degree};
@@ -37,6 +38,7 @@ pub use grid::{GridMethod, NdSpline, grid_interpolate, grid_spline};
 pub use lookup::{Lookup, lookup};
 pub use ppoly::{Basis, PPoly};
 pub use rbf::{Kernel, Rbf, RbfOptions, monomials};
+pub use scattered::{Scattered, estimate_gradients};
 pub use smoothing::{FitStatus, SmoothFit, smooth_fit, smoothing_spline};
 
 use numers::{Array, Error, Result};
