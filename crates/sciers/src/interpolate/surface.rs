@@ -4,7 +4,7 @@ use numers::{Array, Result};
 
 use super::bspline::{BSpline, Triangle, basis, find};
 use super::smoothing::{FitStatus, Knots, Search, TOL, jumps};
-use super::{Extrapolate, Rows, value};
+use super::{Extrapolate, Rows, value, zeros};
 use crate::field::store;
 use crate::par::for_each;
 
@@ -74,13 +74,13 @@ impl Surface {
 
     /// The derivatives of the orders `nu` at the points of the grid of `x` and `y`, along `y` first. Points outside count
     /// as the nearest ones of the rectangle.
-    pub fn on_grid(&self, x: &[f64], y: &[f64], nu: [usize; 2]) -> Vec<f64> {
-        let mut out = vec![0.0; x.len() * y.len()];
+    pub fn on_grid(&self, x: &[f64], y: &[f64], nu: [usize; 2]) -> Result<Vec<f64>> {
+        let mut out = zeros(x.len(), y.len())?;
         if !out.is_empty() {
             let (bx, by) = (self.at_points(0, x, nu[0]), self.at_points(1, y, nu[1]));
             grid_values(&self.c, self.size(1), &bx, &by, &mut out);
         }
-        out
+        Ok(out)
     }
 
     /// The same at the points with the coordinates `x` and `y`.

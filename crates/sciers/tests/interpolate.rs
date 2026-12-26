@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use sciers::interpolate::{
     self, Barycentric, Basis, Boundary, Derivatives, Extrapolate, FitStatus, GridMethod, Kernel,
-    Krogh, Lookup, PPoly, Rbf, RbfOptions, SmoothOptions,
+    Krogh, Lookup, NdPPoly, PPoly, Points, Rbf, RbfOptions, SmoothOptions,
 };
 use sciers::{Array, Error};
 
@@ -225,4 +225,155 @@ fn bad_input() {
         interpolate::interp_spline(&x, &y, &t, 2, &no, &no),
         Err(Error::Value(_))
     ));
+}
+
+/// Points spread evenly over the square, and a smooth function there.
+fn square() -> [Vec<f64>; 4] {
+    let x: Vec<f64> = (1..=300)
+        .map(|i| (f64::from(i) * 0.754_877_666).fract())
+        .collect();
+    let y: Vec<f64> = (1..=300)
+        .map(|i| (f64::from(i) * 0.569_840_291).fract())
+        .collect();
+    let z = x
+        .iter()
+        .zip(&y)
+        .map(|(x, y)| (4.0 * x).sin() * y.exp())
+        .collect();
+    [x, y, z, vec![1.0; 300]]
+}
+
+#[test]
+fn surfaces_reach_the_sum() {
+    let [x, y, z, w] = square();
+    let points = Points {
+        x: &x,
+        y: &y,
+        z: &z,
+        w: &w,
+    };
+    let ranges = [(0.0, 1.0); 2];
+    for s in [1e-6, 1e-3, 1.0] {
+        let how = SurfaceKnots::Smooth {
+            s,
+            most: [20, 20],
+            start: None,
+        };
+        let fit = interpolate::surface_fit(points, ranges, [3, 3], how, 1e-16).unwrap();
+        let at = fit.surface.at(&x, &y, [0, 0]);
+        let sum: f64 = at.iter().zip(&z).map(|(a, b)| (a - b).powi(2)).sum();
+        assert!((sum - fit.residual).abs() < 1e-9);
+        assert!(sum <= 1.0011 * s);
+        // The integral of the function, near enough.
+        let area = fit.surface.integral((0.0, 1.0), (0.0, 1.0)).unwrap();
+        let exact = (1.0 - 4.0_f64.cos()) / 4.0 * (1.0_f64.exp() - 1.0);
+        assert!((area - exact).abs() < 3.0 * s.sqrt());
+    }
+    let short = Points {
+        z: &z[1..],
+        ..points
+    };
+    let how = SurfaceKnots::Given([vec![0.0; 8], vec![0.0; 8]]);
+    assert!(interpolate::surface_fit(short, ranges, [3, 3], how, 1e-16).is_err());
+}
+
+#[test]
+fn spheres_have_one_value_at_a_pole() {
+    use std::f64::consts::PI;
+    let [x, y, _, w] = square();
+    let theta: Vec<f64> = x.iter().map(|x| (1.0 - 2.0 * x).acos()).collect();
+    let phi: Vec<f64> = y.iter().map(|y| 2.0 * PI * y).collect();
+    let f = |t: f64, p: f64| t.cos() + 0.5 * t.sin() * p.cos();
+    let r: Vec<f64> = theta.iter().zip(&phi).map(|(&t, &p)| f(t, p)).collect();
+    let points = Points {
+        x: &theta,
+        y: &phi,
+        z: &r,
+        w: &w,
+    };
+    let how = SurfaceKnots::Smooth {
+        s: 1e-3,
+        most: [20, 20],
+        start: None,
+    };
+    let scattered = interpolate::sphere_fit(points, how, 1e-16).unwrap();
+    let u: Vec<f64> = (1..12).map(|i| PI * f64::from(i) / 12.0).collect();
+    let v: Vec<f64> = (0..16).map(|i| PI * f64::from(i) / 8.0).collect();
+    let r: Vec<f64> = u
+        .iter()
+        .flat_map(|&u| v.iter().map(move |&v| f(u, v)))
+        .collect();
+    let pole = Pole {
+        smooth: true,
+        ..Pole::default()
+    };
+    let grid = interpolate::sphere_grid_fit([&u, &v], &r, [pole; 2], 0.0, [30, 30]).unwrap();
+    for fit in [scattered, grid] {
+        for (theta, expected) in [(0.0, 1.0), (PI, -1.0)] {
+            let values = fit.surface.on_grid(&[theta], &v, [0, 0]).unwrap();
+            assert!(near(&values, &[expected; 16], 0.02));
+            assert!(near(&values, &[values[0]; 16], 1e-10));
+        }
+    }
+}
+
+#[test]
+fn periodic_fits_repeat() {
+    let x: Vec<f64> = (0..=40).map(|i| f64::from(i) / 40.0).collect();
+    let y: Vec<f64> = x
+        .iter()
+        .map(|x| (6.283_185_307 * x).sin() + (40.0 * x).cos() * 0.1)
+        .collect();
+    let w = vec![1.0; 41];
+    let options = SmoothOptions {
+        ends: (0.0, 1.0),
+        k: 3,
+        s: 0.05,
+        periodic: true,
+        most: None,
+    };
+    let fit = interpolate::smooth_fit(&array(&x), &array(&y), &array(&w), &options, None).unwrap();
+    assert_eq!(fit.status, FitStatus::Smoothed);
+    for nu in 0..3 {
+        let ends = vec(&fit
+            .spline
+            .evaluate(&array(&[0.0, 1.0]), nu, Extrapolate::No)
+            .unwrap());
+        assert!((ends[0] - ends[1]).abs() < 1e-8 * (1.0 + ends[0].abs()));
+    }
+}
+
+#[test]
+fn rational_functions_find_poles() {
+    let x: Vec<f64> = (0..100).map(|i| f64::from(i) / 50.0 - 1.0).collect();
+    let y: Vec<f64> = x.iter().map(|x| (x + 0.5) / (x - 1.5)).collect();
+    let fit = interpolate::aaa(&array(&x), &array(&y), 1e-13, 100).unwrap();
+    assert!(fit.converged);
+    let poles = fit.function.poles().unwrap();
+    let near = |z: &Array, to: f64| {
+        let z = z.to_vec::<sciers::Complex<f64>>().unwrap();
+        z.iter().any(|z| (z.re - to).hypot(z.im) < 1e-9)
+    };
+    assert!(near(&poles, 1.5));
+    assert!(near(&fit.function.roots().unwrap(), -0.5));
+    assert!(near(&fit.function.residues(&poles).unwrap(), 2.0));
+    let f = interpolate::floater_hormann(&array(&x), array(&y), 3).unwrap();
+    let at = array(&[0.123, x[7]]);
+    let v = vec(&f.evaluate(&at).unwrap());
+    assert!((v[0] - 0.623 / (0.123 - 1.5)).abs() < 1e-6 && v[1] == y[7]);
+    assert!(interpolate::floater_hormann(&array(&x), array(&y), 100).is_err());
+}
+
+#[test]
+fn polynomials_of_two_variables() {
+    // x y on one box, from (1, 2) on.
+    let c = Array::from_vec(vec![1.0, 2.0, 1.0, 2.0], &[2, 2, 1, 1]).unwrap();
+    let p = NdPPoly {
+        c,
+        x: vec![array(&[1.0, 2.0]), array(&[2.0, 5.0])],
+    };
+    let at = Array::from_vec(vec![1.5, 3.0, 9.0, 9.0], &[2, 2]).unwrap();
+    assert_eq!(vec(&p.evaluate(&at, &[0, 0], true).unwrap()), [4.5, 81.0]);
+    assert_eq!(vec(&p.evaluate(&at, &[1, 0], true).unwrap()), [3.0, 9.0]);
+    assert!(vec(&p.evaluate(&at, &[0, 0], false).unwrap())[1].is_nan());
 }

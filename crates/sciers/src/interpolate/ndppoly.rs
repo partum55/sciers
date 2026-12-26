@@ -2,7 +2,7 @@
 
 use numers::{Array, Result};
 
-use super::{Rows, is_complex, reals, scale, value, vector, with_number};
+use super::{Rows, is_complex, reals, scale, value, vector, with_number, zeros};
 use crate::field::{Field, store};
 use crate::par::for_each;
 
@@ -74,7 +74,7 @@ impl NdPPoly {
         let terms: usize = shape[..d].iter().product();
         with_number!(is_complex(&self.c)?, T => {
             let c = Rows::<T>::load(&self.c)?.data;
-            let mut out = vec![<T as Field>::zero(); n * width];
+            let mut out = zeros::<T>(n, width)?;
             if out.is_empty() {
                 return store(out, &out_shape);
             }

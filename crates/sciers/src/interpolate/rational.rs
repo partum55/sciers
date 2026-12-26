@@ -4,7 +4,7 @@
 use faer::c64;
 use numers::{Array, Result};
 
-use super::{Rows, is_complex, scale, value, with_number};
+use super::{Rows, is_complex, scale, value, with_number, zeros};
 use crate::field::{Field, load, store};
 use crate::linalg::{eig_generalized, null_space, svd};
 use crate::par::for_each;
@@ -69,7 +69,7 @@ impl Rational {
         with_number!(all_complex(&[&self.points, &self.values, &self.weights, at])?, T => {
             let (x, w) = (load::<T>(&self.points, self.points.shape())?, load::<T>(&self.weights, self.points.shape())?);
             let (f, z) = (Rows::<T>::load(&self.values)?, load::<T>(at, at.shape())?);
-            let mut out = vec![<T as Field>::zero(); z.len() * f.width];
+            let mut out = zeros::<T>(z.len(), f.width)?;
             if out.is_empty() {
                 return store(out, &shape);
             }

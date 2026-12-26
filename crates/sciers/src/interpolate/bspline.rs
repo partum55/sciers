@@ -3,7 +3,9 @@
 use faer::MatMut;
 use numers::{Array, Error, Result};
 
-use super::{Extrapolate, Rows, is_complex, modulo, reals, scale, value, vector, with_number};
+use super::{
+    Extrapolate, Rows, is_complex, modulo, reals, scale, value, vector, with_number, zeros,
+};
 use crate::field::{Field, load, store};
 use crate::linalg::Trans;
 use crate::linalg::factor::BandLu;
@@ -601,15 +603,14 @@ pub(super) fn equations<T: Field>(
 impl<T: Field> Triangle<T> {
     /// For `n` unknowns, rows with room for `band` elements, and `width` right-hand sides.
     pub fn new(n: usize, band: usize, width: usize) -> Result<Self> {
-        let mut r = Vec::new();
-        let size = n.saturating_mul(band);
-        r.try_reserve_exact(size)
-            .map_err(|_| Error::Memory(format!("Unable to allocate {size} numbers for the fit")))?;
-        r.resize(size, 0.0);
+        let r = zeros(n, band)?;
         Ok(Triangle {
             band,
             r,
-            c: Rows::zeros(n, width),
+            c: Rows {
+                data: zeros(n, width)?,
+                width,
+            },
         })
     }
 

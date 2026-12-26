@@ -258,7 +258,6 @@ impl Knots {
                 false => count / 2,
             };
             self.t.insert(k + 1 + i, x[begin + below + 1]);
-            set_ends(&mut self.t, k, ends, self.periodic);
             let above = count - below - 1;
             let (whole, all) = (parts[i], count as f64);
             self.inside[i] = below;
@@ -267,12 +266,14 @@ impl Knots {
             parts.insert(i + 1, whole * above as f64 / all);
             if self.t.len() == self.full.len() {
                 self.t.clone_from(&self.full);
-                break;
+                return Ok(true);
             }
             if let (Some(again), true) = (&mut again, left > 0) {
                 parts = self.parts(x, &again(&self.t)?);
             }
         }
+        // As in SciPy, the knots that repeat follow only after the last one.
+        set_ends(&mut self.t, k, ends, self.periodic);
         Ok(self.t.len() > before)
     }
 
@@ -376,11 +377,8 @@ impl Fit<'_> {
             let triangle = Triangle::fit(self.x, self.y, t, k, self.w, band, penalty)?;
             (triangle.solve()?, triangle.trace(), self.x.len())
         };
-        let mut squares = self.squares(t, &c);
+        let squares = self.squares(t, &c);
         let residual = squares[..m].iter().sum();
-        if self.periodic {
-            squares[m] = squares[0];
-        }
         Ok(Best {
             c,
             squares,
@@ -532,7 +530,11 @@ pub fn smooth_fit(
         start.map_or((f64::NAN, 0.0), |old| (old.polynomial, old.before));
     let acc = TOL * s;
     let (best, status) = loop {
-        let best = fit.solve(&knots.t, None)?;
+        let mut best = fit.solve(&knots.t, None)?;
+        if periodic {
+            // The last value counts for nothing.
+            best.squares[x.len() - 1] = best.squares[0];
+        }
         let first = knots.is_polynomial();
         if first {
             polynomial = best.residual;

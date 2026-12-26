@@ -1242,7 +1242,7 @@ scipy.optimize.shgo = scipy.optimize._shgo.shgo = shgo
 
 
 import scipy.interpolate._interpnd
-import scipy.interpolate._ndgriddata
+import scipy.interpolate._rbf
 
 # The private modules that tests take interpolators from, and what only those have.
 _interpnd = scipy.interpolate._interpnd
@@ -1251,6 +1251,7 @@ _interpnd.estimate_gradients_2d_global = swapped(sciers.interpolate._scattered.e
                                                  _interpnd.estimate_gradients_2d_global)
 for name in ("LinearNDInterpolator", "CloughTocher2DInterpolator"):
     setattr(_interpnd, name, getattr(scipy.interpolate, name))
+scipy.interpolate._rbf.Rbf = scipy.interpolate.Rbf
 triangulations = {}
 
 
@@ -1262,7 +1263,10 @@ def into(x, _into=into):
 
 
 def out(x, _out=out):
-    """An interpolator gives back the very stand-in for a triangulation that it was made from."""
+    """An interpolator gives back the very stand-in for a triangulation that it was made from, and sets of knots come one
+    after the other."""
+    if isinstance(x, types.GeneratorType):
+        return map(out, x)
     return triangulations[id(x)] if id(x) in triangulations and triangulations[id(x)]._ours is x else _out(x)
 
 

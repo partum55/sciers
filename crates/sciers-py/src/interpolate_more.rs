@@ -288,7 +288,7 @@ fn surface_values<'py>(
     array(py, || {
         let (f, x, y) = (surface(&tck)?, floats(&x.0)?, floats(&y.0)?);
         match grid {
-            true => Array::from_vec(f.on_grid(&x, &y, nu), &[x.len(), y.len()]),
+            true => Array::from_vec(f.on_grid(&x, &y, nu)?, &[x.len(), y.len()]),
             false => Array::from_vec(f.at(&x, &y, nu), &[x.len()]),
         }
     })

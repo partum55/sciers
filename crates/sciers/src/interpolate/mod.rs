@@ -116,6 +116,15 @@ fn vector(a: &Array, name: &str) -> Result<Vec<f64>> {
     }
 }
 
+/// `n * width` zeros, or an error if there is no memory for them.
+fn zeros<T: Field>(n: usize, width: usize) -> Result<Vec<T>> {
+    let (mut out, size) = (Vec::new(), n.saturating_mul(width));
+    out.try_reserve_exact(size)
+        .map_err(|_| Error::Memory(format!("Unable to allocate {size} numbers")))?;
+    out.resize(size, T::zero());
+    Ok(out)
+}
+
 /// Values in rows, one for each point, whatever axes a row had.
 #[derive(Clone)]
 struct Rows<T> {
