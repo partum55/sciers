@@ -9,10 +9,11 @@
 //! dimensions. The squares are exact too, and a vertex at infinity in the direction of `z`, [`INFINITE`], takes the place
 //! of the upper hull: its facets stand on the facets of the convex hull of the points.
 //!
-//! Points on the plane of a facet are decided as if all points were moved by infinitely small distances along the rays to a
-//! point inside, each by much more than those before it, so every facet is a proper simplex. For hulls the motion is
-//! inwards, and a point on the plane of a facet does not see it. On the paraboloid, where every point is a vertex, it is
-//! outwards; the point at infinity moves outwards more than any other, so that no facet but its own is vertical.
+//! Points on the plane of a facet are decided as if points were moved by infinitely small distances, so every facet is a
+//! proper simplex. For hulls each new point moves inwards, and does not see a facet that it is on the plane of. Points on
+//! the paraboloid, where every one is a vertex, move down, each by much more than those of a lower index: a triangulation
+//! does not depend on the order in which points are added. The point at infinity moves outwards more than any other, so
+//! that no facet but its own is vertical.
 
 use numers::{Error, Result};
 
@@ -37,6 +38,8 @@ const TINY: f64 = 1e-290;
 pub(super) struct Query {
     raw: [f64; MAX_WIDTH],
     x: [f64; MAX_WIDTH],
+    /// The index of the point, 0 if it is not one of the hull.
+    index: u32,
 }
 
 /// Where a point is in a triangulation.
@@ -354,6 +357,7 @@ impl Polytope {
         let mut q = Query {
             raw: [0.0; MAX_WIDTH],
             x: [0.0; MAX_WIDTH],
+            index: p,
         };
         q.raw[..self.dim].copy_from_slice(self.point(p));
         q.x[..self.dim].copy_from_slice(self.scaled(p));
@@ -365,6 +369,7 @@ impl Polytope {
         let mut q = Query {
             raw: [0.0; MAX_WIDTH],
             x: [0.0; MAX_WIDTH],
+            index: 0,
         };
         q.raw[..self.dim].copy_from_slice(point);
         for ((x, &p), &e) in q.x.iter_mut().zip(point).zip(&self.exponents) {
@@ -496,11 +501,33 @@ impl Polytope {
             0 if self.lift == 0.0 => false,
             // A point on the wall under a ridge is in the circumsphere of the ridge or not, as the simplex tells.
             0 => match self.vertices(f).iter().position(|&v| v == INFINITE) {
-                Some(slot) => self.side(self.neighbors(f)[slot] as usize, p) >= 0,
-                None => true,
+                Some(slot) => {
+                    let g = self.neighbors(f)[slot] as usize;
+                    match self.side(g, p) {
+                        0 => self.sees_moved(g, p),
+                        side => side > 0,
+                    }
+                }
+                None => self.sees_moved(f, p),
             },
             side => side > 0,
         }
+    }
+
+    /// Whether a point on the sphere of the simplex `f` is in it after the points moved down: of those involved, only the
+    /// one that moved the most counts.
+    fn sees_moved(&self, f: usize, p: &Query) -> bool {
+        let mut slots: [usize; MAX_WIDTH] = std::array::from_fn(|k| k);
+        let (slots, verts) = (&mut slots[..self.width], self.vertices(f));
+        slots.sort_unstable_by_key(|&k| std::cmp::Reverse(verts[k]));
+        for &k in slots.iter().take_while(|&&k| verts[k] > p.index) {
+            // The plane goes down with its vertex on the side of that, and up beyond.
+            match self.beyond(f, k, p) {
+                0 => {}
+                side => return side < 0,
+            }
+        }
+        true
     }
 
     fn new_facet(&mut self) -> usize {
@@ -887,14 +914,7 @@ impl Polytope {
         };
         // Of the facet with infinity in place of `k`, expanded along the row of infinity.
         let row = if k == 0 { 0 } else { k - 1 };
-        (
-            if (b + row + w) % 2 == 0 {
-                det
-            } else {
-                -det
-            },
-            size,
-        )
+        (if (b + row + w) % 2 == 0 { det } else { -det }, size)
     }
 
     /// 1 if `q` is on the same side of the ridge opposite the vertex at `k` of the simplex `f`, -1 beyond, 0 on it.
@@ -982,14 +1002,11 @@ impl Polytope {
         for (i, &f) in order.iter().enumerate() {
             new[f] = i as u32;
         }
-        let pick = |x: &[f64], n: usize| -> Vec<f64> {
-            order
-                .iter()
-                .flat_map(|&f| &x[f * n..(f + 1) * n])
-                .copied()
-                .collect()
-        };
-        self.plane = pick(&self.plane, 2 * w);
+        self.plane = order
+            .iter()
+            .flat_map(|&f| &self.plane[2 * f * w..2 * (f + 1) * w])
+            .copied()
+            .collect();
         self.verts = order
             .iter()
             .flat_map(|&f| &self.verts[f * w..(f + 1) * w])

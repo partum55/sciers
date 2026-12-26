@@ -132,7 +132,7 @@ impl SphericalVoronoi {
         Ok(())
     }
 
-    /// The areas of the regions of each point in three dimensions, for sorted regions. In two dimensions the lengths of the
+    /// The areas of the regions of each point in three dimensions. In two dimensions the lengths of the
     /// arcs between the two points of each simplex.
     pub fn areas(&self) -> Result<Vec<f64>> {
         let d = self.hull.dim;
@@ -156,6 +156,8 @@ impl SphericalVoronoi {
                 .collect()),
             3 => Ok((self.regions.iter().enumerate())
                 .map(|(i, region)| {
+                    let around = |&first: &usize| self.hull.around(first, &[i as u32]);
+                    let region = region.first().map(around).unwrap_or_default();
                     let p: Vec<f64> = self
                         .hull
                         .point(i as u32)

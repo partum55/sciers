@@ -310,7 +310,8 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
   `success` is false where every minimum is NaN. Without a limit of iterations, points or time it stops after 100000
   points, where SciPy goes on until memory ends. More than 16 variables need `n` below `2^d`.
   With `'sobol'`, many of the points lie on common spheres: the triangulation, and so the starting points of the local
-  searches, may then be other ones than in SciPy.
+  searches, may then be other ones than in SciPy. One test of SciPy, whose constraint has a Jacobian of twice its size,
+  ends in another point for that.
 - **`show_options` lists the names of the options**, not their descriptions.
 - **`fmin_ncg(retall=True)` gives each point**; SciPy 1.18 gives the last one as often as there were points.
 
@@ -748,10 +749,11 @@ needed, and results differ from SciPy's where the input is degenerate:
 
 - **The order** of facets, simplices, ridges, Voronoi vertices and regions, and of the vertices within them, is not
   Qhull's. For points in general position the sets are the same.
-- **Points on one sphere**, such as grids, are split into simplices by another rule. All are proper: `Delaunay` never
+- **Points on one sphere**, such as grids, are split into simplices by another rule, which only depends on the order of
+  the points and not on whether they were added in steps. All simplices are proper: `Delaunay` never
   gives one of volume 0, and every point but copies of others is a vertex, where Qhull may leave some out as `coplanar`.
-- **`Qz` and `Qbb` are not needed** for points on one circle: `Delaunay` works without. Hulls that are thin up to 1e-300 of
-  their width are not refused as flat.
+- **`Qz` and `Qbb` are not needed** for points on one circle: `Delaunay` works without. Points whose coordinates along
+  one axis are 1e-300 times those along another are not refused as flat.
 - **`Voronoi` has all ridges.** Qhull leaves out those to infinity with fewer vertices than dimensions, so in three
   dimensions and more some neighbours at the border are missing in SciPy.
 - **`vertex_to_simplex` of a copy of a point** is a simplex of that point; SciPy 1.18 gives the number of a vertex there.
@@ -763,6 +765,10 @@ needed, and results differ from SciPy's where the input is degenerate:
   points by random numbers of its own. `Delaunay` and `ConvexHull` give simplices with and without `Qt`, which
   `Voronoi` does not take.
 - **At most 16 dimensions** for hulls and 15 for triangulations; more raise `NotImplementedError`.
+- **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) compare the order of facets, vertices and regions or, with
+  `QJ`, the split of points on one circle; ask that fewer than 23 of 18,855 simplices are too flat for `transform`, of which
+  the exact triangulation has 31; and pass an object to `find_simplex`, which is a `TypeError` here and an `IndexError`
+  in SciPy.
 - **Coordinates that range over hundreds of decades** (1e-300 next to 1e300) need long exact integers: a triangulation of 1000
   such points in three dimensions takes seconds.
 

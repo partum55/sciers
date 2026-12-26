@@ -22,7 +22,7 @@ class QhullError(RuntimeError):
 
 def _plain(x, what):
     if isinstance(x, _nm.ma.MaskedArray):
-        raise ValueError(f"Input {what} cannot be a masked array")
+        raise ValueError(f"Input {what} cannot be a masked array")  # noqa: TRY004  as SciPy does
     return x
 
 

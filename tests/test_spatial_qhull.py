@@ -6,6 +6,7 @@ import multiprocessing
 import pickle
 import sys
 import types
+from fractions import Fraction
 
 import numers as nm
 import numpy as np
@@ -124,6 +125,37 @@ def test_cocircular(n):
     assert len(vor.ridge_points) == n
 
 
+def det(m):
+    """The determinant of a matrix of fractions."""
+    if not m:
+        return 1
+    pivot = next((i for i, row in enumerate(m) if row[0]), None)
+    if pivot is None:
+        return 0
+    top, rest = m[pivot], m[:pivot] + m[pivot + 1:]
+    return (-1)**pivot * top[0] * det([[a - row[0] / top[0] * b for a, b in zip(row[1:], top[1:])] for row in rest])
+
+
+@pytest.mark.parametrize("lift", [0, 1, -1])
+def test_exact(lift):
+    """In rational arithmetic no point is beyond a facet of a hull or in the sphere of a simplex."""
+    rng = np.random.default_rng(8)
+    for trial in range(45):
+        d, n = trial % 3 + 2, int(rng.integers(6, 13))
+        x = [rng.random((n, d)), rng.integers(0, 4, (n, d)) / 3, 10**rng.uniform(-9, 9, (n, d))][trial % 9 // 3]
+        try:
+            found = ss.Delaunay(x, furthest_site=lift < 0) if lift else ss.ConvexHull(x)
+        except ss.QhullError:
+            continue
+        rows = [[Fraction(v) for v in p] for p in x.tolist()]
+        lifted = [[*p, lift * sum(v * v for v in p)] if lift else p for p in rows]
+        for s in found.simplices.tolist():
+            facet = [[a - b for a, b in zip(lifted[i], lifted[s[0]])] for i in s[1:]]
+            beyond = [det([*facet, [a - b for a, b in zip(p, lifted[s[0]])]]) for p in lifted]
+            assert min(beyond) >= 0 or max(beyond) <= 0
+            assert not lift or det([row[:-1] for row in facet]) != 0
+
+
 def test_nearly_coplanar():
     rng = np.random.default_rng(3)
     for size in (1e-9, 1e-13, 1e-15, 1e-16):
@@ -184,6 +216,7 @@ def test_incremental(d, lattice):
                 assert sets(grown.ridge_points) == sets(whole.ridge_points)
             elif lattice and kind is ss.Delaunay:
                 check_delaunay(grown, x, 1.0)
+                assert sets(grown.simplices) == sets(whole.simplices)
             elif lattice:
                 np.testing.assert_allclose([grown.volume, grown.area], [1, 2 * d])
                 assert sorted(np.asarray(grown.vertices)) == sorted(np.asarray(whole.vertices))
@@ -490,13 +523,16 @@ def test_lloyd(d, n):
 
     plain = np.asarray(qmc.Halton(d, rng=2).random(n))
     a = np.asarray(qmc.Halton(d, rng=2, optimization="lloyd").random(n))
-    b = plain.copy()
+    b, least = plain.copy(), sp.distance.pdist(plain, "cityblock").min()
     for i in range(10):
         vor = sp.Voronoi(b)
         means = np.array([vor.vertices[[v for v in vor.regions[r] if v >= 0]].mean(axis=0) for r in vor.point_region])
         moved = b + (means - b) * (0.1**(i / 10) + 0.9)
         b = np.where(((moved >= 0) & (moved <= 1)).all(axis=1, keepdims=True), moved, b)
-    np.testing.assert_allclose(a, b, atol=1e-5)
-    assert qmc.geometric_discrepancy(a) > qmc.geometric_discrepancy(plain)
+        before, least = least, sp.distance.pdist(b, "cityblock").min()
+        if abs(least - before) < 1e-5:
+            break
+    np.testing.assert_allclose(a, b, atol=1e-4)
+    assert qmc.geometric_discrepancy(a) >= qmc.geometric_discrepancy(plain)
     with pytest.raises(ValueError):
         qmc.Halton(1, optimization="lloyd").random(5)

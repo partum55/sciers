@@ -18,16 +18,6 @@ impl<const N: usize> Wide<N> {
         self.0[N - 1] >> 63 == 1
     }
 
-    fn add(mut self, other: &Self) -> Self {
-        let mut carry = false;
-        for (a, &b) in self.0.iter_mut().zip(&other.0) {
-            let (s, c) = a.overflowing_add(b);
-            let (s, d) = s.overflowing_add(u64::from(carry));
-            (*a, carry) = (s, c | d);
-        }
-        self
-    }
-
     fn sub(mut self, other: &Self) -> Self {
         let mut borrow = false;
         for (a, &b) in self.0.iter_mut().zip(&other.0) {
@@ -46,34 +36,19 @@ impl<const N: usize> Wide<N> {
         }
     }
 
-    fn mul(&self, other: &Self) -> Self {
-        // Of coordinates of very different sizes, most words of the magnitudes are 0.
-        let (a, b) = (self.magnitude(), other.magnitude());
-        let start = b.0.iter().position(|&w| w != 0).unwrap_or(N);
-        let end = b.0.iter().rposition(|&w| w != 0).map_or(start, |i| i + 1);
-        let mut out = [0; N];
-        for (i, &a) in a.0.iter().enumerate() {
-            if a == 0 || i + start >= N {
+    /// Adds `x * other` in the words below `end`; `x` is given by its words and not negative.
+    fn add_product(&mut self, x: &[u64], other: &Self, end: usize) {
+        // Of coordinates of very different sizes, most words are 0.
+        let start = other.0[..end].iter().position(|&w| w != 0).unwrap_or(end);
+        for (i, &a) in x.iter().enumerate().take(end - start) {
+            if a == 0 {
                 continue;
             }
             let mut carry = 0;
-            let (now, later) = out[i + start..].split_at_mut((end - start).min(N - i - start));
-            for (o, &b) in now.iter_mut().zip(&b.0[start..end]) {
+            for (o, &b) in self.0[i + start..end].iter_mut().zip(&other.0[start..end]) {
                 let t = u128::from(a) * u128::from(b) + u128::from(*o) + carry;
                 (*o, carry) = (t as u64, t >> 64);
             }
-            for o in later {
-                if carry == 0 {
-                    break;
-                }
-                let t = u128::from(*o) + carry;
-                (*o, carry) = (t as u64, t >> 64);
-            }
-        }
-        if self.is_negative() != other.is_negative() {
-            Self::ZERO.sub(&Wide(out))
-        } else {
-            Wide(out)
         }
     }
 
@@ -148,27 +123,46 @@ pub(super) struct Rows<'a> {
     pub lift: f64,
 }
 
-/// The leading minors of `k` rows and any `k` of the `width` columns, which are the bits of the index.
-fn table<const N: usize>(a: &[Wide<N>], width: usize) -> Vec<Wide<N>> {
+/// The leading minors of `k` rows and any `k` of the `width` columns, which are the bits of the index. Those of `k` rows fit
+/// in `words[k]` words.
+fn table<const N: usize>(a: &[Wide<N>], width: usize, words: &[usize]) -> Vec<Wide<N>> {
     let rows = a.len() / width;
+    let sizes: Vec<(Wide<N>, usize)> = (a.iter())
+        .map(|x| {
+            let size = x.magnitude();
+            (
+                size,
+                size.0.iter().rposition(|&w| w != 0).map_or(0, |i| i + 1),
+            )
+        })
+        .collect();
     let mut minors = vec![Wide::ZERO; 1 << width];
-    minors[0] = Wide::from_i128(1);
+    minors[0].0[0] = 1;
     for set in 1..minors.len() {
         let row = set.count_ones() as usize - 1;
         if row >= rows {
             continue;
         }
-        let (mut sum, mut left, mut plus) = (Wide::ZERO, set, true);
+        let end = words[row + 1].min(N);
+        let (mut sums, mut left, mut minus) = ([Wide::ZERO; 2], set, false);
         while left != 0 {
             let column = left.ilog2() as usize;
             left ^= 1 << column;
-            let (x, minor) = (&a[row * width + column], &minors[set ^ 1 << column]);
-            if !x.is_zero() && !minor.is_zero() {
-                let term = x.mul(minor);
-                sum = if plus { sum.add(&term) } else { sum.sub(&term) };
+            let at = row * width + column;
+            let (x, len) = &sizes[at];
+            if *len > 0 {
+                let side = usize::from(minus != a[at].is_negative());
+                sums[side].add_product(&x.0[..*len], &minors[set ^ 1 << column], end);
             }
-            plus = !plus;
+            minus = !minus;
         }
+        let mut sum = sums[0].sub(&sums[1]);
+        let sign = if sum.0[end - 1] >> 63 == 1 {
+            u64::MAX
+        } else {
+            0
+        };
+        sum.0[end..].fill(sign);
         minors[set] = sum;
     }
     minors
@@ -180,7 +174,8 @@ struct Integers {
     x: Vec<(i64, u32)>,
     exponents: Vec<i32>,
     bits: u32,
-    total: u32,
+    /// The words that the minors of this many rows need.
+    words: Vec<usize>,
 }
 
 impl Integers {
@@ -191,7 +186,7 @@ impl Integers {
         for row in of.rows {
             match row {
                 Some(p) => x.extend(p.iter().map(|&v| decode(v))),
-                None => x.extend_from_slice(&x[..dim].to_vec()),
+                None => x.extend_from_within(..dim),
             }
         }
         let mut exponents = vec![i32::MAX; dim];
@@ -228,17 +223,20 @@ impl Integers {
             }
         }
         let width = dim + usize::from(of.lift != 0.0);
-        let mut total: u32 = bits.iter().sum();
         if of.lift != 0.0 {
-            total += 2 * bits.iter().max().unwrap_or(&1) + dim.ilog2() + 1;
+            bits.push(2 * bits.iter().max().unwrap_or(&1) + dim.ilog2() + 1);
         }
-        // Of at most `width!` products, and the sign.
-        total += width as u32 * (width.ilog2() + 1) + 2;
+        // Of `k!` products at most, and the sign.
+        bits.sort_unstable_by(|a, b| b.cmp(a));
+        let bound = |k: usize| bits[..k].iter().sum::<u32>() + k as u32 * (width.ilog2() + 1) + 2;
+        let words = (0..=width)
+            .map(|k| bound(k).div_ceil(64) as usize)
+            .collect();
         Integers {
             x,
             exponents,
             bits: widest,
-            total,
+            words,
         }
     }
 
@@ -260,7 +258,8 @@ impl Integers {
                     Wide::shifted(m, s).sub(&Wide::shifted(m0, s0))
                 };
                 if of.lift != 0.0 {
-                    norm = norm.add(&out.mul(out));
+                    let size = out.magnitude();
+                    norm.add_product(&size.0, &size, N);
                 }
             }
             if of.lift != 0.0 {
@@ -271,20 +270,20 @@ impl Integers {
                 };
             }
         }
-        table(&a, width)
+        table(&a, width, &self.words)
     }
 }
 
-/// Runs `$body` with the least of some constants `$N` that is enough words for `$bits`.
+/// Runs `$body` with the least of some constants `$N` that is `$words` or more.
 macro_rules! with_words {
-    ($bits:expr, $N:ident => $body:expr) => {{
+    ($words:expr, $N:ident => $body:expr) => {{
         macro_rules! arm {
             ($n:literal) => {{
                 const $N: usize = $n;
                 $body
             }};
         }
-        match $bits.div_ceil(64) {
+        match $words {
             0..=1 => arm!(1),
             2 => arm!(2),
             3 => arm!(3),
@@ -303,7 +302,7 @@ macro_rules! with_words {
 /// The sign of the determinant of as many rows as columns.
 pub(super) fn sign(of: &Rows) -> i32 {
     let integers = Integers::new(of);
-    with_words!(integers.total, N => {
+    with_words!(integers.words[integers.words.len() - 1], N => {
         let minors = integers.minors::<N>(of);
         let last = &minors[minors.len() - 1];
         if last.is_zero() { 0 } else if last.is_negative() { -1 } else { 1 }
@@ -314,7 +313,7 @@ pub(super) fn sign(of: &Rows) -> i32 {
 /// the largest is of the order of 1.
 pub(super) fn normal(of: &Rows) -> Vec<f64> {
     let integers = Integers::new(of);
-    let mut out: Vec<(f64, i64)> = with_words!(integers.total, N => {
+    let mut out: Vec<(f64, i64)> = with_words!(integers.words[integers.words.len() - 1], N => {
         let minors = integers.minors::<N>(of);
         let width = minors.len().ilog2() as usize;
         (0..width).map(|j| minors[(minors.len() - 1) ^ 1 << j].to_f64()).collect()
@@ -359,7 +358,7 @@ mod tests {
                 lift: 0.0,
             })
         };
-        for scale in [1.0, 1e-300, 1e300] {
+        for scale in [1.0, 0.5_f64.powi(1000), 2.0_f64.powi(1000)] {
             let s = |x: f64| x * scale;
             assert_eq!(
                 orient([s(0.0), s(0.0)], [s(1.0), s(1.0)], [s(3.0), s(3.0)]),
@@ -387,7 +386,7 @@ mod tests {
         assert_eq!(orient([0.0, 0.0], [f64::MAX, 0.0], [f64::MAX, least]), 1);
         assert_eq!(orient([0.0, 0.0], [f64::MAX, least], [f64::MAX, least]), 0);
         // Corners of a rectangle are on a circle whatever its sides are; one a little off is not.
-        let (x, y) = (0.1, 1.0 / 3.0);
+        let (x, y) = (0.1_f64, 1.0_f64 / 3.0);
         for (corner, expected) in [([x, y], 0), ([x, y.next_up()], 1), ([x, y.next_down()], -1)] {
             let rows = [Some(&[x, 0.7][..]), Some(&[0.9, y][..]), Some(&corner[..])];
             let found = sign(&Rows {

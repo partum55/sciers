@@ -43,7 +43,7 @@ class SphericalVoronoi:
     def sort_vertices_of_regions(self):
         """Orders the vertices of each region as they come around its point. Only for three dimensions."""
         self._core.sort_regions()
-        self.regions = self._core.regions()
+        self.regions[:] = self._core.regions()
 
     def calculate_areas(self):
         """The areas of the regions in three dimensions. In two dimensions, the lengths of the arcs between neighboring

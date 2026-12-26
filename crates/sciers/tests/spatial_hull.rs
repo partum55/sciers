@@ -25,7 +25,7 @@ proptest! {
         let x = points.concat();
         let Ok(tri) = Delaunay::new(&matrix(&x, 3), false, None) else { return Ok(()) };
         let mut volume = 0.0;
-        for simplex in tri.simplices().chunks_exact(4) {
+        for simplex in tri.simplices().as_chunks::<4>().0 {
             let p = |i: usize| points[simplex[i] as usize];
             let sides = [1, 2, 3].map(|i| [0, 1, 2].map(|k| p(i)[k] - p(0)[k]));
             let v = det(sides);
@@ -73,7 +73,9 @@ fn halfspaces_and_spheres() -> Result<(), Error> {
     let cut = HalfspaceIntersection::new(&square, &[0.5, 0.25], None, true)?;
     assert_eq!(cut.intersections()?.shape(), &[4, 2]);
 
-    let axes = [1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0];
+    let axes = [
+        1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0,
+    ];
     let sphere = SphericalVoronoi::new(&matrix(&axes, 3), 1.0, &[0.0; 3], 1e-6)?;
     let areas = sphere.areas()?;
     assert!((areas.iter().sum::<f64>() - 4.0 * std::f64::consts::PI).abs() < 1e-12);
