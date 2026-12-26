@@ -157,12 +157,16 @@ def test_grids_on_the_sphere():
     for call, b in zip(calls, scipy_spheres(calls), strict=True):
         args, kwargs = call
         a = si.RectSphereBivariateSpline(*args, **kwargs)
-        try:
-            check(a, b, THETA, PHI, 1e-4)
-        except AssertionError:
-            # What NumPy keeps for itself is not set to 0, but a new process has none of it.
-            again += 1
-            check(a, scipy_spheres([call])[0], THETA, PHI, 1e-4)
+        # SciPy now and then reads memory that was never set, and then ignores ``s``; it has to agree in one of a few runs.
+        for attempt in range(6):
+            try:
+                check(a, b, THETA, PHI, 1e-4)
+                break
+            except AssertionError:
+                if attempt == 5:
+                    raise
+                again += attempt == 0
+                b = scipy_spheres([call])[0]
         if kwargs.get("pole_exact") is True:
             close(a(0, v), np.ones((1, 14)))
     assert again < 10
