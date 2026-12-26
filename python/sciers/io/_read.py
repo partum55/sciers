@@ -1,5 +1,9 @@
 """Bytes of files that cannot be trusted: no more memory is taken than there are bytes, whatever the file claims."""
 
+import io
+
+import numers as _nm
+
 __all__ = ["MOST_WITHOUT_BYTES", "read_exactly", "read_most"]
 
 _BLOCK = 1 << 24
@@ -9,6 +13,11 @@ MOST_WITHOUT_BYTES = 1 << 20
 
 def read_most(f, n):
     """The next ``n`` bytes of ``f``, or those that are left if there are fewer, as a writeable buffer."""
+    if n > 1 << 16 and isinstance(f, (io.BufferedReader, io.BytesIO)):
+        at = f.tell()
+        data = memoryview(_nm.empty(max(min(n, f.seek(0, 2) - at), 0), "u1"))
+        f.seek(at)
+        return data[:f.readinto(data)]
     data = bytearray()
     while len(data) < n:
         block = f.read(min(n - len(data), _BLOCK))
