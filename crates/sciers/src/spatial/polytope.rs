@@ -390,7 +390,7 @@ impl Polytope {
             rows: &rows,
             lift: self.lift,
         });
-        if b == 1 { -s } else { s }
+        if b == 1 { s } else { -s }
     }
 
     /// Computes the normal of a facet: the minors of its edges from its first finite vertex.
@@ -443,7 +443,7 @@ impl Polytope {
         } else {
             expand(&a, minors);
         }
-        let mut plus = if (w - 1 + b) % 2 == 0 { 1.0 } else { -1.0 };
+        let mut plus = if (w + b) % 2 == 0 { 1.0 } else { -1.0 };
         let (n, bounds) = self.plane[2 * f * w..2 * (f + 1) * w].split_at_mut(w);
         for j in 0..w {
             let [minor, size] = minors[(minors.len() - 1) ^ 1 << j];
@@ -800,7 +800,7 @@ impl Polytope {
         });
         n.iter_mut()
             .enumerate()
-            .filter(|(j, _)| (w - 1 + b + j) % 2 == 1)
+            .filter(|(j, _)| (w + b + j) % 2 == 1)
             .for_each(|(_, x)| *x = -*x);
         n
     }
@@ -888,7 +888,7 @@ impl Polytope {
         // Of the facet with infinity in place of `k`, expanded along the row of infinity.
         let row = if k == 0 { 0 } else { k - 1 };
         (
-            if (b + row + w - 1) % 2 == 0 {
+            if (b + row + w) % 2 == 0 {
                 det
             } else {
                 -det

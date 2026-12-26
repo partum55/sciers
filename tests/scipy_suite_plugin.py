@@ -1224,6 +1224,13 @@ def into(x, _into=into):
 # -- scipy.spatial, interpolate and integrate: the last functions -------------------------------------------------------
 # Lane A of the last batch adds its stand-ins here, above the next heading.
 
+sciers.spatial._qhull.QhullError = sciers.spatial.QhullError = scipy.spatial.QhullError
+for name in ("ConvexHull", "Delaunay", "Voronoi", "HalfspaceIntersection", "SphericalVoronoi"):
+    stand_in = proxied(getattr(sciers.spatial, name), getattr(scipy.spatial, name))
+    setattr(scipy.spatial, name, stand_in)
+    if name != "SphericalVoronoi":
+        setattr(scipy.spatial._qhull, name, stand_in)
+
 
 # -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
 # Lane B of the last batch adds its stand-ins here, above the next heading.

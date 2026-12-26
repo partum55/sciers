@@ -46,7 +46,7 @@ pub struct Delaunay {
 }
 
 impl Delaunay {
-    /// The triangulation of the rows of `points`. An error if they are in a hyperplane, up to rounding. `joggle` moves every
+    /// The triangulation of the rows of `points`. An error if they are in a hyperplane, up to rounding. `joggled` moves every
     /// coordinate at random by at most that, or by an amount well above rounding for 0.
     pub fn new(points: &Array, furthest_site: bool, joggled: Option<f64>) -> Result<Self> {
         let Rows { mut data, cols, .. } = finite_points(points, MAX_WIDTH - 1)?;
@@ -403,6 +403,8 @@ fn inverse(mut a: Vec<f64>, n: usize) -> Option<Vec<f64>> {
 /// distance because of rounding.
 #[derive(Clone, Debug)]
 pub struct Voronoi {
+    /// The dimension of the points.
+    pub dim: usize,
     /// The coordinates of the vertices, `dim` each.
     pub vertices: Vec<f64>,
     /// The two points whose regions meet in each ridge.
@@ -539,12 +541,33 @@ impl Voronoi {
             regions.push(region);
         }
         Voronoi {
+            dim: d,
             vertices,
             ridge_points,
             ridge_vertices,
             regions,
             point_region,
         }
+    }
+
+    /// The mean of the vertices of the region of each point, without those at infinity: `dim` coordinates each, NaN if there
+    /// are none.
+    pub fn region_means(&self) -> Vec<f64> {
+        let mean = |&region: &i64| {
+            let region = usize::try_from(region).map_or(&[][..], |r| &self.regions[r]);
+            let finite: Vec<usize> = region
+                .iter()
+                .filter_map(|&v| usize::try_from(v).ok())
+                .collect();
+            (0..self.dim).map(move |j| {
+                finite
+                    .iter()
+                    .map(|v| self.vertices[v * self.dim + j])
+                    .sum::<f64>()
+                    / finite.len() as f64
+            })
+        };
+        self.point_region.iter().flat_map(mean).collect()
     }
 }
 

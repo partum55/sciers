@@ -231,7 +231,7 @@ impl ConvexHull {
     pub fn vertices(&self) -> Vec<i32> {
         if self.dim() == 2 {
             let mut f = 0;
-            // With the outside on their right, facets go counterclockwise.
+            // The outside is on the right of each facet.
             return (self.hull.facets())
                 .map(|_| {
                     let v = self.hull.vertices(f)[0];

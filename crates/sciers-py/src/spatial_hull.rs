@@ -211,6 +211,12 @@ impl Delaunay {
         array(py, x, &[n])
     }
 
+    /// Of the Voronoi diagram.
+    fn region_means<'py>(&self, py: Python<'py>) -> Object<'py> {
+        let x = run(py, || Ok(self.0.voronoi().region_means()))?;
+        array(py, x, &[self.0.npoints(), self.0.dim()])
+    }
+
     /// `(vertices, ridge_points, ridge_vertices, regions, point_region)`.
     fn voronoi<'py>(&self, py: Python<'py>) -> PyResult<Diagram<'py>> {
         let v = run(py, || Ok(self.0.voronoi()))?;

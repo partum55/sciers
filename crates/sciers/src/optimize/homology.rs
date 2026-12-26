@@ -1,6 +1,7 @@
 //! SHGO, the simplicial homology global optimization of Endres, Sandrock and Focke: the box is covered by a complex of
 //! simplices that is refined step by step, and a local search starts at each vertex that is below all its neighbours.
-//! Follows `scipy/optimize/_shgo.py` and its complex for the sampling by the vertices of the box.
+//! Follows `scipy/optimize/_shgo.py` and its complex. The vertices are those of the box and its parts, or sampled points in
+//! a Delaunay triangulation.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -10,6 +11,7 @@ use numers::Result;
 use crate::optimize::Bounds;
 use crate::optimize::vector::{array, elements, value};
 use crate::optimize::{Derivative, LimitedMemory, lbfgsb};
+use crate::spatial::Delaunay;
 
 /// Settings of [`shgo`]; the defaults are SciPy's.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +38,8 @@ pub struct ShgoOptions {
     pub minimize_every_iteration: bool,
     /// The most local searches in one pass through the minima, after the first; zero for all of them.
     pub local_iterations: usize,
+    /// Take the vertices from [`Shgo::sample`] and not from halving the box.
+    pub sampled: bool,
 }
 
 impl Default for ShgoOptions {
@@ -52,6 +56,7 @@ impl Default for ShgoOptions {
             min_homology_growth: None,
             minimize_every_iteration: true,
             local_iterations: 0,
+            sampled: false,
         }
     }
 }
@@ -61,7 +66,18 @@ pub trait Shgo {
     /// The objective at new vertices; `None` where the constraints do not hold.
     fn values(&mut self, points: &[Vec<f64>]) -> Result<Vec<Option<f64>>>;
 
-    /// A local search from `x`, a vertex, within `bounds`, which end at its neighbours: the point and the value found.
+    /// The points to triangulate with [`ShgoOptions::sampled`]: `count` new ones within the bounds, and the minima `found`
+    /// so far. In later iterations as many of them as there were before are passed over. Points where the constraints do
+    /// not hold may be left out.
+    fn sample(&mut self, count: usize, found: &[Vec<f64>]) -> Result<Vec<Vec<f64>>> {
+        let _ = (count, found);
+        Err(numers::Error::NotImplemented(
+            "`Shgo::sample` of this problem",
+        ))
+    }
+
+    /// A local search from `x`, a vertex, within `bounds`, which end at its neighbours unless the vertices are sampled: the
+    /// point and the value found.
     /// L-BFGS-B unless given; constraints need a search of your own.
     fn minimize(&mut self, x: &[f64], bounds: &Bounds) -> Result<(Vec<f64>, f64)> {
         let options = LimitedMemory {
@@ -447,6 +463,8 @@ struct Search<'a> {
     nfev: usize,
     points: usize,
     nit: usize,
+    /// The triangulation of the sampled points, and how many there were.
+    sampled: (Option<Delaunay>, usize),
     /// The number of minima when their growth was last looked at.
     homology: usize,
     stop: bool,
@@ -454,6 +472,52 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    /// Samples more points and joins those that share a simplex.
+    fn sample(&mut self, more: usize) -> Result<()> {
+        self.points = self.points.saturating_add(more);
+        let found: Vec<Vec<f64>> = self.minima.iter().map(|m| m.0.clone()).collect();
+        let points = self.problem.sample(self.points, &found)?;
+        let n = self.complex.lower.len();
+        if points.iter().any(|p| p.len() != n) {
+            return Err(value(
+                "sampled points need one coordinate for each variable",
+            ));
+        }
+        let before = std::mem::replace(&mut self.sampled.1, points.len());
+        if n == 1 {
+            let mut x = points.concat();
+            x.sort_by(f64::total_cmp);
+            for pair in x.windows(2) {
+                let [a, b] = [0, 1].map(|i| self.complex.vertex(&pair[i..=i]));
+                self.complex.connect(a, b);
+            }
+            return Ok(());
+        }
+        let rows = |p: &[Vec<f64>]| numers::Array::from_vec(p.concat(), &[p.len(), n]);
+        match &mut self.sampled.0 {
+            Some(tri) if before < points.len() => tri.add_points(&rows(&points[before..])?)?,
+            Some(_) => return Ok(()),
+            None if points.len() <= n + 1 => return Ok(()),
+            None => self.sampled.0 = Some(Delaunay::new(&rows(&points)?, false, None)?),
+        }
+        if let Some(tri) = &self.sampled.0 {
+            let vertices: Vec<usize> = (tri.simplices().iter())
+                .map(|&v| {
+                    self.complex
+                        .vertex(&tri.points()[v as usize * n..(v as usize + 1) * n])
+                })
+                .collect();
+            for simplex in vertices.chunks_exact(n + 1) {
+                for (i, &a) in simplex.iter().enumerate() {
+                    simplex[i + 1..]
+                        .iter()
+                        .for_each(|&b| self.complex.connect(a, b));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Gives the new vertices their values and compares those whose neighbours changed.
     fn evaluate(&mut self) -> Result<()> {
         let (start, end) = (self.complex.valued, self.complex.vertices.len());
@@ -531,7 +595,8 @@ impl Search<'_> {
             lower: self.complex.lower.clone(),
             upper: self.complex.upper.clone(),
         };
-        for &n in &vertex.near {
+        let near = vertex.near.iter().filter(|_| !self.options.sampled);
+        for &n in near {
             for (i, (&a, &b)) in self.complex.vertices[n].x.iter().zip(&vertex.x).enumerate() {
                 if a < b && a > bounds.lower[i] {
                     bounds.lower[i] = a;
@@ -610,7 +675,7 @@ pub fn shgo(problem: &mut dyn Shgo, bounds: &Bounds, options: &ShgoOptions) -> R
         return Err(value("Error: lb > ub in bounds"));
     }
     // The edges of the whole box are about 3^n.
-    if n > 16 && options.points.is_none_or(|p| p >= 1usize << n.min(62)) {
+    if !options.sampled && n > 16 && options.points.is_none_or(|p| p >= 1usize << n.min(62)) {
         return Err(value(
             "too many variables to triangulate the whole box: give fewer points than 2^n",
         ));
@@ -637,6 +702,7 @@ pub fn shgo(problem: &mut dyn Shgo, bounds: &Bounds, options: &ShgoOptions) -> R
         nfev: 0,
         points: 0,
         nit: 0,
+        sampled: (None, 0),
         homology: 0,
         stop: false,
         started: Instant::now(),
@@ -648,6 +714,7 @@ pub fn shgo(problem: &mut dyn Shgo, bounds: &Bounds, options: &ShgoOptions) -> R
     let stop = loop {
         let before = search.complex.vertices.len();
         match options.points {
+            more if options.sampled => search.sample(more.unwrap_or(100))?,
             Some(more) => {
                 search.complex.refine(before.saturating_add(more));
                 search.points = search.points.saturating_add(more);
@@ -666,10 +733,10 @@ pub fn shgo(problem: &mut dyn Shgo, bounds: &Bounds, options: &ShgoOptions) -> R
         if search.stop {
             break ShgoStop::Done;
         }
-        if search.complex.vertices.len() == before {
+        if !options.sampled && search.complex.vertices.len() == before {
             break ShgoStop::Exhausted;
         }
-        if unbounded && search.complex.vertices.len() >= 100_000 {
+        if unbounded && search.complex.vertices.len().max(search.points) >= 100_000 {
             break ShgoStop::TooManyPoints;
         }
     };

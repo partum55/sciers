@@ -38,18 +38,43 @@ impl<const N: usize> Wide<N> {
         self
     }
 
+    fn magnitude(&self) -> Self {
+        if self.is_negative() {
+            Self::ZERO.sub(self)
+        } else {
+            *self
+        }
+    }
+
     fn mul(&self, other: &Self) -> Self {
+        // Of coordinates of very different sizes, most words of the magnitudes are 0.
+        let (a, b) = (self.magnitude(), other.magnitude());
+        let start = b.0.iter().position(|&w| w != 0).unwrap_or(N);
+        let end = b.0.iter().rposition(|&w| w != 0).map_or(start, |i| i + 1);
         let mut out = [0; N];
-        for (i, &a) in self.0.iter().enumerate() {
+        for (i, &a) in a.0.iter().enumerate() {
+            if a == 0 || i + start >= N {
+                continue;
+            }
             let mut carry = 0;
-            if a != 0 {
-                for (o, &b) in out[i..].iter_mut().zip(&other.0) {
-                    let t = u128::from(a) * u128::from(b) + u128::from(*o) + carry;
-                    (*o, carry) = (t as u64, t >> 64);
+            let (now, later) = out[i + start..].split_at_mut((end - start).min(N - i - start));
+            for (o, &b) in now.iter_mut().zip(&b.0[start..end]) {
+                let t = u128::from(a) * u128::from(b) + u128::from(*o) + carry;
+                (*o, carry) = (t as u64, t >> 64);
+            }
+            for o in later {
+                if carry == 0 {
+                    break;
                 }
+                let t = u128::from(*o) + carry;
+                (*o, carry) = (t as u64, t >> 64);
             }
         }
-        Wide(out)
+        if self.is_negative() != other.is_negative() {
+            Self::ZERO.sub(&Wide(out))
+        } else {
+            Wide(out)
+        }
     }
 
     fn from_i128(x: i128) -> Self {
@@ -81,11 +106,7 @@ impl<const N: usize> Wide<N> {
 
     /// The number as `f * 2^e` with `|f|` below 1.
     fn to_f64(self) -> (f64, i64) {
-        let magnitude = if self.is_negative() {
-            Self::ZERO.sub(&self)
-        } else {
-            self
-        };
+        let magnitude = self.magnitude();
         let Some(top) = magnitude.0.iter().rposition(|&w| w != 0) else {
             return (0.0, 0);
         };
