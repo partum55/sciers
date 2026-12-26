@@ -142,7 +142,7 @@ impl Rational {
             let (mut above, mut slope) = (<c64 as Field>::zero(), <c64 as Field>::zero());
             for i in 0..x.len() {
                 let c = <c64 as Field>::one().over(z - x[i]);
-                above += c * f[i] * w[i];
+                above += c * (f[i] * w[i]);
                 slope -= c * c * w[i];
             }
             above.over(slope)
@@ -230,9 +230,35 @@ fn weights<T: Field>(a: Vec<T>, n: usize, badly: &mut bool) -> Result<Vec<T>> {
         let v = load::<T>(&v, v.shape())?;
         return Ok(v.chunks(count).map(|v| sum(v) * ones(count)).collect());
     }
-    let decompose = |a: Vec<T>| {
-        let (_, s, v) = svd(&store(a, &[rows, n])?, false)?;
+    let parts = |a: &[T], n: usize| {
+        let (_, s, v) = svd(&store(a.to_vec(), &[rows, n])?, false)?;
         Ok::<_, numers::Error>((load::<f64>(&s, &[n])?, load::<T>(&v, &[n, n])?))
+    };
+    let decompose = |a: Vec<T>| {
+        let (mut s, mut v) = parts(&a, n)?;
+        // Singular values below rounding come as 0: what the matrix makes of their vectors tells which is the least.
+        let from = s.iter().position(|&s| s == 0.0).unwrap_or(n);
+        let zeros = n - from;
+        if zeros > 1 {
+            let product = |a: &[T], v: &[T]| {
+                a.iter()
+                    .zip(v)
+                    .fold(<T as Field>::zero(), |s, (&a, &v)| s + a * Field::conj(v))
+            };
+            let small = (a.chunks_exact(n))
+                .flat_map(|a| v[from * n..].chunks_exact(n).map(move |v| product(a, v)))
+                .collect::<Vec<T>>();
+            let (least, turn) = parts(&small, zeros)?;
+            let mut turned = vec![<T as Field>::zero(); zeros * n];
+            for (to, turn) in turned.chunks_exact_mut(n).zip(turn.chunks_exact(zeros)) {
+                for (&by, v) in turn.iter().zip(v[from * n..].chunks_exact(n)) {
+                    to.iter_mut().zip(v).for_each(|(to, &v)| *to += by * v);
+                }
+            }
+            s[from..].copy_from_slice(&least);
+            v[from * n..].copy_from_slice(&turned);
+        }
+        Ok::<_, numers::Error>((s, v))
     };
     let mut norms = vec![1.0; n];
     let mut found = None;

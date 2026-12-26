@@ -3,6 +3,7 @@
 use faer::MatMut;
 use numers::{Array, Error, Result};
 
+use super::ring::length;
 use super::{
     Extrapolate, Rows, is_complex, modulo, reals, scale, value, vector, with_number, zeros,
 };
@@ -635,30 +636,35 @@ impl<T: Field> Triangle<T> {
     /// Another equation: `h` from column `from` on, and its right-hand sides. What is left of these after all unknowns
     /// are taken out.
     pub fn add(&mut self, from: usize, mut h: Vec<f64>, mut rest: Vec<T>) -> Vec<T> {
-        debug_assert!(h.len() <= self.band);
-        h.resize(self.band, 0.0);
-        for (gone, at) in (from..self.r.len() / self.band).enumerate() {
-            // Take out the first of the elements that are left.
-            let left = &mut h[gone..];
-            if left[0] == 0.0 {
-                if left.iter().all(|&h| h == 0.0) {
+        let band = self.band;
+        debug_assert!(h.len() <= band);
+        h.resize(band, 0.0);
+        for at in from..self.r.len() / band {
+            // Take out the first of the elements that are left, and let the others move up.
+            let first = h[0];
+            if first == 0.0 {
+                if h.iter().all(|&h| h == 0.0) {
                     break;
                 }
-                h.push(0.0);
+                h.copy_within(1.., 0);
+                h[band - 1] = 0.0;
                 continue;
             }
-            let row = &mut self.r[at * self.band..][..self.band];
-            let norm = row[0].hypot(left[0]);
-            let (cos, sin) = (row[0] / norm, left[0] / norm);
-            for (r, h) in row.iter_mut().zip(left) {
-                (*r, *h) = (cos * *r + sin * *h, cos * *h - sin * *r);
+            let row = &mut self.r[at * band..][..band];
+            let norm = length(row[0], first);
+            let (cos, sin) = (row[0] / norm, first / norm);
+            row[0] = norm;
+            for j in 1..band {
+                let (r, x) = (row[j], h[j]);
+                row[j] = cos * r + sin * x;
+                h[j - 1] = cos * x - sin * r;
             }
+            h[band - 1] = 0.0;
             for (c, y) in self.c.row_mut(at).iter_mut().zip(&mut rest) {
                 let (old, new) = (*c, *y);
                 *c = scale(old, cos) + scale(new, sin);
                 *y = scale(new, cos) - scale(old, sin);
             }
-            h.push(0.0);
         }
         rest
     }

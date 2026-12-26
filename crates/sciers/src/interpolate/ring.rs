@@ -25,8 +25,17 @@ fn turn(a: &mut [f64], b: &mut [f64], (cos, sin): (f64, f64)) {
     }
 }
 
+/// The length of `(d, x)`, with the slower function only where the squares are too large or too small.
+pub(super) fn length(d: f64, x: f64) -> f64 {
+    let sum = d * d + x * x;
+    match (1e-280..1e280).contains(&sum) {
+        true => sum.sqrt(),
+        false => d.hypot(x),
+    }
+}
+
 fn angle(d: f64, x: f64) -> (f64, f64) {
-    let norm = d.hypot(x);
+    let norm = length(d, x);
     (d / norm, x / norm)
 }
 
@@ -62,18 +71,25 @@ impl Ring {
                 None => left[at - start] += h,
             }
         }
-        for (gone, at) in (start..inner).enumerate() {
-            let h = &mut left[gone..];
-            if h[0] != 0.0 {
+        for at in start..inner {
+            let first = left[0];
+            if first != 0.0 {
                 let row = &mut self.a[at * self.band..][..self.band];
-                let by = angle(row[0], h[0]);
-                turn(row, h, by);
-                turn(self.b.row_mut(at), &mut last, by);
-                turn(self.c.row_mut(at), &mut rest, by);
-            } else if h.iter().all(|&h| h == 0.0) {
+                let (cos, sin) = angle(row[0], first);
+                row[0] = length(row[0], first);
+                for j in 1..left.len() {
+                    let (r, x) = (row[j], left[j]);
+                    row[j] = cos * r + sin * x;
+                    left[j - 1] = cos * x - sin * r;
+                }
+                turn(self.b.row_mut(at), &mut last, (cos, sin));
+                turn(self.c.row_mut(at), &mut rest, (cos, sin));
+            } else if left.iter().all(|&h| h == 0.0) {
                 break;
+            } else {
+                left.copy_within(1.., 0);
             }
-            left.push(0.0);
+            left[self.band - 1] = 0.0;
         }
         for i in 0..n - inner {
             if last[i] != 0.0 {

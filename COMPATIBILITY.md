@@ -393,6 +393,8 @@ have not stopped. They take SciPy's steps, and give its statuses and counts of e
 - **`task=1`** of `splrep`, `splprep` and `bisplrep` goes on from the knots of the last call. SciPy 1.18 raises
   `UnboundLocalError` for the first two and an error about its workspace for `bisplrep`. After `task=-1`, or with other
   numbers of points or degrees, it starts anew. `bisplrep` with `task=-1` works; SciPy 1.18 raises an error or crashes for it.
+- **`bisplrep`** has no limit from integers of 32 bits, so there is no `OverflowError` for many points, which a test of SciPy's
+  expects.
 - **`make_splrep` and `generate_knots`** with `bc_type="periodic"` that stop at `nest` knots still repeat at the ends. SciPy's
   last set of knots there does not, and its spline jumps.
 - **`RectSphereBivariateSpline`** with `pole_continuity` and `s > 0` is what SciPy finds in memory that is all zeros. SciPy 1.18
