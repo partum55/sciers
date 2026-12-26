@@ -1330,9 +1330,14 @@ def sin(x, _sin=sin):  # ``issparse`` of a struct
 
 
 def objects_in(x):
-    """The other way round."""
+    """The other way round, for ``savemat``. Other functions get the arrays of the tests, as numers refuses them."""
+    if type(x) is dict:
+        return {k: objects_in(v) for k, v in x.items()}
+    if not isinstance(x, np.ndarray) or not x.dtype.hasobject:
+        return x
+
     def filled(items):
-        return [into(item) for item in items]
+        return [objects_in(item) for item in items]
 
     flat = np.asarray(x).ravel()
     data = filled(flat) if x.dtype.names is None else {
@@ -1341,12 +1346,6 @@ def objects_in(x):
     if isinstance(x, scipy.io.matlab.MatlabObject):
         return sciers.io.matlab.MatlabObject(array, x.classname)
     return next((ours(array) for ours, theirs in MATLAB.items() if type(x) is theirs), array)
-
-
-def into(x, _into=into):
-    if isinstance(x, np.ndarray) and x.dtype.hasobject and not isinstance(x, np.ma.MaskedArray):
-        return objects_in(x)
-    return _into(x)
 
 
 def out(x, _out=out):
@@ -1442,9 +1441,15 @@ class MatFile5Reader:
 
 SCIPY_READER = scipy.io.matlab._mio5.MatFile5Reader
 scipy.io.matlab._mio5.MatFile5Reader = MatFile5Reader
+@functools.wraps(sciers.io.savemat)
+def savemat(file_name, mdict, *args, **kwargs):
+    return sciers.io.savemat(file_name, objects_in(mdict), *args, **kwargs)
+
+
+savemat = swapped(savemat, scipy.io.savemat)
 scipy.io.readsav = filling(scipy.io.readsav, "idict", 1)
 for m in (scipy.io, scipy.io.matlab, sys.modules["scipy.io.matlab._mio"]):
-    m.loadmat = filling(m.loadmat, "mdict", 1)
+    m.loadmat, m.savemat = filling(m.loadmat, "mdict", 1), savemat
 
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------
