@@ -1224,6 +1224,22 @@ def into(x, _into=into):
 # -- scipy.spatial, interpolate and integrate: the last functions -------------------------------------------------------
 # Lane A of the last batch adds its stand-ins here, above the next heading.
 
+sciers.spatial._qhull.QhullError = sciers.spatial.QhullError = scipy.spatial.QhullError
+for name in ("ConvexHull", "Delaunay", "Voronoi", "HalfspaceIntersection", "SphericalVoronoi"):
+    stand_in = proxied(getattr(sciers.spatial, name), getattr(scipy.spatial, name))
+    setattr(scipy.spatial, name, stand_in)
+    if name != "SphericalVoronoi":
+        setattr(scipy.spatial._qhull, name, stand_in)
+
+
+def shgo(func, *args, _theirs=scipy.optimize.shgo, **kwargs):
+    """As ``brute``: the function may go to other processes."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) not in (1, map) else func, *args, **kwargs)
+
+
+shgo.from_sciers = True
+scipy.optimize.shgo = scipy.optimize._shgo.shgo = shgo
+
 
 # -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
 # Lane B of the last batch adds its stand-ins here, above the next heading.

@@ -593,6 +593,7 @@ struct Sampled<'a, 'py> {
     py: Python<'py>,
     values: Bound<'py, PyAny>,
     minimize: Bound<'py, PyAny>,
+    sample: Option<Bound<'py, PyAny>>,
 }
 
 impl Shgo for Sampled<'_, '_> {
@@ -604,6 +605,14 @@ impl Shgo for Sampled<'_, '_> {
             .keep(to_python(self.py, rows(&points.concat(), n)?))?;
         let y = self.caller.keep(self.values.call1((points,)))?;
         self.caller.keep(y.extract())
+    }
+
+    fn sample(&mut self, count: usize, found: &[Vec<f64>]) -> numers::Result<Vec<Vec<f64>>> {
+        let points = match &self.sample {
+            Some(sample) => sample.call1((count, found.to_vec())),
+            None => return Ok(Vec::new()),
+        };
+        self.caller.keep(points.and_then(|x| x.extract()))
     }
 
     fn minimize(&mut self, x: &[f64], bounds: &Bounds) -> numers::Result<(Vec<f64>, f64)> {
@@ -630,7 +639,7 @@ type Minima = (
 #[pyfunction]
 #[pyo3(signature = (values, minimize, lower, upper, points, iterations, max_iterations, max_evaluations,
                     max_points, max_time, f_min, f_tol, min_homology_growth, minimize_every_iteration,
-                    local_iterations))]
+                    local_iterations, sample))]
 #[allow(clippy::too_many_arguments)]
 fn shgo<'py>(
     py: Python<'py>,
@@ -649,6 +658,7 @@ fn shgo<'py>(
     min_homology_growth: Option<i64>,
     minimize_every_iteration: bool,
     local_iterations: usize,
+    sample: Option<Bound<'py, PyAny>>,
 ) -> PyResult<Minima> {
     let caller = Caller::new(py);
     let options = ShgoOptions {
@@ -664,12 +674,14 @@ fn shgo<'py>(
         min_homology_growth,
         minimize_every_iteration,
         local_iterations,
+        sampled: sample.is_some(),
     };
     let mut problem = Sampled {
         caller: &caller,
         py,
         values,
         minimize,
+        sample,
     };
     let r = optimize::shgo(&mut problem, &Bounds { lower, upper }, &options);
     let r = caller.finish(r)?;

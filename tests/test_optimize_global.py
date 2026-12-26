@@ -328,6 +328,13 @@ def bowl(x):
     (bowl, [(1, 4), (None, None)], {}),
     (bowl, [(-2, 3)] * 2, {"constraints": {"type": "ineq", "fun": lambda x: x[0] + x[1] - 1}}),
     (bowl, [(-2, 3)] * 2, {"minimizer_kwargs": {"method": "L-BFGS-B"}, "n": 4}),
+    (waves, [(-2, 2)] * 2, {"sampling_method": "sobol", "n": 50}),
+    (waves, [(-2, 2)] * 2, {"sampling_method": "halton", "n": 30, "iters": 3}),
+    (styblinski, [(-5, 4)] * 3, {"sampling_method": "halton", "iters": 2}),
+    (bowl, [(-2, 3)], {"sampling_method": "halton", "n": 9}),
+    (bowl, [(-2, 3)] * 2, {"sampling_method": lambda n, d: np.random.default_rng(1).random((n, d)), "n": 20}),
+    (bowl, [(-2, 3)] * 2, {"sampling_method": "sobol", "options": {"infty_constraints": False},
+                           "constraints": {"type": "ineq", "fun": lambda x: x[0] + x[1] - 1}}),
 ])
 def test_shgo(function, bounds, options):
     a, b = (lib.shgo(function, bounds, **options) for lib in (ours, theirs))
@@ -346,9 +353,8 @@ def test_shgo_ends_and_says_what_is_missing():
         assert not r.success
     r = ours.shgo(bowl, box, constraints={"type": "ineq", "fun": lambda x: -1.0}, options={"maxev": 40})
     assert not r.success and r.x is None
-    for options in ({"sampling_method": "sobol"}, {"sampling_method": "halton"}, {"options": {"symmetry": True}}):
-        with pytest.raises(NotImplementedError):
-            ours.shgo(bowl, box, **options)
+    with pytest.raises(NotImplementedError):
+        ours.shgo(bowl, box, options={"symmetry": True})
     with pytest.raises(ValueError):
         ours.shgo(bowl, box, sampling_method="other")
     with pytest.raises(ValueError):

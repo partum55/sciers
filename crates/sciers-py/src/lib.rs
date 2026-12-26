@@ -27,6 +27,7 @@ mod sparse_direct;
 mod sparse_eigen;
 mod sparse_iterative;
 mod spatial;
+mod spatial_hull;
 mod special;
 mod stats_distributions;
 mod stats_distributions_sampling;
@@ -58,6 +59,7 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_optimize", optimize::module(m.py())?)?;
     m.add("_signal", signal::module(m.py())?)?;
     m.add("_spatial", spatial::module(m.py())?)?;
+    m.add("_hull", spatial_hull::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
     m.add("_stats_distributions", stats_distributions::module(m.py())?)?;
     m.add(
