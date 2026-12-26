@@ -818,6 +818,56 @@ pub fn rsf2csf(t: &Array, z: &Array) -> Result<(Array, Array)> {
     Ok((array(t.as_ref(), dtype)?, array(z.as_ref(), dtype)?))
 }
 
+/// `scipy.linalg.cdf2rdf`: eigenvalues `w` and eigenvectors `v` of a real matrix `x`, or of a stack
+/// of them, as real `(wr, vr)` with `x @ vr = vr @ wr`. A conjugate pair becomes a 2 by 2 block on
+/// the diagonal of `wr`. The complex eigenvalues have to be in pairs, though not next to each other.
+pub fn cdf2rdf(w: &Array, v: &Array) -> Result<(Array, Array)> {
+    let [batch @ .., n] = w.shape() else {
+        return Err(Error::Value("expected w to be at least 1D".into()));
+    };
+    let n = *n;
+    let shape = [batch, &[n, n]].concat();
+    if v.shape() != shape {
+        return Err(Error::Value(
+            "expected a square matrix of eigenvectors for each row of eigenvalues".into(),
+        ));
+    }
+    let (wc, vc) = (load::<c64>(w, w.shape())?, load::<c64>(v, &shape)?);
+    let mut wr = vec![0.0; vc.len()];
+    let mut vr: Vec<f64> = vc.iter().map(|z| z.re).collect();
+    // One matrix at a time; those of order 0 have no elements to go through.
+    let (order, square) = (n.max(1), (n * n).max(1));
+    for (((w, v), wr), vr) in wc
+        .chunks_exact(order)
+        .zip(vc.chunks_exact(square))
+        .zip(wr.chunks_exact_mut(square))
+        .zip(vr.chunks_exact_mut(square))
+    {
+        for (i, w) in w.iter().enumerate() {
+            wr[i * n + i] = w.re;
+        }
+        let complex: Vec<usize> = (0..n).filter(|&i| w[i].im != 0.0).collect();
+        if complex.len() % 2 != 0 {
+            return Err(Error::Value(
+                "expected complex-conjugate pairs of eigenvalues".into(),
+            ));
+        }
+        for &[j, k] in complex.as_chunks().0 {
+            wr[j * n + k] = w[j].im;
+            wr[k * n + j] = w[k].im;
+            for (v, vr) in v.chunks_exact(n).zip(vr.chunks_exact_mut(n)) {
+                vr[j] = 0.5 * (v[k].im - v[j].im);
+                vr[k] = 0.5 * (v[j].re + v[k].re);
+            }
+        }
+    }
+    let dtype = match work_dtype(&[w])? {
+        DType::F32 | DType::C64 => DType::F32,
+        _ => DType::F64,
+    };
+    Ok((store(wr, &shape)?.astype(dtype)?, store(vr, &shape)?))
+}
+
 fn widened<W: Num>(m: &Mat<W>) -> Mat<c64> {
     Mat::from_fn(m.nrows(), m.ncols(), |i, j| m[(i, j)].c())
 }

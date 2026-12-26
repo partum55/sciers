@@ -82,6 +82,11 @@ fn rsf2csf<'py>(py: Python<'py>, t: Arg, z: Arg) -> Objects<'py, 2> {
 }
 
 #[pyfunction]
+fn cdf2rdf<'py>(py: Python<'py>, w: Arg, v: Arg) -> Objects<'py, 2> {
+    two(py, || linalg::cdf2rdf(&w.0, &v.0))
+}
+
+#[pyfunction]
 fn qz<'py>(py: Python<'py>, a: Arg, b: Arg) -> Objects<'py, 4> {
     let f = run(py, || linalg::qz(&a.0, &b.0))?;
     Ok([
@@ -242,6 +247,7 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
         hessenberg,
         schur,
         rsf2csf,
+        cdf2rdf,
         qz,
         ordqz,
         eig_generalized,

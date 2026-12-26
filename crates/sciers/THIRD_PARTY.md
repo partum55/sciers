@@ -755,3 +755,13 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSE
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## constants, fftpack and datasets
+
+`constants/codata.tsv` has CODATA's recommended values, which the National Institute of Standards and Technology (NIST) of
+the USA publishes at <https://physics.nist.gov/cuu/Constants/>. They are data in the public domain. Which constants of older
+editions are there, and under which names, follows `scipy/constants/_codata.py`, from which the file was made, and the names
+and units of `constants` follow `scipy/constants/_constants.py`. `fftpack` has the operators and the order of real spectra of
+`scipy/fftpack` (`_pseudo_diffs.py`, `convolve.pyx`), written from their definitions. `python/sciers/datasets` has the
+addresses and hashes of `scipy/datasets/_registry.py`; the data themselves are not part of sciers. All of these are under
+SciPy's licence above.

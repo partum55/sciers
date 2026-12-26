@@ -4,10 +4,12 @@
 mod bridge;
 mod caller;
 mod cluster;
+mod constants;
 mod csgraph;
 mod elementwise;
 mod error;
 mod fft;
+mod fftpack;
 mod integrate;
 mod interpolate;
 mod linalg;
@@ -46,8 +48,10 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("_cluster", cluster::module(m.py())?)?;
+    m.add("_constants", constants::module(m.py())?)?;
     m.add("_elementwise", elementwise::module(m.py())?)?;
     m.add("_fft", fft::module(m.py())?)?;
+    m.add("_fftpack", fftpack::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
