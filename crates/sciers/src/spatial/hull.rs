@@ -259,12 +259,13 @@ impl ConvexHull {
             .vertices()
             .into_iter()
             .collect::<std::collections::HashSet<_>>();
-        let points = (0..self.hull.len() as u32).filter(|&p| {
+        let points = self.hull.outside_ball().into_iter().filter(|&p| {
             !vertices.contains(&(p as i32)) && self.options.left_out != Some(p as usize)
         });
         points
             .filter_map(|p| {
-                // ponytail: every point against every facet; keep the facet where each point was dropped if this gets slow.
+                // ponytail: every point left against every facet; if that is slow for long hulls, keep the facet where
+                // each point was dropped.
                 let f = self.hull.facets().find(|&f| self.hull.nearly_on(f, p))?;
                 let distance = |&&v: &&u32| {
                     self.hull

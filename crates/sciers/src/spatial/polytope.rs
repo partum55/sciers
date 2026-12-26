@@ -1023,6 +1023,40 @@ impl Polytope {
         finite
     }
 
+    /// The points of a hull that are not in a ball inside of it: all that can be on it, and few others if the hull is round.
+    pub fn outside_ball(&self) -> Vec<u32> {
+        let (d, count) = (self.dim, self.verts.len() as f64);
+        let mut center = Query {
+            raw: [0.0; MAX_WIDTH],
+            x: [0.0; MAX_WIDTH],
+            index: 0,
+        };
+        for &v in &self.verts {
+            for (c, x) in center.x.iter_mut().zip(self.scaled(v)) {
+                *c += x / count;
+            }
+        }
+        let depth = |f: usize| {
+            let n = self
+                .scaled_normal(f)
+                .iter()
+                .fold(0.0_f64, |a, x| a.hypot(*x));
+            // No ball if a facet is so flat that it has no normal.
+            if n > 0.0 {
+                -self.value(f, &center).0 / n
+            } else {
+                0.0
+            }
+        };
+        let radius = self.facets().map(depth).fold(f64::INFINITY, f64::min) * 0.999;
+        let far = |p: &u32| {
+            let offset = self.scaled(*p).iter().zip(&center.x[..d]);
+            let r = offset.map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt();
+            r >= radius
+        };
+        (0..self.len() as u32).filter(far).collect()
+    }
+
     /// Whether the facets `f` and `g` are in one plane if the coordinates are only good to rounding.
     pub fn nearly_flat(&self, f: usize, g: usize) -> bool {
         self.nearly_on(f, self.apex(g, f)) && self.nearly_on(g, self.apex(f, g))

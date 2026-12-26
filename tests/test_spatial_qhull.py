@@ -363,6 +363,15 @@ def test_spherical_voronoi(d):
             assert np.allclose(a, b) or np.allclose(a[1:], b[:0:-1])
 
 
+def test_coplanar():
+    x = np.r_[grid(3, 6), np.random.default_rng(2).random((500, 3))]
+    for p in (x, x * [1, 0.01, 100]):
+        ours, theirs = (m.ConvexHull(p, qhull_options="Qc") for m in (ss, sp))
+        coplanar = np.asarray(ours.coplanar)
+        assert set(coplanar[:, 0].tolist()) == set(theirs.coplanar[:, 0].tolist())
+        assert all(v in ours.simplices[f] for _, f, v in coplanar.tolist())
+
+
 def test_options():
     x = points(2, 30)
     q = np.r_[x, [[1.5, 0.5]]]
