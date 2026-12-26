@@ -269,3 +269,21 @@ def test_errors(call):
             call(sh, sv)
         with pytest.raises(expected.type):
             call(h, v)
+
+
+@pytest.mark.filterwarnings("ignore:.*will be removed:DeprecationWarning")
+def test_py_vq():
+    for obs, book in [(X, X[:7]), (X.astype(np.float32), X[:3]), (TIES, TIES[:9]), (X[:, 0], X[:4, 0]),
+                      ([[1, 2], [3, 4]], [[1, 1]])]:
+        for ours, theirs in zip(v.py_vq(obs, book), sv.py_vq(np.asarray(obs), np.asarray(book)), strict=True):
+            close(ours, theirs)
+            assert np.asarray(ours).dtype == theirs.dtype
+    with pytest.raises(ValueError, match="same rank"):
+        v.py_vq(X, X[0])
+    with pytest.raises(ValueError, match="infs or NaNs"):
+        v.py_vq([[np.nan]], [[1.0]])
+
+
+def test_py_vq_is_deprecated():
+    with pytest.warns(DeprecationWarning, match="vq"):
+        v.py_vq(X, X[:2])

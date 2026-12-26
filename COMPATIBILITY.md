@@ -101,14 +101,14 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 
 | SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
 | --- | --- | --- |
-| `hessenberg`, `schur`, `rsf2csf`, `qz`, `ordqz` | the same names | yes |
+| `hessenberg`, `schur`, `rsf2csf`, `cdf2rdf`, `qz`, `ordqz` | the same names | yes |
 | `eig`, `eigvals` with `b` | `eig_generalized` | yes |
 | `solve_sylvester`, `solve_continuous_lyapunov`, `solve_lyapunov`, `solve_discrete_lyapunov` | the same names, but for `solve_lyapunov` | yes |
 | `solve_continuous_are`, `solve_discrete_are` | the same names | yes |
 | `sqrtm`, `logm`, `funm`, `signm`, `fractional_matrix_power` | the same names | yes |
 | `cosm`, `sinm`, `tanm`, `coshm`, `sinhm`, `tanhm`, `expm_frechet`, `expm_cond` | the same names | yes |
 
-The Python functions take stacks where SciPy's do. The Rust functions take one matrix.
+The Python functions take stacks where SciPy's do. The Rust functions take one matrix, but for `cdf2rdf`.
 
 #### Differences
 
@@ -740,6 +740,63 @@ pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it
 
 Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots.
 
+## `constants`
+
+All public names, with SciPy's values.
+
+| SciPy | Rust (`sciers::constants`) | Python (`sciers.constants`) |
+| --- | --- | --- |
+| the mathematical and physical constants, prefixes and units | the same as `f64` in capitals and in full (`SPEED_OF_LIGHT` for `c`); `NAMED` has them by SciPy's names | yes |
+| `physical_constants`, `value`, `unit`, `precision` | `physical_constant(name)`, `physical_constants()` | yes |
+| `find`, `ConstantWarning` | | yes |
+| `convert_temperature`, `lambda2nu`, `nu2lambda` | arithmetic with `ZERO_CELSIUS`, `DEGREE_FAHRENHEIT` and `SPEED_OF_LIGHT` | yes |
+
+The table is that of CODATA 2022 as NIST publishes it (<https://physics.nist.gov/cuu/Constants/>), with the constants of the
+editions since 2002 that it no longer has, for which `value`, `unit` and `precision` give a `ConstantWarning`.
+
+### Differences
+
+- **`"natural unit of momentum"` and `"natural unit of momentum in MeV/c"`** have their values of 2022. SciPy 1.18 gives
+  those of 2014.
+- **Conversions give `numers` arrays or scalars.** Subclasses of `numpy.ndarray` are not kept.
+
+## `fftpack`
+
+All 31 public names, with SciPy's signatures, over [`fft`](#fft), whose differences hold here too.
+
+| SciPy | Rust (`sciers::fftpack`) | Python (`sciers.fftpack`) |
+| --- | --- | --- |
+| `rfft`, `irfft`, `rfftfreq`, in FFTPACK's order of real numbers | the same names | yes |
+| `diff`, `tilbert`, `itilbert`, `hilbert`, `ihilbert`, `cs_diff`, `sc_diff`, `ss_diff`, `cc_diff`, `shift` | the same names | yes |
+| the other transforms, frequencies and lengths | use `sciers::fft` | yes |
+
+### Differences
+
+- **`shift` of an even number of points** multiplies the term of the highest frequency by `cos(n / 2 * a)`, as
+  `y(u) = x(u + a)` asks for at the samples. SciPy multiplies it by `cos(n / 2 * a) + sin(n / 2 * a)`.
+- **`cs_diff`, `sc_diff`, `ss_diff` and `cc_diff` are right where `sinh` and `cosh` overflow** but their ratio does not.
+  SciPy gives NaN.
+- **`diff` of an order so high that a coefficient overflows** gives NaN; SciPy raises `OverflowError`. `ss_diff` with
+  `b=0` gives NaN or infinities, where SciPy can raise `ZeroDivisionError`; `period=0` is a `ValueError`.
+- **An unknown type of `idct`, `idst`, `idctn` and `idstn`** is a `ValueError`, not a `KeyError`.
+- **The operators take lists of integers**, which SciPy 1.18 refuses with NumPy 2.
+
+### Not yet implemented
+
+`fftpack.convolve`, the kernels behind the operators.
+
+## `datasets`
+
+All of SciPy's: `ascent`, `face`, `electrocardiogram`, `download_all`, `clear_cache`. They are in Python only.
+
+### Differences
+
+- **`pooch` is not needed.** `urllib` downloads the files when a function is called, from the same places as SciPy, and
+  only those with the right SHA-256 are used, also from the cache.
+- **The cache is the folder `sciers-data`**, not `scipy-data`, of the user's cache folder.
+- **`clear_cache` deletes the files that sciers wrote**, not the folder and what else is in it.
+- **`face(gray=...)`** takes anything true for true; SciPy only `True`. The colour image can be written to.
+
 ## `cluster`
 
 `sciers.cluster` is SciPy's `scipy.cluster`: all of `hierarchy` and `vq`.
@@ -750,7 +807,7 @@ Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalV
 | `fcluster`, `fclusterdata`, `leaders`, `cut_tree`, `leaves_list`, `inconsistent`, `cophenet`, `maxdists`, `maxinconsts`, `maxRstat` | |
 | `is_valid_linkage`, `is_valid_im`, `is_monotonic`, `is_isomorphic`, `correspond`, `num_obs_linkage`, `from_mlab_linkage`, `to_mlab_linkage` | |
 | `ClusterNode`, `to_tree`, `DisjointSet`, `dendrogram`, `set_link_color_palette` | in Python; `dendrogram` plots with matplotlib, which `no_plot=True` does not need |
-| `vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
+| `vq`, `py_vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
 
 `kmeans` and `kmeans2` take generators of `numers.random` or of NumPy. The streams of the two are the same, so a seed
 gives the clusters that it gives in SciPy. `seed=` is taken as `rng=` is, as an older name with SciPy's meaning.
@@ -771,7 +828,7 @@ Differences from SciPy:
   values and slower for very many features.
 - `cut_tree` fills every column asked for. SciPy leaves the column of one cluster per observation zero unless it is the
   first.
-- `py_vq`, which SciPy deprecates, is not there.
+- `py_vq` warns that it is deprecated, as SciPy's does; it computes in double precision, as `vq` does not for `float32`.
 
 ## `sparse`
 

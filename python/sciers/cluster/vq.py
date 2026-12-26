@@ -13,7 +13,7 @@ from .._rng import default_rng
 from .._sciers import _cluster
 from ..spatial import distance as _distance
 
-__all__ = ["ClusterError", "kmeans", "kmeans2", "vq", "whiten"]
+__all__ = ["ClusterError", "kmeans", "kmeans2", "py_vq", "vq", "whiten"]
 
 
 class ClusterError(Exception):
@@ -63,6 +63,23 @@ def vq(obs, code_book, check_finite=True):
         raise ValueError("Observation and code_book should have the same rank")
     code, dist = _cluster.quantize(obs, code_book)
     return code.astype(_nm.int64), dist
+
+
+def _py_vq(obs, code_book, check_finite=True):
+    obs, code_book = _asarray(obs, check_finite), _asarray(code_book, check_finite)
+    if obs.ndim != code_book.ndim:
+        raise ValueError("Observation and code_book should have the same rank")
+    if obs.ndim == 1:
+        obs, code_book = obs[:, None], code_book[:, None]
+    dist = _distance.cdist(obs, code_book)
+    return dist.argmin(axis=1), dist.min(axis=1)
+
+
+def py_vq(obs, code_book, check_finite=True):
+    """:func:`vq` in double precision. Deprecated, as in SciPy: use :func:`vq`."""
+    _warnings.warn("`py_vq` will be removed when SciPy removes it, in 1.20. Use `vq` instead.", DeprecationWarning,
+                   stacklevel=2)
+    return _py_vq(obs, code_book, check_finite)
 
 
 def kmeans(obs, k_or_guess, iter=20, thresh=1e-5, check_finite=True, *, rng=_UNSET, seed=_UNSET):
