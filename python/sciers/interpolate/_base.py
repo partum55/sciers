@@ -9,8 +9,8 @@ from operator import index as _index
 
 import numers as _nm
 
-from ._sciers import _interpolate
-from .sparse import csr_array as _csr_array
+from .._sciers import _interpolate
+from ..sparse import csr_array as _csr_array
 
 __all__ = ["Akima1DInterpolator", "BPoly", "BSpline", "BarycentricInterpolator", "CubicHermiteSpline", "CubicSpline",
            "InterpolatedUnivariateSpline", "KroghInterpolator", "LSQUnivariateSpline", "NdBSpline", "PPoly",

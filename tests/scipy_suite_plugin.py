@@ -41,7 +41,7 @@ from scipy._lib._array_api import xp_capabilities_table
 from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 
 # The same classes, so that tests for warnings and errors see their own.
-sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
+sciers.integrate._base.IntegrationWarning = sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
 sciers.linalg._base.LinAlgWarning = sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
 sciers.optimize._base.OptimizeWarning = sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
 sciers.optimize._base.BracketError = sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
@@ -156,7 +156,7 @@ def solver(ours):
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
            "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate",
-           "stats.distributions")
+           "stats.distributions", "constants", "fftpack", "io", "datasets")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -1219,6 +1219,14 @@ class Stepper:
 def into(x, _into=into):
     y = _into(x)
     return Stepper(x, y) if y is not x and hasattr(x, "stepsize") else y
+
+
+# -- scipy.spatial, interpolate and integrate: the last functions -------------------------------------------------------
+# Lane A of the last batch adds its stand-ins here, above the next heading.
+
+
+# -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
+# Lane B of the last batch adds its stand-ins here, above the next heading.
 
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------

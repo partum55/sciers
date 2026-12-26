@@ -2,10 +2,14 @@
 
 from . import (
     cluster,
+    constants,
+    datasets,
     differentiate,
     fft,
+    fftpack,
     integrate,
     interpolate,
+    io,
     linalg,
     ndimage,
     optimize,
@@ -17,4 +21,4 @@ from . import (
 )
 from ._sciers import __version__
 
-__all__ = ["__version__", "cluster", "differentiate", "fft", "integrate", "interpolate", "linalg", "ndimage", "optimize", "signal", "sparse", "spatial", "special", "stats"]
+__all__ = ["__version__", "cluster", "constants", "datasets", "differentiate", "fft", "fftpack", "integrate", "interpolate", "io", "linalg", "ndimage", "optimize", "signal", "sparse", "spatial", "special", "stats"]

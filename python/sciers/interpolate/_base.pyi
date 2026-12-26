@@ -3,7 +3,7 @@ from typing import Any, Literal, Self
 
 from numers import Array
 
-from .sparse import csr_array
+from ..sparse import csr_array
 
 type _ArrayLike = Any
 type _Extrapolate = bool | Literal["periodic"]

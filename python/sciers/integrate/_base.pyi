@@ -3,8 +3,8 @@ from typing import Any, Literal, NamedTuple
 
 from numers import Array
 
-from .optimize import OptimizeResult
-from .sparse import sparray, spmatrix
+from ..optimize import OptimizeResult
+from ..sparse import sparray, spmatrix
 
 type _ArrayLike = Any
 type _Args = tuple[Any, ...]

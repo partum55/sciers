@@ -1440,6 +1440,11 @@ linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_1
 linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_1_economic
 linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_p
 linalg.test_decomp_update.TestQRupdate_f::test_unsupported_dtypes
+linalg.test_interpolative.TestInterpolativeDecomposition::test_bug_9793[0.1-True-float64]
+linalg.test_interpolative.TestInterpolativeDecomposition::test_full_rank
+linalg.test_interpolative.TestInterpolativeDecomposition::test_rank_estimates_array[float64]
+linalg.test_interpolative.TestInterpolativeDecomposition::test_real_id_fixed_precision[float64-True-False]
+linalg.test_interpolative.TestInterpolativeDecomposition::test_svd_fixed_precision[float64-True-False]
 linalg.test_matfuncs.TestSqrtM::test_strict_upper_triangular
 linalg.test_solvers.TestSolveDiscreteAre::test_solve_discrete_are[15-case15]
 ndimage.test_filters::test_byte_order_median

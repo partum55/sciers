@@ -13,12 +13,12 @@ from typing import NamedTuple as _NamedTuple
 
 import numers as _nm
 
-from ._sciers import _integrate
-from ._tanhsinh import nsum, tanhsinh
-from .optimize import OptimizeResult as _OptimizeResult
-from .sparse import csr_array as _csr_array
-from .sparse import issparse as _issparse
-from .special import logsumexp as _logsumexp
+from .._sciers import _integrate
+from .._tanhsinh import nsum, tanhsinh
+from ..optimize import OptimizeResult as _OptimizeResult
+from ..sparse import csr_array as _csr_array
+from ..sparse import issparse as _issparse
+from ..special import logsumexp as _logsumexp
 
 __all__ = ["BDF", "DOP853", "RK23", "RK45", "DenseOutput", "IntegrationWarning", "OdeSolution", "OdeSolver", "Radau",
            "cumulative_simpson", "cumulative_trapezoid", "dblquad", "fixed_quad", "newton_cotes", "nquad", "nsum", "qmc_quad", "quad", "romb",
@@ -572,7 +572,7 @@ def qmc_quad(func, a, b, *, n_estimates=8, n_points=1024, qrng=None, log=False):
     mean and standard error are returned. With ``log``, ``func`` returns the logarithm of the integrand, and the
     result is that of the integral.
     """
-    from .stats import qmc
+    from ..stats import qmc
 
     if not callable(func):
         raise TypeError("`func` must be callable.")
