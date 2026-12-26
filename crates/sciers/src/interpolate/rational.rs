@@ -272,7 +272,7 @@ fn refine<T: Field>(a: Vec<T>, s: &mut [f64], v: &mut [T]) {
                 let g = dot(&x[..n], &y[..n]);
                 let [xx, yy] = [&*x, &*y].map(|x| dot(&x[..n], &x[..n]).re());
                 let size = g.modulus();
-                if size.is_nan() || size <= rows as f64 * f64::EPSILON * (xx * yy).sqrt() {
+                if size.is_nan() || size <= rows as f64 * f64::EPSILON * xx.sqrt() * yy.sqrt() {
                     continue;
                 }
                 done = false;

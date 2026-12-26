@@ -139,21 +139,33 @@ sys.stdout.buffer.write(pickle.dumps(out))
 """
 
 
+def scipy_spheres(calls):
+    # SciPy 1.18 reads memory that it has not set: many of its calls give NaN or another spline in a process that has used
+    # its memory before. The C library sets it to 0 for this variable.
+    done = subprocess.run([sys.executable, "-c", SPHERE], input=pickle.dumps(calls), capture_output=True, check=True,
+                          env={**os.environ, "MALLOC_PERTURB_": "255"}, cwd=pathlib.Path(__file__).parent)
+    return pickle.loads(done.stdout)
+
+
 def test_grids_on_the_sphere():
     u, v = np.linspace(0, np.pi, 12)[1:-1], np.linspace(0, 2 * np.pi, 15)[:-1]
     calls = []
     for noise in RNG.normal(size=(5, 10, 14)):
         r = np.cos(u)[:, None] + 0.5 * np.sin(u)[:, None] * np.cos(v) + 0.01 * noise
         calls += [((u, v, r), {"s": s, **poles}) for s in (0, 0.005, 0.01, 0.02, 0.1, 1, 100) for poles in POLES]
-    # SciPy 1.18 reads memory that it has not set: many of its calls give NaN or another spline in a process that has used
-    # its memory before. The C library sets it to 0 for this variable.
-    done = subprocess.run([sys.executable, "-c", SPHERE], input=pickle.dumps(calls), capture_output=True, check=True,
-                          env={**os.environ, "MALLOC_PERTURB_": "255"}, cwd=pathlib.Path(__file__).parent)
-    for (args, kwargs), b in zip(calls, pickle.loads(done.stdout), strict=True):
+    again = 0
+    for call, b in zip(calls, scipy_spheres(calls), strict=True):
+        args, kwargs = call
         a = si.RectSphereBivariateSpline(*args, **kwargs)
-        check(a, b, THETA, PHI, 1e-4)
+        try:
+            check(a, b, THETA, PHI, 1e-4)
+        except AssertionError:
+            # What NumPy keeps for itself is not set to 0, but a new process has none of it.
+            again += 1
+            check(a, scipy_spheres([call])[0], THETA, PHI, 1e-4)
         if kwargs.get("pole_exact") is True:
             close(a(0, v), np.ones((1, 14)))
+    assert again < 10
 
 
 def test_surface_errors():
