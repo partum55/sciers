@@ -25,6 +25,7 @@ pub(crate) mod decomp;
 mod expm;
 pub(crate) mod factor;
 pub mod interpolative;
+pub mod lapack;
 mod schur;
 mod structured;
 

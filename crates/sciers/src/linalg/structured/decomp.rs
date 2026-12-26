@@ -142,14 +142,14 @@ fn reduced<T: Field>(band: &[T], rows: usize, n: usize, lower: bool) -> (Vec<f64
 }
 
 /// A symmetric tridiagonal matrix, scaled so that its largest element is near 1.
-struct Tridiagonal {
-    d: Vec<f64>,
-    e: Vec<f64>,
+pub(in crate::linalg) struct Tridiagonal {
+    pub d: Vec<f64>,
+    pub e: Vec<f64>,
 }
 
 impl Tridiagonal {
     /// The number of eigenvalues up to `x`: the negative terms of the Sturm sequence.
-    fn count(&self, x: f64) -> usize {
+    pub fn count(&self, x: f64) -> usize {
         let tiny = f64::EPSILON * f64::EPSILON;
         let (mut q, mut count) = (1.0, 0);
         for (i, &d) in self.d.iter().enumerate() {
@@ -178,7 +178,7 @@ impl Tridiagonal {
     }
 
     /// The eigenvalues number `from` to `to - 1` in ascending order.
-    fn values(&self, from: usize, to: usize) -> Vec<f64> {
+    pub fn values(&self, from: usize, to: usize) -> Vec<f64> {
         let (low, high) = self.bounds();
         let size = low.abs().max(high.abs());
         (from..to)
@@ -200,7 +200,7 @@ impl Tridiagonal {
     }
 
     /// The eigenvectors, in columns, of the ascending eigenvalues `w`, by inverse iteration.
-    fn vectors(&self, w: &[f64]) -> Mat<f64> {
+    pub fn vectors(&self, w: &[f64]) -> Mat<f64> {
         let n = self.d.len();
         let (low, high) = self.bounds();
         let size = low.abs().max(high.abs()).max(f64::MIN_POSITIVE);

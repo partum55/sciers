@@ -14,6 +14,7 @@ use numers::{Array, Error, Result};
 
 use crate::field::{Field, load};
 
+pub(super) use decomp::Tridiagonal;
 pub use decomp::{
     Cossin, Ldl, cossin, diagsvd, eig_banded, eigh_tridiagonal, ldl, matrix_balance,
     orthogonal_procrustes, polar, qr_multiply, rq, subspace_angles,

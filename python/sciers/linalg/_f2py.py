@@ -52,10 +52,58 @@ class Routine:
         signature = _inspect.signature(self._family)
         return signature.replace(parameters=list(signature.parameters.values())[1:])
 
-    def run(self, ints, scalars, arrays):
-        """The result of the core, or a tuple if there are more than one."""
-        results = self._core(self.__name__, ints, scalars, arrays)
+    @property
+    def is_real(self):
+        return self.typecode in "sd"
+
+    @property
+    def adjoint(self):
+        """The letter of the adjoint, which for real numbers is that of the transpose."""
+        return "t" if self.is_real else "c"
+
+    def core(self, family, ints, scalars, arrays):
+        """The results of a function of the core for the same element type."""
+        ints = [ord(i) if isinstance(i, str) else i for i in ints]
+        results = self._core(self.typecode + family, ints, [complex(x) for x in scalars], arrays)
+        return [x.astype(self.int_dtype) if getattr(x, "dtype", None) == _nm.int64 else x for x in results]
+
+    def run(self, ints, scalars, arrays, work=None):
+        """The result of the core, or a tuple if there are more than one.
+
+        ``work``, for LAPACK, tells of its work array: the size that was asked for, the one that the reference has as the
+        best, the place among the results and their number. For a size of -1 the work array is the only result that counts.
+        """
+        if work is not None:
+            lwork, best, at, count = work
+            if lwork == -1:
+                results = [_nm.empty((0,), dtype=self.dtype) for _ in range(count - 1)] + [0]
+                results[at] = self.work(1, best)
+                return tuple(results)
+        if self.__name__[:1] == self.typecode and self.module_name.startswith("flapack"):
+            results = self.core(self.__name__[1:], ints, scalars, arrays)
+        else:
+            results = self._core(self.__name__, ints, scalars, arrays)
+        if work is not None:
+            results.insert(at, self.work(lwork, best))
         return results[0] if len(results) == 1 else tuple(results)
+
+    def work(self, lwork, best):
+        """A work array of LAPACK, which tells its best size in the first element."""
+        work = _nm.zeros((max(lwork, 1),), dtype=self.dtype)
+        work[0] = self._size(max(best, 1))
+        return work
+
+    def _size(self, size):
+        """A size of a work array in the precision of the function, rounded up."""
+        if self.typecode in "sc":
+            rounded = _nm.float32(size)
+            size = rounded if rounded >= size else _nm.nextafter(rounded, _nm.float32("inf"))
+        return float(size)
+
+    def sizes(self, **sizes):
+        """The sizes of the arrays ``work``, ``iwork`` and ``rwork`` as LAPACK gives them, and ``info``."""
+        kinds = {"work": float if self.is_real else complex, "iwork": int, "rwork": float}
+        return (*(kinds[k](self._size(max(v, 1)) if k != "iwork" else max(v, 1)) for k, v in sizes.items()), 0)
 
     # -- messages ---------------------------------------------------------------------------------------------------
 
@@ -93,9 +141,9 @@ class Routine:
         kind = ValueError if isinstance(value, str) else TypeError
         raise kind(f"{self.__name__}() {self.place(name)} can't be converted to int")
 
-    def flag(self, name, value):
-        """0, which is the default, or 1."""
-        value = self.whole(name, value, 0)
+    def flag(self, name, value, default=0):
+        """0 or 1."""
+        value = self.whole(name, value, default)
         self.check(value in (0, 1), f"{name}==0||{name}==1", name, value)
         return value
 
@@ -124,6 +172,19 @@ class Routine:
             kind = ValueError if isinstance(value, str) else TypeError
             raise kind(f"{self.__name__}() {self.place(name)} can't be converted to a number") from e
 
+    def real(self, name, value, default=None):
+        """A real number, the real part of a complex one."""
+        return self.number(name, value, default).real
+
+    def letter(self, name, value, default=None):
+        """The first character of a string, in lower case."""
+        value = default if value is None else value
+        if isinstance(value, bytes):
+            value = value.decode("latin-1")
+        if not isinstance(value, str):
+            raise TypeError(f"{self.__name__}() {self.place(name)} is not a string")
+        return value[:1].lower() or " "
+
     # -- arrays -----------------------------------------------------------------------------------------------------
 
     def array(self, name, value):
@@ -151,6 +212,25 @@ class Routine:
                 raise ValueError(f"{self.__name__}: failed to create array from the {self.place(name)} -- "
                                  f"{axis}-th dimension must be fixed to {want} but got {got}")
         return a, m, n
+
+    def vector(self, name, value, size=None):
+        """An array and the number of its elements, which is checked if ``size`` is given."""
+        a = self.array(name, value)
+        size = None if size is None else max(size, 0)
+        if size is not None and a.size != size and not (size == 0 and a.size == 1):
+            raise ValueError(f"{self.__name__}: failed to create array from the {self.place(name)} -- "
+                             f"0-th dimension must be fixed to {size} but got {a.size}")
+        return a, a.size
+
+    def maybe(self, name, value, *dims):
+        """An array of this shape, or ``None``."""
+        if value is None:
+            return None
+        return self.vector(name, value, *dims)[0] if len(dims) == 1 else self.matrix(name, value, *dims)[0]
+
+    def selected(self, name, value, size):
+        """How many elements of a vector of flags are set."""
+        return int((self.vector(name, value, size)[0] != 0).sum())
 
     def span(self, name, value, offset, step, n, inc, off, count="n"):
         """A vector of which ``n`` elements are used, ``step`` apart. ``None`` stands for zeros, as many as needed."""
@@ -185,9 +265,16 @@ def best_type(arrays=(), dtype=None):
 def routines(names, families, core, module_name):
     """All routines by name: first those with 32-bit integer arrays, then those with 64-bit ones.
 
-    ``names`` are triples of name, family and letter, and ``families`` a module.
+    ``names`` are triples of name, family and letter, and ``families`` a module. The function of a family may be another one
+    for complex numbers, whose name ends in ``_complex``.
     """
-    return tuple({name: Routine(name, getattr(families, family), letter, core, module, _nm.dtype(ints))
+    names = list(names)
+
+    def function(family, letter):
+        found = getattr(families, family)
+        return found if letter in "sd" else getattr(families, f"{family}_complex", found)
+
+    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints))
                   for name, family, letter in names}
                  for module, ints in ((module_name, "int32"), (f"{module_name}_64", "int64")))
 
