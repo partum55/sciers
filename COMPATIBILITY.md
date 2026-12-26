@@ -362,6 +362,8 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
 - **`quad_vec` with `points`** uses them also if `b < a`.
 - **`cubature` from minus infinity to a number** is right: SciPy 1.18.1 integrates `f(-x)`. The imaginary part of complex
   values stays, and an integral that is NaN or infinite has the status `"not_converged"`.
+- **`quad` with `weight=`** adds up in another order than QUADPACK, so results differ in the last bits: one test of SciPy's
+  Mathieu functions wants an integral of `8.6e-7` of a function around 1 to 10 digits, which is less than rounding.
 - **`quad` with `weight="cos"`, frequency 0** and an infinite limit starts at the other limit; QUADPACK starts at 0.
 
 ### Not yet implemented

@@ -1,6 +1,8 @@
 //! Integrals of a function times a weight that oscillates or is singular, as `dqawoe`, `dqawfe`,
 //! `dqawse` and `dqawce` of QUADPACK.
 
+#![allow(clippy::excessive_precision)] // The cosines are as published.
+
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
@@ -39,9 +41,30 @@ pub enum Weight {
 
 type Function<'a> = &'a mut dyn FnMut(f64) -> Result<f64>;
 
-/// `cos(k pi / 24)`, for the Chebyshev polynomials and their points.
-static COS: LazyLock<[f64; 48]> =
-    LazyLock::new(|| std::array::from_fn(|k| (k as f64 * PI / 24.0).cos()));
+/// `cos(k pi / 24)` up to `k = 12`.
+const QUARTER: [f64; 13] = [
+    1.0,
+    0.991444861373810411144557526928563,
+    0.965925826289068286749743199728897,
+    0.923879532511286756128183189396788,
+    0.866025403784438646763723170752936,
+    0.793353340291235164579776961501299,
+    0.707106781186547524400844362104849,
+    0.608761429008720639416097542898164,
+    0.5,
+    0.382683432365089771728459984030399,
+    0.258819045102520762348898837624048,
+    0.130526192220051591548406227895489,
+    0.0,
+];
+
+/// All of a period, for the Chebyshev polynomials and their points. The symmetries are exact.
+static COS: LazyLock<[f64; 48]> = LazyLock::new(|| {
+    std::array::from_fn(|k| match k.min(48 - k) {
+        k @ 0..=12 => QUARTER[k],
+        k => -QUARTER[24 - k],
+    })
+});
 
 /// The Chebyshev series of `f` on an interval with 13 and with 25 terms (`dqcheb`).
 fn chebyshev(f: Function<'_>, centre: f64, half: f64) -> Result<[[f64; 25]; 2]> {
