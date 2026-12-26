@@ -78,7 +78,7 @@ pub type StepWatch<'a> = &'a mut dyn FnMut(f64, &Array) -> Result<bool>;
 /// use sciers::Array;
 /// use sciers::integrate::{DopriOptions, Method, OdeStatus, System, dopri};
 ///
-/// let mut f = |_: f64, y: &Array| y.neg();
+/// let mut f = |_: f64, y: &Array| Ok(-y);
 /// let y0 = Array::from_vec(vec![1.0], &[1])?;
 /// let mut system = System { fun: &mut f, jac: Default::default(), vectorized: false };
 /// let options = DopriOptions::new(Method::Dop853);
