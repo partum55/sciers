@@ -95,7 +95,7 @@ class netcdf_file(_Attributes):
         ours = not hasattr(filename, "seek")
         if mmap and not ours and not hasattr(filename, "fileno"):
             raise ValueError("Cannot use file object for mmap")
-        self.fp = open(filename, "r+b" if mode == "a" else mode + "b") if ours else filename
+        self.fp = open(filename, "r+b" if mode == "a" else mode + "b") if ours else filename  # noqa: SIM115
         self.filename = filename if ours else "None"
         self.use_mmap = mode == "r" and (ours if mmap is None else bool(mmap))
         self.mode, self.version_byte, self.maskandscale = mode, version, maskandscale
@@ -447,7 +447,7 @@ class netcdf_variable(_Attributes):
         data = _nm.array(self.data[index])
         missing = self._missing_value()
         if missing is not None:
-            data = _nm.ma.masked_where(_nm.isnan(data) if missing != missing else data == missing, data)
+            data = _nm.ma.masked_where(_nm.isnan(data) if missing != missing else data == missing, data)  # noqa: PLR0124
         scale, offset = self._attributes.get("scale_factor"), self._attributes.get("add_offset")
         if scale is not None or offset is not None:
             data = data.astype("f8")

@@ -53,7 +53,7 @@ class FortranFile:
             warnings.warn("Given a dtype which is not unsigned.", stacklevel=2)
         if mode not in ("r", "w"):
             raise ValueError("mode must be either r or w")
-        self._fp = filename if hasattr(filename, "seek") else open(filename, f"{mode}b")
+        self._fp = filename if hasattr(filename, "seek") else open(filename, f"{mode}b")  # noqa: SIM115
 
     def _read_size(self, eof_ok=False):
         size = self._fp.read(self._header_dtype.itemsize)
@@ -97,8 +97,8 @@ class FortranFile:
             dtypes += (dtype,)
         if not dtypes:
             raise ValueError("Must specify at least one dtype")
-        dtypes = [_nm.dtype(dtype) for dtype in dtypes]
-        block = sum(dtype.itemsize for dtype in dtypes)
+        dtypes = [_nm.dtype(item) for item in dtypes]
+        block = sum(item.itemsize for item in dtypes)
         size = self._read_size(eof_ok=True)
         if size < 0 or not block or size % block:
             raise ValueError(f"Size obtained ({size}) is not a multiple of the dtypes given ({block}).")
@@ -106,12 +106,12 @@ class FortranFile:
             raise ValueError(f"Size obtained ({size}) does not match with the expected size ({block}) of multi-item "
                              "record")
         found = []
-        for dtype in dtypes:
-            data = read_most(self._fp, size // block * dtype.itemsize)
-            if len(data) < size // block * dtype.itemsize:
+        for item in dtypes:
+            data = read_most(self._fp, size // block * item.itemsize)
+            if len(data) < size // block * item.itemsize:
                 raise FortranFormattingError("End of file in the middle of a record")
-            x = _nm.frombuffer(data, dtype)
-            found.append(x[0] if dtype.shape and len(x) == 1 else x)
+            x = _nm.frombuffer(data, item)
+            found.append(x[0] if item.shape and len(x) == 1 else x)
         if self._read_size() != size:
             raise ValueError("Sizes do not agree in the header and footer for this record - check header dtype")
         return found[0] if len(found) == 1 else tuple(found)

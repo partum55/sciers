@@ -117,15 +117,14 @@ class _Reader:
         """Has the next ``n`` bytes in memory, and leaves out those before them."""
         missing = self._at + n - len(self._data)
         skip = max(self._at - len(self._data), 0)  # bytes at the end of an element that have not been read yet
-        if missing > 1 << 20 and not self.packed and isinstance(self._f, (io.BufferedReader, io.BytesIO)):
+        if 1 << 20 < missing <= self._left and not self.packed and isinstance(self._f, (io.BufferedReader, io.BytesIO)):
             # Without copies, as it is known that the file has these bytes.
-            if missing <= self._left:
-                old = self._data[self._at:]
-                data = bytearray(len(old) + missing)
-                data[:len(old)] = old
-                self._left -= self._f.readinto(memoryview(data)[len(old):])
-                self._data, self._at = data, skip
-                return
+            old = self._data[self._at:]
+            data = bytearray(len(old) + missing)
+            data[:len(old)] = old
+            self._left -= self._f.readinto(memoryview(data)[len(old):])
+            self._data, self._at = data, skip
+            return
         parts = [self._data[self._at:]]
         while missing > 0:
             # As much as is asked for, but not in one piece, so that no size of a file is taken for granted.

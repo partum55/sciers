@@ -1410,7 +1410,8 @@ class MatFile5Reader:
         return scipy.io.loadmat(self._stream, spmatrix=False, variable_names=variable_names, **self._options)
 
     def __setattr__(self, name, value):
-        if "_private" in vars(self):
+        if name == "mat_stream" or "_private" in vars(self):
+            assert self.mat_stream
             setattr(self._private, name, value)
         if name == "mat_stream":
             self.__dict__["_stream"] = value

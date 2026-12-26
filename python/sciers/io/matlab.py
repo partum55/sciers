@@ -5,7 +5,7 @@ import warnings
 
 import numers as _nm
 
-from ..sparse import coo_array, coo_matrix, csc_array, csc_matrix, issparse
+from ..sparse import coo_matrix, csc_matrix, issparse
 from . import _mat4, _mat5
 from ._mat5 import (
     MatlabFunction,
@@ -35,13 +35,13 @@ def _open(file, appendmat, mode="rb"):
         yield file
         return
     try:
-        f = open(file, mode)
+        f = open(file, mode)  # noqa: SIM115
     except OSError as e:
         if not isinstance(file, str):
             raise OSError("Reader needs file name or open file-like object") from e
         if not appendmat or file.endswith(".mat"):
             raise
-        f = open(file + ".mat", mode)
+        f = open(file + ".mat", mode)  # noqa: SIM115
     with f:
         yield f
 
