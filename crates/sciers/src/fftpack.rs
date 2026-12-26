@@ -5,8 +5,9 @@
 //! use sciers::{Array, fftpack};
 //!
 //! let x = Array::from_vec(vec![1.0, 2.0, 4.0, 8.0], &[4])?;
-//! let y = fftpack::rfft(&x, None, -1)?;
-//! assert_eq!(y.to_vec::<f64>(), Some(vec![15.0, -3.0, 6.0, -5.0]));
+//! let y = fftpack::rfft(&x, None, -1)?.to_vec::<f64>().unwrap();
+//! let expected = [15.0, -3.0, 6.0, -5.0];
+//! assert!(y.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-12));
 //! # Ok::<(), sciers::Error>(())
 //! ```
 

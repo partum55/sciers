@@ -852,8 +852,7 @@ pub fn cdf2rdf(w: &Array, v: &Array) -> Result<(Array, Array)> {
                 "expected complex-conjugate pairs of eigenvalues".into(),
             ));
         }
-        for pair in complex.chunks_exact(2) {
-            let (j, k) = (pair[0], pair[1]);
+        for &[j, k] in complex.as_chunks().0 {
             wr[j * n + k] = w[j].im;
             wr[k * n + j] = w[k].im;
             for (v, vr) in v.chunks_exact(n).zip(vr.chunks_exact_mut(n)) {

@@ -90,8 +90,8 @@ fn functions() {
 #[test]
 fn real_form_of_complex_eigenvalues() {
     let x = matrix(3, &[1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 0.0, -5.0, 4.0]);
-    let (w, v) = linalg::eig(&x).unwrap();
-    let (wr, vr) = linalg::cdf2rdf(&w, &v).unwrap();
+    let e = linalg::eig(&x, false, true).unwrap();
+    let (wr, vr) = linalg::cdf2rdf(&e.w, e.vr.as_ref().unwrap()).unwrap();
     assert_eq!((wr.dtype(), vr.dtype()), (DType::F64, DType::F64));
     let product = |a: &Array, b: &Array| {
         let (a, b) = (values(a), values(b));
