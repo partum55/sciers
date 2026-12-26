@@ -22,7 +22,10 @@ pub(super) fn from_faer<T: Element>(a: MatRef<'_, T::Faer>) -> Mat<T> {
 }
 
 /// `(u, s, v^H)`, or `None` for elements that are not finite. `full` asks for square `u` and `v`; without it there are none.
-pub(super) fn svd<T: Element>(a: &Mat<T>, full: Option<bool>) -> Option<(Mat<T>, Vec<f64>, Mat<T>)> {
+pub(super) fn svd<T: Element>(
+    a: &Mat<T>,
+    full: Option<bool>,
+) -> Option<(Mat<T>, Vec<f64>, Mat<T>)> {
     let vectors = match full {
         None => Vectors::No,
         Some(false) => Vectors::Thin,
@@ -56,7 +59,9 @@ fn secular(d: &[f64], z: &[f64], rho: f64, i: usize) -> (Vec<f64>, f64, Vec<f64>
     };
     // Every step halves the interval or, near 0, its exponent.
     for _ in 0..200 {
-        let mid = match low.abs().min(high.abs()) * 4.0 < low.abs().max(high.abs()) && low * high >= 0.0 {
+        let mid = match low.abs().min(high.abs()) * 4.0 < low.abs().max(high.abs())
+            && low * high >= 0.0
+        {
             true => {
                 let sign = if high > 0.0 { 1.0 } else { -1.0 };
                 let (a, b) = (low.abs().max(1e-300), high.abs().max(1e-300));
@@ -87,7 +92,13 @@ fn gejsv<T: Element>(args: &Args<'_>) -> Result<Out> {
     let (joba, jobu, jobv) = (args.int(0)?, args.int(1)?, args.int(2)?);
     let transposes = args.flag(4)?;
     let rows = if !transposes && jobu == 3 { 0 } else { m };
-    let cols = if rows == 0 && jobu == 3 { 0 } else if jobu == 1 { m } else { n };
+    let cols = if rows == 0 && jobu == 3 {
+        0
+    } else if jobu == 1 {
+        m
+    } else {
+        n
+    };
     let (mut u, mut v) = (Mat::new(rows, cols), Mat::new(0, 0));
     if transposes || jobv != 3 {
         v = Mat::new(if jobv < 3 { n.max(1) } else { 1 }, n);
@@ -99,7 +110,10 @@ fn gejsv<T: Element>(args: &Args<'_>) -> Result<Out> {
         let full = jobu == 1;
         let Some((left, values, right)) = svd(&a, Some(full)) else {
             let nan = |a: Mat<T>| a.map(|_| T::of(f64::NAN));
-            let out = Out::default().reals::<T>(vec![f64::NAN; n])?.mat(nan(u))?.mat(nan(v))?;
+            let out = Out::default()
+                .reals::<T>(vec![f64::NAN; n])?
+                .mat(nan(u))?
+                .mat(nan(v))?;
             return Ok(out.reals::<T>(work)?.list(&iwork, 0)?.int(1));
         };
         s = values;
@@ -111,7 +125,10 @@ fn gejsv<T: Element>(args: &Args<'_>) -> Result<Out> {
         }
         // Without the vectors, what LAPACK leaves is its work space.
         let least = n as f64 * T::eps() * s[0];
-        let rank = s.iter().filter(|&&s| s > if joba < 4 { 0.0 } else { least }).count();
+        let rank = s
+            .iter()
+            .filter(|&&s| s > if joba < 4 { 0.0 } else { least })
+            .count();
         if joba >= 4 {
             s[rank..].fill(0.0);
         }
@@ -121,7 +138,9 @@ fn gejsv<T: Element>(args: &Args<'_>) -> Result<Out> {
             let mut b = a.clone();
             for j in 0..n {
                 let norm: f64 = blas::nrm2(b.col(j)).into();
-                b.col_mut(j).iter_mut().for_each(|x| *x = x.times(1.0 / norm));
+                b.col_mut(j)
+                    .iter_mut()
+                    .for_each(|x| *x = x.times(1.0 / norm));
             }
             if let Some((_, s, _)) = svd(&b, None).filter(|_| rank == n) {
                 work[2] = 1.0 / s[n - 1];
@@ -150,14 +169,21 @@ fn orcsd<T: Element>(args: &Args<'_>) -> Result<Out> {
     let orders = [p, mp, q, mq];
     let finite = blocks.iter().all(|x| x.finite());
     // The rows of a transposed block have to fit into its columns.
-    let info = i64::from(!finite) - 11 * i64::from(transposed && (p < q || p < mq || mp < q || mp < mq));
+    let info =
+        i64::from(!finite) - 11 * i64::from(transposed && (p < q || p < mq || mp < q || mp < mq));
     let mut out = Out::default();
     for (i, x) in blocks.iter().enumerate() {
         out = out.like(args, i, x.clone())?;
     }
     let theta = p.min(mp).min(q).min(mq);
     let parts = if info == 0 {
-        let c = cossin(&array(x11)?, &array(x12)?, &array(x21)?, &array(x22)?, signs)?;
+        let c = cossin(
+            &array(x11)?,
+            &array(x12)?,
+            &array(x21)?,
+            &array(x22)?,
+            signs,
+        )?;
         out = out.push(c.theta);
         Some([c.u1, c.u2, c.v1h, c.v2h])
     } else {
@@ -167,9 +193,11 @@ fn orcsd<T: Element>(args: &Args<'_>) -> Result<Out> {
     for (i, n) in orders.into_iter().enumerate() {
         let n = if args.flag(i)? { n } else { 0 };
         out = match &parts {
-            Some(parts) if n > 0 => {
-                out.push(if transposed { parts[i].t() } else { parts[i].clone() })
-            }
+            Some(parts) if n > 0 => out.push(if transposed {
+                parts[i].t()
+            } else {
+                parts[i].clone()
+            }),
             _ => out.mat(Mat::<T>::new(n, n))?,
         };
     }
@@ -191,7 +219,11 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let nan = |(m, n)| Mat::from_fn(m, n, |_, _| T::of(if uv { f64::NAN } else { 0.0 }));
             match svd(&a, uv.then_some(full)) {
                 Some((u, s, vt)) if uv => out.mat(u)?.reals::<T>(s)?.mat(vt)?.int(0),
-                Some((_, s, _)) => out.mat(nan(shapes.0))?.reals::<T>(s)?.mat(nan(shapes.1))?.int(0),
+                Some((_, s, _)) => out
+                    .mat(nan(shapes.0))?
+                    .reals::<T>(s)?
+                    .mat(nan(shapes.1))?
+                    .int(0),
                 None => {
                     let info = if family == "gesdd" { -4 } else { 1 };
                     let out = out.mat(nan(shapes.0))?.reals::<T>(vec![f64::NAN; k])?;
@@ -208,10 +240,18 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             fit(i < n)?;
             if n == 1 {
                 let s = (d[0] * d[0] + rho * z[0] * z[0]).sqrt();
-                return out.reals::<T>(vec![1.0])?.real::<T>(s).reals::<T>(vec![1.0])?.int(0).done();
+                return out
+                    .reals::<T>(vec![1.0])?
+                    .real::<T>(s)
+                    .reals::<T>(vec![1.0])?
+                    .int(0)
+                    .done();
             }
             let (minus, s, plus) = secular(&d, &z[..n], rho, i);
-            out.reals::<T>(minus)?.real::<T>(s).reals::<T>(plus)?.int(i64::from(!s.is_finite()))
+            out.reals::<T>(minus)?
+                .real::<T>(s)
+                .reals::<T>(plus)?
+                .int(i64::from(!s.is_finite()))
         }
         "orcsd" | "uncsd" => orcsd::<T>(args)?,
         _ => return Ok(None),

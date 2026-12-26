@@ -59,7 +59,7 @@ fn repair_q<W: Num>(p: &mut Pencil<W>, a: &Mat<W>, b: &Mat<W>) -> Result<()> {
 }
 
 /// The generalized Schur form `(s, t) = q^H (a, b) z`.
-pub(super) fn qz_of<W: Num>(a: Mat<W>, b: Mat<W>) -> Result<Pencil<W>> {
+pub(in crate::linalg) fn qz_of<W: Num>(a: Mat<W>, b: Mat<W>) -> Result<Pencil<W>> {
     let n = a.nrows();
     let (a, ea) = scaled(a).ok_or_else(not_finite)?;
     let (b, eb) = scaled(b).ok_or_else(not_finite)?;

@@ -105,8 +105,16 @@ fn posvx<T: Element>(args: &Args<'_>) -> Result<Out> {
     let mut b = args.mat::<T>(1)?;
     fit(b.m == n)?;
     let lower = args.flag(2)?;
-    let mut af = if args.given(2) { args.shaped(2, n, n)? } else { Mat::new(n, n) };
-    let mut s = if args.given(3) { args.reals::<T>(3, n)? } else { vec![0.0; n] };
+    let mut af = if args.given(2) {
+        args.shaped(2, n, n)?
+    } else {
+        Mat::new(n, n)
+    };
+    let mut s = if args.given(3) {
+        args.reals::<T>(3, n)?
+    } else {
+        vec![0.0; n]
+    };
     let (factored, equil) = (args.is(0, b'f')?, args.is(0, b'e')?);
     let (mut scaled, mut scond, mut info) = (false, 1.0, 0);
     if factored {
@@ -175,14 +183,20 @@ fn posvx<T: Element>(args: &Args<'_>) -> Result<Out> {
 fn pstrf<T: Element>(a: &mut Mat<T>, tol: f64) -> (Vec<i64>, i64, i64) {
     let n = a.n;
     let mut piv: Vec<i64> = (1..=n as i64).collect();
-    let first = (0..n).map(|i| a[(i, i)].r()).fold(f64::NEG_INFINITY, f64::max);
+    let first = (0..n)
+        .map(|i| a[(i, i)].r())
+        .fold(f64::NEG_INFINITY, f64::max);
     if n == 0 {
         return (piv, 0, 0);
     }
     if !(first > 0.0) || a[(0, 0)].r().is_nan() {
         return (piv, 0, 1);
     }
-    let stop = if tol < 0.0 { n as f64 * T::eps() * first } else { tol };
+    let stop = if tol < 0.0 {
+        n as f64 * T::eps() * first
+    } else {
+        tol
+    };
     let mut work = vec![0.0; n];
     for j in 0..n {
         let (mut p, mut most) = (j, f64::NEG_INFINITY);
@@ -277,8 +291,15 @@ fn pbtrf<T: Element>(ab: &mut Mat<T>, lower: bool) -> i64 {
 }
 
 fn pbtrs<T: Element>(ab: &Mat<T>, lower: bool, b: &mut Mat<T>) {
-    let storage = Storage::Band { k: ab.m - 1, rows: ab.m };
-    let shape = Triangle { n: ab.n, lower, storage };
+    let storage = Storage::Band {
+        k: ab.m - 1,
+        rows: ab.m,
+    };
+    let shape = Triangle {
+        n: ab.n,
+        lower,
+        storage,
+    };
     let ops = match lower {
         true => [Trans::No, Trans::Adjoint],
         false => [Trans::Adjoint, Trans::No],
@@ -344,8 +365,16 @@ fn ptsvx<T: Element>(args: &Args<'_>) -> Result<Out> {
     let (mut ferr, mut berr) = (vec![0.0; b.n], vec![0.0; b.n]);
     if info == 0 {
         let row = |i: usize, x: &dyn Fn(usize) -> f64| {
-            let low = if i > 0 { e[i - 1].size1() * x(i - 1) } else { 0.0 };
-            let high = if i + 1 < n { e[i].size1() * x(i + 1) } else { 0.0 };
+            let low = if i > 0 {
+                e[i - 1].size1() * x(i - 1)
+            } else {
+                0.0
+            };
+            let high = if i + 1 < n {
+                e[i].size1() * x(i + 1)
+            } else {
+                0.0
+            };
             low + d[i].abs() * x(i) + high
         };
         let anorm = largest((0..n).map(|i| {
@@ -411,13 +440,22 @@ fn ptcon<T: Element>(d: &[f64], e: &[T], anorm: f64) -> f64 {
 enum Form {
     Packed,
     /// Rectangular full packed, or the adjoint of that.
-    Rectangular { adjoint: bool },
+    Rectangular {
+        adjoint: bool,
+    },
 }
 
 /// Where element `(i, j)` of a triangle of order `n` is, and whether it is its conjugate.
 fn place(form: Form, n: usize, lower: bool, i: usize, j: usize) -> (usize, bool) {
     let Form::Rectangular { adjoint } = form else {
-        return (if lower { i + j * (2 * n - j - 1) / 2 } else { i + j * (j + 1) / 2 }, false);
+        return (
+            if lower {
+                i + j * (2 * n - j - 1) / 2
+            } else {
+                i + j * (j + 1) / 2
+            },
+            false,
+        );
     };
     // Two triangles side by side in `rows` times `cols`, one of them as its adjoint.
     let (even, cols) = (1 - n % 2, n.div_ceil(2));
@@ -464,7 +502,9 @@ fn pack<T: Element>(a: &Mat<T>, lower: bool, form: Form, ap: &mut [T]) {
 fn packed<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Out>> {
     let out = Out::default();
     let rect = |i: usize| -> Result<Form> {
-        Ok(Form::Rectangular { adjoint: !args.is(i, b'n')? })
+        Ok(Form::Rectangular {
+            adjoint: !args.is(i, b'n')?,
+        })
     };
     let made = |a: &Mat<T>, lower, form| {
         let mut ap = vec![T::ZERO; a.n * (a.n + 1) / 2];
@@ -483,7 +523,10 @@ fn packed<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Out>> {
             let mut info = 0;
             match &family[2..] {
                 "con" => {
-                    return out.real::<T>(pocon(&a, lower, args.real::<T>(0)?)).int(0).done();
+                    return out
+                        .real::<T>(pocon(&a, lower, args.real::<T>(0)?))
+                        .int(0)
+                        .done();
                 }
                 "trf" => info = potrf(&mut a, lower),
                 "tri" => info = potri(&mut a, lower),
@@ -509,13 +552,33 @@ fn packed<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Out>> {
             let (form, lower, transposed) = (rect(2)?, args.is(3, b'l')?, !args.is(4, b'n')?);
             let (alpha, beta) = (args.scalar::<T>(0)?, args.scalar::<T>(1)?);
             let a = args.mat::<T>(0)?;
-            let shape = if transposed { (a.n, a.m >= k) } else { (a.m, a.n >= k) };
-            fit(shape.1 && if transposed { shape.0 == n } else { shape.0 >= n })?;
-            let a = if transposed { a.sub(0..k, 0..n) } else { a.sub(0..n, 0..k) };
+            let shape = if transposed {
+                (a.n, a.m >= k)
+            } else {
+                (a.m, a.n >= k)
+            };
+            fit(shape.1
+                && if transposed {
+                    shape.0 == n
+                } else {
+                    shape.0 >= n
+                })?;
+            let a = if transposed {
+                a.sub(0..k, 0..n)
+            } else {
+                a.sub(0..n, 0..k)
+            };
             let mut ap = args.vec::<T>(1, 0)?;
             let mut c = unpack(&ap, n, lower, form)?;
             if n > 0 {
-                blas::herk(alpha.re(), a.view(), transposed, beta.re(), &mut c.data, lower);
+                blas::herk(
+                    alpha.re(),
+                    a.view(),
+                    transposed,
+                    beta.re(),
+                    &mut c.data,
+                    lower,
+                );
             }
             pack(&c, lower, form, &mut ap);
             out.like(args, 1, Mat::column(ap))?
@@ -524,7 +587,12 @@ fn packed<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Out>> {
             let (form, right, lower) = (rect(0)?, args.is(1, b'r')?, args.is(2, b'l')?);
             let (op, unit) = (args.op(3)?, args.is(4, b'u')?);
             let mut b = args.mat::<T>(1)?;
-            let a = unpack(&args.vec::<T>(0, 0)?, if right { b.n } else { b.m }, lower, form)?;
+            let a = unpack(
+                &args.vec::<T>(0, 0)?,
+                if right { b.n } else { b.m },
+                lower,
+                form,
+            )?;
             blas::scal(args.scalar::<T>(0)?, &mut b.data);
             if args.scalar::<T>(0)? != T::ZERO {
                 let op = if op == Trans::No { op } else { Trans::Adjoint };
@@ -539,22 +607,34 @@ fn packed<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Out>> {
                 "tfttp" => (form, Form::Packed),
                 _ => (Form::Packed, form),
             };
-            out.vec(made(&unpack(&ap, n, lower, from)?, lower, to))?.int(0)
+            out.vec(made(&unpack(&ap, n, lower, from)?, lower, to))?
+                .int(0)
         }
         "tfttr" => {
-            let a = unpack(&args.vec::<T>(0, 0)?, size(args.int(0)?), args.is(2, b'l')?, rect(1)?)?;
+            let a = unpack(
+                &args.vec::<T>(0, 0)?,
+                size(args.int(0)?),
+                args.is(2, b'l')?,
+                rect(1)?,
+            )?;
             out.mat(a)?.int(0)
         }
         "tpttr" => {
             let n = size(args.int(0)?);
-            out.mat(unpack(&args.vec::<T>(0, 0)?, n, args.is(1, b'l')?, Form::Packed)?)?.int(0)
+            out.mat(unpack(
+                &args.vec::<T>(0, 0)?,
+                n,
+                args.is(1, b'l')?,
+                Form::Packed,
+            )?)?
+            .int(0)
         }
-        "trttf" => {
-            out.vec(made(&args.square::<T>(0)?, args.is(1, b'l')?, rect(0)?))?.int(0)
-        }
-        "trttp" => {
-            out.vec(made(&args.square::<T>(0)?, args.is(0, b'l')?, Form::Packed))?.int(0)
-        }
+        "trttf" => out
+            .vec(made(&args.square::<T>(0)?, args.is(1, b'l')?, rect(0)?))?
+            .int(0),
+        "trttp" => out
+            .vec(made(&args.square::<T>(0)?, args.is(0, b'l')?, Form::Packed))?
+            .int(0),
         _ => return Ok(None),
     }))
 }
@@ -575,11 +655,19 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (mut c, mut b) = (args.square::<T>(0)?, args.mat::<T>(1)?);
             fit(b.m == c.n)?;
             let lower = args.flag(0)?;
-            let info = if family == "posv" { potrf(&mut c, lower) } else { 0 };
+            let info = if family == "posv" {
+                potrf(&mut c, lower)
+            } else {
+                0
+            };
             if info == 0 {
                 potrs(&c, lower, &mut b);
             }
-            let out = if family == "posv" { out.like(args, 0, c)? } else { out };
+            let out = if family == "posv" {
+                out.like(args, 0, c)?
+            } else {
+                out
+            };
             out.like(args, 1, b)?.int(info)
         }
         "potri" => {
@@ -594,7 +682,8 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
         }
         "pocon" => {
             let c = args.square::<T>(0)?;
-            out.real::<T>(pocon(&c, args.is(0, b'l')?, args.real::<T>(0)?)).int(0)
+            out.real::<T>(pocon(&c, args.is(0, b'l')?, args.real::<T>(0)?))
+                .int(0)
         }
         "posvx" => posvx::<T>(args)?,
         "pstrf" | "pstf2" => {
@@ -615,11 +704,19 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (mut ab, mut b) = (args.mat::<T>(0)?, args.mat::<T>(1)?);
             fit(b.m >= ab.n && ab.m > 0)?;
             let lower = args.flag(0)?;
-            let info = if family == "pbsv" { pbtrf(&mut ab, lower) } else { 0 };
+            let info = if family == "pbsv" {
+                pbtrf(&mut ab, lower)
+            } else {
+                0
+            };
             if info == 0 {
                 pbtrs(&ab, lower, &mut b);
             }
-            let out = if family == "pbsv" { out.like(args, 0, ab)? } else { out };
+            let out = if family == "pbsv" {
+                out.like(args, 0, ab)?
+            } else {
+                out
+            };
             out.like(args, 1, b)?.int(info)
         }
         "pttrf" | "ptsv" => {

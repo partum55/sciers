@@ -21,7 +21,10 @@ pub(super) fn flip<T: Element>(mut a: Mat<T>) -> Mat<T> {
 /// Pivots, which count from 1 and are negative for a block of order 2, for the rows in reverse.
 fn flip_pivots(piv: &[i64]) -> Vec<i64> {
     let n = piv.len() as i64 + 1;
-    piv.iter().rev().map(|&p| (n - p.abs()) * p.signum()).collect()
+    piv.iter()
+        .rev()
+        .map(|&p| (n - p.abs()) * p.signum())
+        .collect()
 }
 
 /// A factorization of the lower triangle: `p @ l @ d @ l^T @ p^T`, or with adjoints.
@@ -49,8 +52,14 @@ impl<T: Element> Factors<T> {
         let a = args.square::<T>(i)?;
         let mut piv = args.list(i + 1, a.n)?;
         piv.truncate(a.n);
-        fit(piv.iter().all(|p| (1..=a.n as u64).contains(&p.unsigned_abs())))?;
-        let (a, piv) = if lower { (a, piv) } else { (flip(a), flip_pivots(&piv)) };
+        fit(piv
+            .iter()
+            .all(|p| (1..=a.n as u64).contains(&p.unsigned_abs())))?;
+        let (a, piv) = if lower {
+            (a, piv)
+        } else {
+            (flip(a), flip_pivots(&piv))
+        };
         // The second row of a block of order 2 is inside, whatever the pivots are.
         let mut k = 0;
         while k < piv.len() {
@@ -160,17 +169,8 @@ impl<T: Element> Factors<T> {
             return 0.0;
         }
         let finite = || self.a.triangle(true, false).finite();
-        let solve = |x: &mut Mat<T>, op| {
-            // The inverse of a symmetric matrix is not its own adjoint.
-            let conj = op == Trans::Adjoint && !self.hermitian && T::complex();
-            if conj {
-                *x = x.map(T::conj);
-            }
-            self.solve(lower, x);
-            if conj {
-                *x = x.map(T::conj);
-            }
-        };
+        // LAPACK too takes the inverse of a complex symmetric matrix for its own adjoint.
+        let solve = |x: &mut Mat<T>, _| self.solve(lower, x);
         condition(self.a.n, anorm, false, finite, solve).0
     }
 }
@@ -291,7 +291,11 @@ fn panel<T: Element>(
             let x = if kp == k { x } else { y };
             let d = x[k];
             w.col_mut(p).copy_from_slice(&x);
-            let t = if hermitian { T::of(1.0 / d.r()) } else { T::ONE.over(d) };
+            let t = if hermitian {
+                T::of(1.0 / d.r())
+            } else {
+                T::ONE.over(d)
+            };
             let to = l.col_mut(p);
             to[k] = T::ONE;
             (to[k + 1..].iter_mut().zip(&x[k + 1..])).for_each(|(l, &x)| *l = t * x);
@@ -300,11 +304,20 @@ fn panel<T: Element>(
             k += 1;
         }
     }
-    let op = if hermitian { Trans::Adjoint } else { Trans::Transpose };
+    let op = if hermitian {
+        Trans::Adjoint
+    } else {
+        Trans::Transpose
+    };
     let mut from = k;
     while from < n {
         let to = (from + PANEL).min(n);
-        let update = mul(&l.sub(from..n, 0..k - j0), Trans::No, &w.sub(from..to, 0..k - j0), op);
+        let update = mul(
+            &l.sub(from..n, 0..k - j0),
+            Trans::No,
+            &w.sub(from..to, 0..k - j0),
+            op,
+        );
         for j in from..to {
             let x = &update.col(j - from)[j - from..];
             blas::axpy(-T::ONE, x, &mut a.col_mut(j)[j..]);
@@ -364,7 +377,10 @@ fn sytrd<T: Element>(a: &mut Mat<T>) -> (Vec<f64>, Vec<f64>, Vec<T>) {
         let mut from = j0;
         while from < n {
             let to = (from + PANEL).min(n);
-            let (rows, cols) = (from - (j0 - width)..n - (j0 - width), from - (j0 - width)..to - (j0 - width));
+            let (rows, cols) = (
+                from - (j0 - width)..n - (j0 - width),
+                from - (j0 - width)..to - (j0 - width),
+            );
             let left = [v.sub(rows.clone(), 0..width), w.sub(rows, 0..width)];
             let right = [w.sub(cols.clone(), 0..width), v.sub(cols, 0..width)];
             for (l, r) in left.iter().zip(&right) {
@@ -444,11 +460,11 @@ fn sysvx<T: Element>(args: &Args<'_>, hermitian: bool) -> Result<Out> {
     }
     let (af, piv) = f.stored(lower);
     let mut out = Out::default();
-    if !hermitian {
+    if !(hermitian && T::complex()) {
         out = out.like(args, 0, a)?;
     }
     out = out.mat(af)?.list(&piv, 0)?;
-    if !hermitian {
+    if !(hermitian && T::complex()) {
         out = out.like(args, 1, b)?;
     }
     out.mat(x)?
@@ -465,7 +481,14 @@ fn syequb<T: Element>(a: &Mat<T>, lower: bool) -> (Vec<f64>, f64, f64, i64) {
     if n == 0 {
         return (vec![], 1.0, 0.0, 0);
     }
-    let size = |i: usize, j: usize| if (i >= j) == lower { a[(i, j)] } else { a[(j, i)] }.size1();
+    let size = |i: usize, j: usize| {
+        if (i >= j) == lower {
+            a[(i, j)]
+        } else {
+            a[(j, i)]
+        }
+        .size1()
+    };
     // The sizes of the elements by columns.
     let b = Mat::from_fn(n, n, size);
     let max = |m: f64, x: &f64| m.max(*x);
@@ -506,7 +529,8 @@ fn syequb<T: Element>(a: &Mat<T>, lower: bool) -> (Vec<f64>, f64, f64, i64) {
         }
     }
     let t = 1.0 / avg.sqrt();
-    s.iter_mut().for_each(|s| *s = (*s * t).ln().mul_add(1.0 / 2f64.ln(), 0.0).trunc().exp2());
+    s.iter_mut()
+        .for_each(|s| *s = (*s * t).ln().mul_add(1.0 / 2f64.ln(), 0.0).trunc().exp2());
     let least = s.iter().fold(1.0 / T::tiny(), |m: f64, &x| m.min(x));
     let scond = least.max(T::tiny()) / s.iter().fold(0.0, max).min(1.0 / T::tiny());
     (s, scond, amax, 0)
@@ -570,7 +594,10 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                 f.solve(lower, &mut b);
             }
             let (a, piv) = f.stored(lower);
-            out.like(args, 0, a)?.list(&piv, 0)?.like(args, 1, b)?.int(info)
+            out.like(args, 0, a)?
+                .list(&piv, 0)?
+                .like(args, 1, b)?
+                .int(info)
         }
         "sytri" | "hetri" => {
             let lower = args.flag(0)?;
@@ -591,12 +618,16 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let lower = args.flag(0)?;
             let f = Factors::<T>::read(args, 0, lower, hermitian)?;
             let anorm = args.real::<T>(0)?;
-            out.real::<T>(f.condition(lower, anorm)).int(if anorm < 0.0 { -6 } else { 0 })
+            out.real::<T>(f.condition(lower, anorm))
+                .int(if anorm < 0.0 { -6 } else { 0 })
         }
         "sysvx" | "hesvx" => sysvx::<T>(args, hermitian)?,
         "syequb" | "heequb" => {
             let (s, scond, amax, info) = syequb(&args.square::<T>(0)?, args.flag(0)?);
-            out.reals::<T>(s)?.real::<T>(scond).real::<T>(amax).int(info)
+            out.reals::<T>(s)?
+                .real::<T>(scond)
+                .real::<T>(amax)
+                .int(info)
         }
         "syconv" => {
             let (lower, back) = (args.flag(0)?, args.flag(1)?);
@@ -620,7 +651,11 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                 e.reverse();
                 tau.reverse();
             }
-            out.like(args, 0, a)?.reals::<T>(d)?.reals::<T>(e)?.vec(tau)?.int(0)
+            out.like(args, 0, a)?
+                .reals::<T>(d)?
+                .reals::<T>(e)?
+                .vec(tau)?
+                .int(0)
         }
         "sygst" | "hegst" => {
             let (itype, lower) = (args.int(0)?, args.flag(1)?);

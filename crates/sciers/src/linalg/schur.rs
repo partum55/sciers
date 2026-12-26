@@ -11,8 +11,8 @@
 mod equations;
 mod matfuncs;
 mod qr;
-mod qz;
-mod sylvester;
+pub(super) mod qz;
+pub(super) mod sylvester;
 
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::ComputeEigenvectors;
@@ -37,7 +37,9 @@ pub use matfuncs::{
 pub use qz::{GeneralizedEig, Qz, eig_generalized, ordqz, qz};
 
 /// `f64` or `c64`: what this module computes in.
-trait Num: Field + faer::traits::ComplexField<Real = f64> {
+pub(in crate::linalg) trait Num:
+    Field + faer::traits::ComplexField<Real = f64>
+{
     const REAL: bool;
     /// The QR iterations on the upper Hessenberg `h`, as in [`qr`].
     fn qr_iterate(h: &mut Mat<Self>, z: &mut Mat<Self>) -> bool;
@@ -229,7 +231,7 @@ fn max_abs<W: Num>(a: MatRef<'_, W>) -> f64 {
 }
 
 /// The size of the diagonal block of a (quasi-)triangular matrix that starts at `k`.
-fn block<W: Num>(s: MatRef<'_, W>, k: usize) -> usize {
+pub(in crate::linalg) fn block<W: Num>(s: MatRef<'_, W>, k: usize) -> usize {
     1 + usize::from(k + 1 < s.nrows() && s[(k + 1, k)] != W::zero())
 }
 
@@ -249,11 +251,11 @@ fn unitary<W: Num>(x0: W, x1: W) -> Mat<W> {
 
 /// `s = q^H a z` in Schur form, or `(s, t) = q^H (a, b) z` in generalized Schur form. `q` is not
 /// kept for the former.
-struct Pencil<W> {
-    s: Mat<W>,
-    t: Option<Mat<W>>,
-    q: Option<Mat<W>>,
-    z: Mat<W>,
+pub(in crate::linalg) struct Pencil<W> {
+    pub s: Mat<W>,
+    pub t: Option<Mat<W>>,
+    pub q: Option<Mat<W>>,
+    pub z: Mat<W>,
 }
 
 impl<W: Num> Pencil<W> {
@@ -404,7 +406,7 @@ impl<W: Num> Pencil<W> {
     }
 
     /// Swaps the neighbouring diagonal blocks of sizes `p` and `q` that start at `k`.
-    fn swap(&mut self, k: usize, p: usize, q: usize) -> Result<()> {
+    pub fn swap(&mut self, k: usize, p: usize, q: usize) -> Result<()> {
         let m = p + q;
         let s = owned(self.s.as_ref().submatrix(k, k, m, m));
         let t = self
@@ -493,7 +495,7 @@ impl<W: Num> Pencil<W> {
 
     /// Moves the blocks of the selected eigenvalues to the top, in their order, and gives their
     /// number. A pair goes if either of it is selected.
-    fn reorder(&mut self, mut select: Vec<bool>) -> Result<usize> {
+    pub fn reorder(&mut self, mut select: Vec<bool>) -> Result<usize> {
         let n = self.s.nrows();
         if select.len() != n {
             return Err(Error::Value(format!(
@@ -507,29 +509,36 @@ impl<W: Num> Pencil<W> {
             select[k..k + size].fill(any);
             k += size;
         }
-        // The swaps multiply elements with each other, so they work on matrices with elements near one.
+        self.near_one(|p| {
+            let mut done = 0;
+            while let Some(at) = (done..n).find(|&k| select[k]) {
+                if at == done {
+                    done += 1;
+                    continue;
+                }
+                let size = block(p.s.as_ref(), at);
+                let before = 1 + usize::from(at >= 2 && p.s[(at - 1, at - 2)] != W::zero());
+                p.swap(at - before, before, size)?;
+                select[at - before..at + size].rotate_left(before);
+            }
+            Ok(done)
+        })
+    }
+
+    /// Calls `f` with elements near one, as [`swap`](Self::swap) needs them, which multiplies them with each other.
+    pub fn near_one<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
         let es = rescale(&mut self.s)?;
         let et = self.t.as_mut().map(rescale).transpose()?;
-        let mut done = 0;
-        while let Some(at) = (done..n).find(|&k| select[k]) {
-            if at == done {
-                done += 1;
-                continue;
-            }
-            let size = block(self.s.as_ref(), at);
-            let before = 1 + usize::from(at >= 2 && self.s[(at - 1, at - 2)] != W::zero());
-            self.swap(at - before, before, size)?;
-            select[at - before..at + size].rotate_left(before);
-        }
+        let out = f(self);
         unscale(&mut self.s, es);
         if let (Some(t), Some(et)) = (&mut self.t, et) {
             unscale(t, et);
         }
-        Ok(done)
+        out
     }
 
     /// The eigenvalues `alpha / beta` of the diagonal blocks, in their order.
-    fn eigenvalues(&self) -> (Vec<c64>, Vec<c64>) {
+    pub fn eigenvalues(&self) -> (Vec<c64>, Vec<c64>) {
         let n = self.s.nrows();
         let (mut alpha, mut beta) = (Vec::with_capacity(n), Vec::with_capacity(n));
         let mut k = 0;
@@ -604,7 +613,7 @@ fn not_finite() -> Error {
     Error::LinAlg("array must not contain infs or NaNs".into())
 }
 
-fn eye<W: Num>(n: usize) -> Mat<W> {
+pub(in crate::linalg) fn eye<W: Num>(n: usize) -> Mat<W> {
     Mat::from_fn(n, n, |i, j| if i == j { W::one() } else { W::zero() })
 }
 
@@ -654,7 +663,6 @@ fn reduce<W: Num>(mut a: Mat<W>, with_q: bool, par: Par) -> (Mat<W>, Option<Mat<
     (a, q)
 }
 
-/// The Schur form `s = z^H a z` of a square matrix.
 /// [`scaled`] in place, and the exponent that [`unscale`] takes.
 fn rescale<W: Num>(m: &mut Mat<W>) -> Result<i32> {
     let (scaled, e) = scaled(std::mem::replace(m, Mat::new())).ok_or_else(not_finite)?;
@@ -670,7 +678,8 @@ fn unscale<W: Num>(m: &mut Mat<W>, e: i32) {
     }
 }
 
-fn schur_of<W: Num>(a: Mat<W>) -> Result<Pencil<W>> {
+/// The Schur form `s = z^H a z` of a square matrix.
+pub(in crate::linalg) fn schur_of<W: Num>(a: Mat<W>) -> Result<Pencil<W>> {
     let n = a.nrows();
     let (a, e) = scaled(a).ok_or_else(not_finite)?;
     let (mut h, q) = par::with(n, |par| reduce(a, true, par));

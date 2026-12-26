@@ -24,14 +24,6 @@ pub(super) trait Num: Element {
             f64::MIN_POSITIVE
         }
     }
-    /// The largest number.
-    fn huge() -> f64 {
-        if Self::single() {
-            f64::from(f32::MAX)
-        } else {
-            f64::MAX
-        }
-    }
     fn single() -> bool {
         size_of::<Self::Real>() == 4
     }
@@ -492,5 +484,9 @@ pub(super) fn norm1_of<T: Element>(n: usize, mut apply: impl FnMut(&mut Mat<T>, 
     });
     apply(&mut x, false);
     let other = 2.0 * (sum(&x) / (3.0 * n as f64));
-    if other > est || other.is_nan() { other } else { est }
+    if other > est || other.is_nan() {
+        other
+    } else {
+        est
+    }
 }

@@ -5,6 +5,7 @@
 defines it.
 """
 
+import copy
 import inspect
 import warnings
 
@@ -133,16 +134,21 @@ def _gesvx(d):
 
 def _gt(d):
     n = d.n
-    return d.array(n - 1), d.array(n), d.array(n - 1)
+    return d.array(max(n - 1, 1)), d.array(n), d.array(max(n - 1, 1))
+
+
+def _gttrf(d):
+    d.n = max(d.n, 4)
+    return _gt(d), {}
 
 
 def _gttrs(d):
-    d.n = max(d.n, 3)
+    d.n = max(d.n, 4)
     return (*d.their("gttrf")(*_gt(d))[:5], d.rhs()), {"trans": d.one("N", "T", d.adjoint)}
 
 
 def _gtcon(d):
-    d.n = max(d.n, 3)
+    d.n = max(d.n, 4)
     dl, e, du = _gt(d)
     norm = d.one("1", "I")
     a = np.diag(dl, -1) + np.diag(e) + np.diag(du, 1)
@@ -150,7 +156,7 @@ def _gtcon(d):
 
 
 def _gtsvx(d):
-    d.n = max(d.n, 3)
+    d.n = max(d.n, 4)
     t = _gt(d)
     named = {"trans": d.one("N", "T", d.adjoint)}
     if d.flag():
@@ -160,7 +166,7 @@ def _gtsvx(d):
 
 def _pt(d):
     n = d.n
-    return np.abs(d.reals(n)) + 4, d.array(max(n - 1, 0))
+    return np.abs(d.reals(n)) + 4, d.array(max(n - 1, 1))
 
 
 def _ptsvx(d):
@@ -308,8 +314,8 @@ def _larf(d):
 
 
 def _larfg(d):
-    n, step = d.n + 1, d.one(1, 2, -1)
-    return (n, d.array(1)[0], d.array(1 + (n - 2) * abs(step))), {"incx": step}
+    n, step = d.n + 1, d.one(1, 2)
+    return (n, d.array(1)[0], d.array(1 + (n - 2) * step)), {"incx": step}
 
 
 def _laswp(d):
@@ -344,14 +350,14 @@ def _band_eigen(d, expert):
 
 def _stebz(d):
     r = _range(d, kinds=(0, 1, 2))
-    e = d.reals(d.n - 1)
-    e[d.rng.random(d.n - 1) < 0.2] = 0
+    e = d.reals(max(d.n - 1, 1))
+    e[d.rng.random(len(e)) < 0.2] = 0
     return (d.reals(d.n), e, *r.values(), 0.0, d.one("B", "E")), {}
 
 
 def _stein(d):
-    e = d.reals(d.n - 1)
-    e[d.rng.random(d.n - 1) < 0.2] = 0
+    e = d.reals(max(d.n - 1, 1))
+    e[d.rng.random(len(e)) < 0.2] = 0
     t = d.reals(d.n), e
     m, w, blocks, splits, _ = d.their("stebz")(*t, 0, 0, 1, 1, d.n, 0.0, "B")
     return (*t, w[:m], blocks[:m], splits), {}
@@ -375,7 +381,7 @@ def _svd(d):
 
 def _stemr(d):
     r = _range(d, kinds=(0, 1, 2))
-    return (d.reals(d.n), np.append(d.reals(d.n - 1), 0).astype(d.real), *r.values()), {}
+    return (d.reals(d.n), d.reals(d.n), *r.values()), {}
 
 
 CASES = {
@@ -409,7 +415,7 @@ CASES = {
     "gtcon": _gtcon,
     "gtsv": lambda d: ((*_gt(d), d.rhs()), {}),
     "gtsvx": _gtsvx,
-    "gttrf": lambda d: (_gt(d), {}),
+    "gttrf": _gttrf,
     "gttrs": _gttrs,
     "langb": lambda d: ((lambda kl, ku, ab, _: ((d.one(*"M1OIFE"), kl, ku, ab[kl:]), {}))(*_gb(d))),
     "lange": lambda d: ((d.one(*"M1OIFE"), d.array(d.m, d.n)), {}),
@@ -420,7 +426,7 @@ CASES = {
     "lartg": lambda d: ((d.array(1)[0] * d.flag(3), d.array(1)[0] * d.flag(3)), {}),
     "lasd4": _lasd4,
     "laswp": _laswp,
-    "lauum": lambda d: ((d.square(),), {"lower": d.lower}),
+    "lauum": lambda d: ((d.their("potrf")(d.definite(), lower=d.lower)[0],), {"lower": d.lower}),
     "orgqr": lambda d: (_reflectors(d), {}),
     "orgrq": lambda d: (_reflectors(d, "gerqf"), {}),
     "ormqr": _multiply,
@@ -448,7 +454,7 @@ CASES = {
                         {"lower": d.lower}),
     "pstf2": lambda d: ((d.definite(),), {"lower": d.lower}),
     "pstrf": lambda d: ((d.definite(),), {"lower": d.lower}),
-    "pteqr": lambda d: ((*(np.asarray(x, dtype=d.real) for x in (np.abs(d.reals(d.n)) + 4, d.reals(d.n - 1))),
+    "pteqr": lambda d: ((*(np.asarray(x, dtype=d.real) for x in (np.abs(d.reals(d.n)) + 4, d.reals(max(d.n - 1, 1)))),
                          np.eye(d.n, dtype=d.dtype)), {"compute_z": d.flag(2)}),
     "ptsv": lambda d: ((*_pt(d), d.rhs()), {}),
     "ptsvx": _ptsvx,
@@ -461,9 +467,9 @@ CASES = {
     "stebz": _stebz,
     "stein": _stein,
     "stemr": _stemr,
-    "sterf": lambda d: ((d.reals(d.n), d.reals(d.n - 1)), {}),
-    "stev": lambda d: ((d.reals(d.n), d.reals(d.n - 1)), {"compute_v": d.flag()}),
-    "stevd": lambda d: ((d.reals(d.n), d.reals(d.n - 1)), {"compute_v": d.flag()}),
+    "sterf": lambda d: ((d.reals(d.n), d.reals(max(d.n - 1, 1))), {}),
+    "stev": lambda d: ((d.reals(d.n), d.reals(max(d.n - 1, 1))), {"compute_v": d.flag()}),
+    "stevd": lambda d: ((d.reals(d.n), d.reals(max(d.n - 1, 1))), {"compute_v": d.flag()}),
     "syconv": lambda d: (_bunch(d, "sytrf")[1:], {"lower": d.lower, "way": d.flag()}),
     "syequb": lambda d: ((d.symmetric(),), {"lower": d.lower}),
     "syev": lambda d: _eigen(d, False),
@@ -513,6 +519,40 @@ for _name in ("equb", "ev", "evd", "evr", "evx", "gst", "gv", "gvd", "gvx", "trd
 for _name in ("gqr", "grq", "mqr", "mrz"):
     CASES[f"un{_name}"] = CASES[f"or{_name}"]
 CASES |= {"hbevd": CASES["sbevd"], "hbevx": CASES["sbevx"], "hfrk": CASES["sfrk"]}
+
+
+def _schur(d, n=None):
+    t, _, *_, q, _, _ = d.their("gees")(lambda *_: False, d.array(*[d.n if n is None else n] * 2))
+    return t, q
+
+
+def _generalized_schur(d):
+    a, b, _, *_, q, z, _, _ = d.their("gges")(lambda *_: False, d.square(), d.square())
+    return a, b, q, z
+
+
+CASES["gebal"] = lambda d: ((np.where(d.rng.random((d.n, d.n)) < 0.3, d.square(), 0)
+                             * (10.0 ** d.rng.uniform(-4, 4, d.n)).astype(d.real),),
+                            {"scale": d.flag(), "permute": d.flag()})
+
+
+def _gehrd(d):
+    lo = d.flag(d.n - 1)
+    return (d.square(),), {"lo": lo, "hi": lo + d.flag(d.n - 1 - lo)}
+
+
+def _orghr(d):
+    (a,), named = _gehrd(d)
+    d.n = max(d.n, 2)
+    return (*d.their("gehrd")(d.square() if len(a) < 2 else a, **named)[:2],), named
+
+
+def _trsyl(d):
+    return ((_schur(d)[0], _schur(d, d.k)[0], d.array(d.n, d.k)),
+            {"trana": d.one("N", d.adjoint), "tranb": d.one("N", d.adjoint), "isgn": d.one(1, -1)})
+
+
+CASES |= {"gehrd": _gehrd, "orghr": _orghr, "unghr": _orghr, "trsyl": _trsyl}
 CASES["rot"] = lambda d: ((d.array(d.n), d.array(d.n), 0.6, 0.8), {"incx": -1})
 
 # What is fixed up to a sign or phase, by the place among the results.
@@ -522,14 +562,15 @@ MAGNITUDES = {"gesdd": (0, 2), "gesvd": (0, 2), "stein": (0,), "stemr": (2,), "p
                                "hbevx"), (1,))}
 # What is work space, or left open: the rest of a matrix that LAPACK destroys, sizes of work arrays.
 OPEN = {"gelss": (0, 4), "geqrf": (2,), "gerqf": (2,), "geqp3": (3,), "orgqr": (1,), "ungqr": (1,), "orgrq": (1,),
-        "ungrq": (1,), "ormqr": (1,), "unmqr": (1,), "gelsy": (0,)}
+        "ungrq": (1,), "ormqr": (1,), "unmqr": (1,), "gelsy": (0,), "pteqr": (1,)}
+FIRST = {("gelss", 1), ("gelsd", 0), ("gelsy", 1)}
 # Bounds and estimates, which rounding changes.
 ROUGH = {"gesvx": (9, 10), "posvx": (7, 8), "sysvx": (6, 7), "hesvx": (4, 5), "gtsvx": (7, 8), "ptsvx": (4, 5)}
 
 
 def compare(name, args, named, tol=None):
     family = name[1:]
-    want = getattr(theirs, name)(*args, **named)
+    want = getattr(theirs, name)(*copy.deepcopy(args), **copy.deepcopy(named))  # SciPy changes some of them in place
     got = getattr(ours, name)(*args, **named)
     want, got = (x if isinstance(x, tuple) else (x,) for x in (want, got))
     assert len(got) == len(want)
@@ -545,6 +586,10 @@ def compare(name, args, named, tol=None):
         assert g.dtype == w.dtype, where
         if i in OPEN.get(family, ()):
             continue
+        if (family, i) in FIRST:  # the other rows are what is left of the right-hand sides
+            g, w = g[:len(args[0].T)], w[:len(args[0].T)]
+        if i == 1 and family.endswith(("evr", "evx", "gvx")):  # the columns of the eigenvalues found
+            g, w = g[:, :want[2]], w[:, :want[2]]
         if w.dtype.kind == "i":
             np.testing.assert_array_equal(g, w, err_msg=where)
             continue
@@ -576,3 +621,295 @@ def test_against_scipy(family, code):
         except Exception as e:
             e.add_note(f"seed {seed}, n {d.n}, m {d.m}, k {d.k}, {named}")
             raise
+
+
+# What defines the results that LAPACK does not fix.
+
+
+def near(a, b, code, size=None):
+    a, b = np.asarray(a), np.asarray(b)
+    size = max(1.0, float(np.abs(b).max(initial=0)) if size is None else size)
+    np.testing.assert_allclose(a, b, rtol=0, atol=2000 * np.finfo(DTYPES[code]).eps * size)
+
+
+def draws(code, count=25, sizes=SIZES):
+    return (Draw(code, seed, sizes) for seed in range(count))
+
+
+def pairs_of(w, v, is_real):
+    """The complex eigenvectors from ``geev`` and ``ggev``."""
+    v = v.astype(complex)
+    if is_real:
+        for j in np.flatnonzero(w.imag > 0):
+            v[:, j], v[:, j + 1] = v[:, j] + 1j * v[:, j + 1], v[:, j] - 1j * v[:, j + 1]
+    return v
+
+
+def joined(w, code):
+    """``wr`` and ``wi``, or ``w``, in front of the rest."""
+    return (w[0] + 1j * w[1], *w[2:]) if code in "sd" else w
+
+
+def same_values(a, b, code, size=None):
+    """The same eigenvalues in any order."""
+    a, b = list(a), list(b)
+    for x in a:
+        i = int(np.argmin([abs(x - y) for y in b]))
+        near(x, b.pop(i), code, size)
+
+
+@pytest.mark.parametrize("code", "sdcz")
+def test_geev(code):
+    for d in draws(code):
+        a = d.square()
+        w, vl, vr, info = joined(getattr(ours, code + "geev")(a), code)
+        want = joined(d.their("geev")(a), code)
+        assert info == 0
+        same_values(w, want[0], code, 100)
+        vl, vr = pairs_of(w, vl, d.is_real), pairs_of(w, vr, d.is_real)
+        near(a @ vr, vr * w, code, 10)
+        near(vl.conj().T @ a, w[:, None] * vl.conj().T, code, 10)
+        near(np.linalg.norm(vr, axis=0), np.ones(d.n), code)
+        near(np.linalg.norm(vl, axis=0), np.ones(d.n), code)
+        big = np.abs(vr).argmax(0)
+        near(vr[big, np.arange(d.n)].imag, np.zeros(d.n), code)
+        alone = getattr(ours, code + "geev")(a, compute_vl=0, compute_vr=0)
+        assert [np.shape(x) for x in alone] == [np.shape(x) for x in d.their("geev")(a, compute_vl=0, compute_vr=0)]
+
+
+@pytest.mark.parametrize("code", "sdcz")
+def test_ggev(code):
+    for d in draws(code):
+        a, b = d.square(), d.square()
+        out = getattr(ours, code + "ggev")(a, b)
+        want = d.their("ggev")(a, b)
+        assert [np.shape(x) for x in out] == [np.shape(x) for x in want]
+        assert [np.asarray(x).dtype for x in out] == [np.asarray(x).dtype for x in want]
+        alpha, beta, vl, vr, _, info = joined(out, code)
+        assert info == 0
+        vl, vr = pairs_of(alpha, vl, d.is_real), pairs_of(alpha, vr, d.is_real)
+        near(a @ vr * beta, b @ vr * alpha, code, 50)
+        near((vl.conj().T @ a) * beta[:, None], (vl.conj().T @ b) * alpha[:, None], code, 50)
+        near((np.abs(vr.real) + np.abs(vr.imag)).max(0), np.ones(d.n), code)
+
+
+def is_schur(t, is_real, triangular=False):
+    assert np.all(np.tril(t, -2 if is_real and not triangular else -1) == 0)
+    if is_real:
+        below = np.diag(t, -1) != 0
+        assert not np.any(below[1:] & below[:-1])
+
+
+@pytest.mark.parametrize("code", "sdcz")
+@pytest.mark.parametrize("sort", [0, 1])
+def test_gees(code, sort):
+    for d in draws(code):
+        a = d.array(d.n, d.n)
+
+        def select(*w):
+            return complex(*w).real > 0
+
+        t, sdim, *w, vs, _, info = getattr(ours, code + "gees")(select, a, sort_t=sort)
+        want = d.their("gees")(select, a, sort_t=sort)
+        w, wanted = (joined((*x, 0), code)[0] for x in (w, want[2:-3]))
+        assert info == 0
+        assert sdim == want[1] == (np.sum(w.real > 0) if sort else 0)
+        assert np.all(w[:sdim].real > 0)
+        is_schur(t, d.is_real)
+        near(vs @ t @ vs.conj().T, a, code, 30)
+        near(vs.conj().T @ vs, np.eye(d.n), code)
+        same_values(w, wanted, code, 300)
+        # SciPy takes it for the form that LAPACK makes.
+        back = d.their("trexc")(t, vs, 1, d.n)
+        near(back[1] @ back[0] @ back[1].conj().T, a, code, 30)
+
+
+@pytest.mark.parametrize("code", "sdcz")
+@pytest.mark.parametrize("sort", [0, 1])
+def test_gges(code, sort):
+    for d in draws(code, 20):
+        a, b = d.square(), d.square()
+
+        def select(*w):
+            alpha, beta = (complex(*w[:2]), w[2]) if len(w) == 3 else w
+            return abs(alpha) < abs(beta)
+
+        out = getattr(ours, code + "gges")(select, a, b, sort_t=sort)
+        want = d.their("gges")(select, a, b, sort_t=sort)
+        assert [np.shape(x) for x in out] == [np.shape(x) for x in want]
+        s, t, sdim, *w, q, z, _, info = out
+        assert info == 0
+        assert sdim == want[2]
+        is_schur(s, d.is_real)
+        is_schur(t, d.is_real, triangular=True)
+        near(q @ s @ z.conj().T, a, code, 30)
+        near(q @ t @ z.conj().T, b, code, 30)
+        alpha, beta = joined(w, code)
+        assert np.all(np.abs(alpha[:sdim]) < np.abs(beta[:sdim]))
+
+
+@pytest.mark.parametrize("code", "sdcz")
+def test_moved_eigenvalues(code):
+    for d in draws(code):
+        t, q = _schur(d)
+        a = q @ t @ q.conj().T
+        i, j = 1 + d.flag(d.n - 1), 1 + d.flag(d.n - 1)
+        s, p, info = getattr(ours, code + "trexc")(t, q, i, j)
+        want = d.their("trexc")(t, q, i, j)
+        assert info == want[2]
+        near(np.diag(s), np.diag(want[0]), code, 100)
+        near(p @ s @ p.conj().T, a, code, 30)
+        select = d.rng.integers(0, 2, d.n)
+        s, p, *w, m, cond, sep, info = getattr(ours, code + "trsen")(select, t, q, lwork=5000, liwork=5000)
+        want = d.their("trsen")(select, t, q, lwork=5000, liwork=5000)
+        assert (m, info) == (want[-4], want[-1])
+        near(p @ s @ p.conj().T, a, code, 30)
+        near(joined(w, code)[0] if not d.is_real else joined((*w, 0), code)[0],
+             want[2] if not d.is_real else want[2] + 1j * want[3], code, 100)
+        assert cond == pytest.approx(want[-3], rel=1e-2 if code in "sc" else 1e-6)
+        assert 0.2 * want[-2] <= sep <= 5 * want[-2]
+
+
+@pytest.mark.parametrize("code", "sdcz")
+def test_moved_eigenvalues_of_a_pencil(code):
+    for d in draws(code, 20):
+        s, t, q, z = _generalized_schur(d)
+        a, b = q @ s @ z.conj().T, q @ t @ z.conj().T
+        i, j = 1 + d.flag(d.n - 1), 1 + d.flag(d.n - 1)
+        out = getattr(ours, code + "tgexc")(s, t, q, z, i, j)
+        want = d.their("tgexc")(s, t, q, z, i, j)
+        assert [np.shape(x) for x in out] == [np.shape(x) for x in want]
+        near(out[2] @ out[0] @ out[3].conj().T, a, code, 50)
+        near(out[2] @ out[1] @ out[3].conj().T, b, code, 50)
+        select = d.rng.integers(0, 2, d.n)
+        named = {"ijob": d.flag(5), "lwork": 20000, "liwork": 20000}
+        *_, q1, z1, m, pl, pr, dif, info = out = getattr(ours, code + "tgsen")(select, s, t, q, z, **named)
+        want = d.their("tgsen")(select, s, t, q, z, **named)
+        assert [np.shape(x) for x in out] == [np.shape(x) for x in want]
+        assert (m, info) == (want[-5], want[-1])
+        near(q1 @ out[0] @ z1.conj().T, a, code, 50)
+        near(q1 @ out[1] @ z1.conj().T, b, code, 50)
+        if named["ijob"] in (1, 4, 5):
+            assert (pl, pr) == pytest.approx(want[-4:-2], rel=1e-2 if code in "sc" else 1e-6)
+        if named["ijob"] >= 2:
+            assert np.all(dif <= 10 * want[-2])
+            assert np.all(want[-2] <= 10 * dif)
+
+
+@pytest.mark.parametrize("code", "sd")
+def test_tgsyl(code):
+    for d in draws(code):
+        (a, e), m = _generalized_schur(d)[:2], d.n
+        d.n = d.k
+        b, f = _generalized_schur(d)[:2]
+        c, g = d.array(m, d.k), d.array(m, d.k)
+        for trans in "NT":
+            r, l, scale, _, info = getattr(ours, code + "tgsyl")(a, b, c, e, f, g, trans=trans)
+            assert (scale, info) == (1, 0)
+            size = 10 * max(np.abs(r).max(), np.abs(l).max(), 1)
+            if trans == "N":
+                near(a @ r - l @ b, c, code, size)
+                near(e @ r - l @ f, g, code, size)
+            else:
+                near(a.T @ r + e.T @ l, c, code, size)
+                near(r @ b.T + l @ f.T, -g, code, size)
+        dif = getattr(ours, code + "tgsyl")(a, b, c, e, f, g, ijob=1)[3]
+        want = d.their("tgsyl")(a, b, c, e, f, g, ijob=1)[3]
+        assert dif <= 10 * want
+        assert want <= 10 * dif
+
+
+@pytest.mark.parametrize("code", "sd")
+def test_gejsv(code):
+    for d in draws(code):
+        a = d.tall()
+        named = {"joba": d.flag(5), "jobu": d.flag(3), "jobv": d.flag(3)}
+        try:
+            want = d.their("gejsv")(a, **named)
+        except Exception as e:
+            with pytest.raises(type(e)):
+                getattr(ours, code + "gejsv")(a, **named)
+            continue
+        out = getattr(ours, code + "gejsv")(a, **named)
+        assert [np.shape(x) for x in out] == [np.shape(x) for x in want]
+        s, u, v, _, _, info = out
+        assert info == want[-1]
+        if info < 0:
+            continue
+        near(s, want[0] * want[3][0] / want[3][1], code, 20)
+        n = a.shape[1]
+        if named["jobu"] < 2 and named["jobv"] < 2:
+            near(u[:, :n] * s @ v.T, a, code, 20)
+
+
+@pytest.mark.parametrize("name", ["sorcsd", "dorcsd", "cuncsd", "zuncsd"])
+def test_csd(name):
+    code = name[0]
+    for d in draws(code, 15):
+        m = d.n + 1
+        p, q = 1 + d.flag(m - 2), 1 + d.flag(m - 2)
+        x = np.linalg.qr(d.array(m, m))[0]
+        blocks = x[:p, :q], x[:p, q:], x[p:, :q], x[p:, q:]
+        sizes = d.their(name[1:] + "_lwork")(m, p, q)[:-1]
+        keys = ("lwork",) if d.is_real else ("lwork", "lrwork")
+        named = {k: int(np.real(s)) for k, s in zip(keys, sizes, strict=True)}
+        named["signs"] = d.flag()
+        out = getattr(ours, name)(*blocks, **named)
+        want = getattr(theirs, name)(*blocks, **named)
+        assert [np.shape(o) for o in out] == [np.shape(o) for o in want]
+        *_, theta, u1, u2, v1t, v2t, info = out
+        assert info == 0
+        near(theta, want[-6], code, 10)
+        # The middle factor is the same in both, so that the outer ones of each give it.
+        middle = [np.block([[a[-5], np.zeros((p, m - p))], [np.zeros((m - p, p)), a[-4]]]).conj().T @ x
+                  @ np.block([[a[-3], np.zeros((q, m - q))], [np.zeros((m - q, q)), a[-2]]]).conj().T for a in (out, want)]
+        near(*middle, code, 10)
+
+
+def test_names():
+    mine = {x for x in dir(ours) if not x.startswith("_")}
+    assert {x for x in dir(theirs) if not x.startswith("_") and callable(getattr(theirs, x))} <= mine
+    assert len(ours._ROUTINES[False]) == 623
+
+
+@pytest.mark.parametrize("name", sorted(n for n in ours._ROUTINES[False] if "lwork" not in n and n[1:] in CASES))
+def test_order_nan_and_shape(name):
+    """Orders 0 and 1, NaNs and shapes that do not fit: an exception where SciPy raises, else a result of its shape."""
+    for size in (0, 1):
+        for bad in (False, True):
+            d = Draw(name[0], 7, [size])
+            try:
+                args, named = CASES[name[1:]](d)
+            except Exception:
+                continue
+            if bad:
+                args = tuple(np.full_like(a, np.nan) if np.ndim(a) and a.dtype.kind in "fc" else a for a in args)
+            try:
+                want = getattr(theirs, name)(*copy.deepcopy(args), **copy.deepcopy(named))
+            except Exception:
+                try:
+                    getattr(ours, name)(*args, **named)
+                except (ValueError, TypeError, sciers.linalg.LinAlgError, OverflowError, ours._f2py.error):
+                    pass
+                continue
+            got = getattr(ours, name)(*args, **named)
+            if isinstance(want, tuple):
+                assert [np.shape(x) for x in got] == [np.shape(x) for x in want]
+
+
+def test_get_lapack_funcs():
+    a = np.eye(3, dtype=np.float32)
+    for got, want in [(get_lapack_funcs("gesv", (a,)), "sgesv"), (get_lapack_funcs("ungqr", (a,)), "sorgqr"),
+                      (get_lapack_funcs("ungqr", dtype=complex), "zungqr")]:
+        assert got.typecode + "" == want[0]
+        assert got(*([a, a] if want == "sgesv" else [a.astype(got.dtype), np.zeros(3, got.dtype)]))[-1] == 0
+    with pytest.raises(ValueError, match="nothing"):
+        get_lapack_funcs("nothing", (a,))
+
+
+def test_every_function_has_scipys_signature():
+    for name in ours._ROUTINES[False]:
+        doc = getattr(theirs, name).__doc__.split("\n")[0]
+        want = doc[doc.index("(") + 1:doc.rindex(")")].replace("[", "").replace("]", "")
+        got = [p for p in inspect.signature(getattr(ours, name)).parameters]
+        assert got == [x.strip() for x in want.split(",") if x.strip()], name

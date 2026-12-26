@@ -28,7 +28,7 @@
 //!
 //! - `mat` has a matrix that owns its elements, and products, reflectors and rotations. Real quantities, such as norms and
 //!   tolerances, are `f64` for every element type.
-//! - `lu`, `chol`, `sym`, `qr`, `eigh`, `svd`, `schur` and `misc` have the families, each with a function `run` that has one arm
+//! - `lu`, `chol`, `sym`, `qr`, `eigh`, `svd` and `schur` have the families, each with a function `run` that has one arm
 //!   per family. An arm reads its arguments through `Args` and gives its results to `Out`, which has them in the order of
 //!   SciPy's.
 //! - Band, packed and rectangular full packed storage are unpacked first, except where the time would grow by more than a
@@ -39,7 +39,6 @@ mod chol;
 mod eigh;
 mod lu;
 mod mat;
-mod misc;
 mod qr;
 mod schur;
 mod svd;
@@ -104,7 +103,8 @@ pub fn call(
     arrays: &[Option<&Array>],
 ) -> Result<Vec<Value>> {
     let found = name.split_at_checked(1).and_then(|(letter, family)| {
-        let (family, _) = families().find(|&(f, letters)| f == family && letters.contains(letter))?;
+        let (family, _) =
+            families().find(|&(f, letters)| f == family && letters.contains(letter))?;
         Some((letter, family))
     });
     let (letter, family) =
@@ -131,7 +131,6 @@ fn run<T: Element>(family: &'static str, args: &Args<'_>) -> Result<Vec<Value>> 
         eigh::run::<T>,
         svd::run::<T>,
         schur::run::<T>,
-        misc::run::<T>,
     ] {
         if let Some(out) = part(family, args)? {
             return Ok(out.0);
@@ -201,7 +200,11 @@ impl Args<'_> {
     }
 
     fn array(&self, i: usize) -> Result<&Array> {
-        self.arrays.get(i).copied().flatten().ok_or_else(wrong_count)
+        self.arrays
+            .get(i)
+            .copied()
+            .flatten()
+            .ok_or_else(wrong_count)
     }
 
     /// The elements of array `i`, in Fortran order.
@@ -247,7 +250,11 @@ impl Args<'_> {
 
     /// The elements of a vector of at least `n`, real numbers in the precision of `T`.
     fn reals<T: Element>(&self, i: usize, n: usize) -> Result<Vec<f64>> {
-        Ok(self.vec::<T::Real>(i, n)?.into_iter().map(|x| x.into()).collect())
+        Ok(self
+            .vec::<T::Real>(i, n)?
+            .into_iter()
+            .map(|x| x.into())
+            .collect())
     }
 
     fn list(&self, i: usize, n: usize) -> Result<Vec<i64>> {
@@ -319,6 +326,10 @@ impl Out {
             false => Value::Real(x.r()),
         });
         self
+    }
+
+    fn ok(self) -> Result<Self> {
+        Ok(self)
     }
 
     fn done(self) -> Result<Option<Self>> {

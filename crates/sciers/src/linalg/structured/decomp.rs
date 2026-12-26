@@ -872,7 +872,7 @@ fn norm(values: impl Iterator<Item = f64> + Clone) -> f64 {
 
 /// Scales rows and columns `lo..=hi` of `a` by powers of 2, as `d^-1 a d`, until their 2-norms
 /// are of a size. `d` receives the factors.
-fn balance<T: Field>(a: &mut Mat<T>, d: &mut [f64], lo: usize, hi: usize) {
+pub(in crate::linalg) fn balance<T: Field>(a: &mut Mat<T>, d: &mut [f64], lo: usize, hi: usize) {
     let n = a.nrows();
     let small = f64::MIN_POSITIVE / f64::EPSILON;
     let big = 1.0 / small;

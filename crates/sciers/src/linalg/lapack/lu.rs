@@ -48,13 +48,22 @@ pub(super) fn condition<T: Element>(
     if !anorm.is_finite() {
         return (if anorm.is_nan() { anorm } else { 0.0 }, NAN_NORM);
     }
-    let est = norm1_of(n, |x, adjoint| with_adjoint(&solve, Trans::No, adjoint != inf, x));
+    let est = norm1_of(n, |x, adjoint| {
+        with_adjoint(&solve, Trans::No, adjoint != inf, x)
+    });
     if est.is_nan() && !factors() {
         return (f64::NAN, 1);
     }
     // Numbers that overflow are those of a singular matrix.
     let rcond = 1.0 / est / anorm;
-    (if est.is_finite() && est > 0.0 { rcond } else { 0.0 }, 0)
+    (
+        if est.is_finite() && est > 0.0 {
+            rcond
+        } else {
+            0.0
+        },
+        0,
+    )
 }
 
 /// Improves the solution `x` of `op(a) @ x = b` and gives bounds of its forward and backward errors, `ferr` and `berr`:
@@ -145,13 +154,23 @@ pub(super) fn refine_full<T: Element>(
         }
         y
     };
-    refine(a.n + 1, b, x, op, |x| mul(a, op, x, Trans::No), sizes, solve)
+    refine(
+        a.n + 1,
+        b,
+        x,
+        op,
+        |x| mul(a, op, x, Trans::No),
+        sizes,
+        solve,
+    )
 }
 
 /// The place of the first zero on the diagonal, from 1, or 0.
 pub(super) fn first_zero<T: Element>(diagonal: impl Iterator<Item = T>) -> i64 {
     let mut diagonal = diagonal;
-    diagonal.position(|x| x == T::ZERO).map_or(0, |i| i as i64 + 1)
+    diagonal
+        .position(|x| x == T::ZERO)
+        .map_or(0, |i| i as i64 + 1)
 }
 
 pub(super) fn diagonal<T: Element>(a: &Mat<T>) -> impl Iterator<Item = T> {
@@ -206,7 +225,12 @@ pub(super) fn getrf<T: Element>(a: &mut Mat<T>) -> (Vec<usize>, i64) {
         rec(a, j0, half, piv, info);
         swap_all(a, &piv[j0..j1], j0, j1..j2);
         let mut u = a.sub(j0..j1, j1..j2);
-        solve(&a.sub(j0..j1, j0..j1), part(true, Trans::No, true), false, &mut u);
+        solve(
+            &a.sub(j0..j1, j0..j1),
+            part(true, Trans::No, true),
+            false,
+            &mut u,
+        );
         a.put(j0, j1, &u);
         let l = a.sub(j1..m, j0..j1);
         a.minus(j1, j1, (&l, Trans::No), (&u, Trans::No));
@@ -219,7 +243,12 @@ pub(super) fn getrf<T: Element>(a: &mut Mat<T>) -> (Vec<usize>, i64) {
     if a.n > k {
         swap_all(a, &piv, 0, k..a.n);
         let mut u = a.sub(0..k, k..a.n);
-        solve(&a.sub(0..k, 0..k), part(true, Trans::No, true), false, &mut u);
+        solve(
+            &a.sub(0..k, 0..k),
+            part(true, Trans::No, true),
+            false,
+            &mut u,
+        );
         a.put(0, k, &u);
     }
     (piv, info)
@@ -335,7 +364,11 @@ fn gesvx<T: Element>(args: &Args<'_>) -> Result<Out> {
     let n = a.n;
     let mut b = args.mat::<T>(1)?;
     fit(b.m == n)?;
-    let mut af = if args.given(2) { args.shaped(2, n, n)? } else { Mat::new(n, n) };
+    let mut af = if args.given(2) {
+        args.shaped(2, n, n)?
+    } else {
+        Mat::new(n, n)
+    };
     let mut piv = vec![0; n];
     let (mut r, mut c) = (vec![0.0; n], vec![0.0; n]);
     if args.given(4) {
@@ -484,14 +517,7 @@ fn gbtrf<T: Element>(ab: &mut Mat<T>, m: usize, kl: usize, ku: usize) -> (Vec<us
     (piv, info)
 }
 
-fn gbtrs<T: Element>(
-    ab: &Mat<T>,
-    kl: usize,
-    ku: usize,
-    piv: &[usize],
-    op: Trans,
-    b: &mut Mat<T>,
-) {
+fn gbtrs<T: Element>(ab: &Mat<T>, kl: usize, ku: usize, piv: &[usize], op: Trans, b: &mut Mat<T>) {
     let (n, k) = (b.m, kl + ku);
     let shape = Triangle {
         n,
@@ -519,7 +545,11 @@ fn gbtrs<T: Element>(
             for j in (0..n - 1).rev() {
                 let lm = kl.min(n - 1 - j);
                 let (l, y) = (&ab.col(j)[k + 1..=k + lm], &x[j + 1..=j + lm]);
-                let d = if conj { blas::dotc(l, y) } else { blas::dot(l, y) };
+                let d = if conj {
+                    blas::dotc(l, y)
+                } else {
+                    blas::dot(l, y)
+                };
                 x[j] = x[j] - d;
                 x.swap(j, piv[j]);
             }
@@ -570,7 +600,13 @@ impl<T: Element> Tri<T> {
 
     fn factor(&mut self) -> i64 {
         let n = self.d.len();
-        let Tri { dl, d, du, du2, swapped } = self;
+        let Tri {
+            dl,
+            d,
+            du,
+            du2,
+            swapped,
+        } = self;
         for i in 0..n.saturating_sub(1) {
             if d[i].size1() >= dl[i].size1() {
                 if d[i] != T::ZERO {
@@ -600,7 +636,13 @@ impl<T: Element> Tri<T> {
         if n == 0 {
             return;
         }
-        let Tri { dl, d, du, du2, swapped } = self;
+        let Tri {
+            dl,
+            d,
+            du,
+            du2,
+            swapped,
+        } = self;
         let c = |x: T| x.conj_if(op == Trans::Adjoint);
         for j in 0..b.n {
             let b = b.col_mut(j);
@@ -644,13 +686,24 @@ impl<T: Element> Tri<T> {
 
     /// `(rcond, info)`: `gtcon`.
     fn condition(&self, anorm: f64, inf: bool) -> (f64, i64) {
-        let finite = || self.d.iter().chain(&self.dl).chain(&self.du).all(|x| x.finite());
+        let finite = || {
+            self.d
+                .iter()
+                .chain(&self.dl)
+                .chain(&self.du)
+                .all(|x| x.finite())
+        };
         condition(self.d.len(), anorm, inf, finite, |x, op| self.solve(op, x))
     }
 }
 
 fn gtsv<T: Element>(args: &Args<'_>) -> Result<Out> {
-    let Tri { mut dl, mut d, mut du, .. } = Tri::<T>::read(args, 0)?;
+    let Tri {
+        mut dl,
+        mut d,
+        mut du,
+        ..
+    } = Tri::<T>::read(args, 0)?;
     let mut b = args.mat::<T>(3)?;
     let n = d.len();
     fit(b.m == n)?;
@@ -704,7 +757,12 @@ fn gtsv<T: Element>(args: &Args<'_>) -> Result<Out> {
             }
         }
     }
-    Ok(Out::default().vec(dl)?.vec(d)?.vec(du)?.like(args, 3, b)?.int(info))
+    Ok(Out::default()
+        .vec(dl)?
+        .vec(d)?
+        .vec(du)?
+        .like(args, 3, b)?
+        .int(info))
 }
 
 fn gtsvx<T: Element>(args: &Args<'_>) -> Result<Out> {
@@ -726,7 +784,11 @@ fn gtsvx<T: Element>(args: &Args<'_>) -> Result<Out> {
     let (mut ferr, mut berr) = (vec![0.0; b.n], vec![0.0; b.n]);
     if info == 0 {
         // The element of `op(a)` below, on and above the diagonal in row `i`.
-        let (low, high) = if op == Trans::No { (&a.dl, &a.du) } else { (&a.du, &a.dl) };
+        let (low, high) = if op == Trans::No {
+            (&a.dl, &a.du)
+        } else {
+            (&a.du, &a.dl)
+        };
         let c = |x: T| x.conj_if(op == Trans::Adjoint);
         let sizes = |x: &[f64]| -> Vec<f64> {
             let row = |i: usize| {
@@ -826,7 +888,9 @@ fn getc2<T: Element>(a: &mut Mat<T>) -> (Vec<usize>, Vec<usize>, i64) {
             a[(i, i)] = T::of(least);
         }
         let pivot = a[(i, i)];
-        a.col_mut(i)[i + 1..].iter_mut().for_each(|x| *x = x.over(pivot));
+        a.col_mut(i)[i + 1..]
+            .iter_mut()
+            .for_each(|x| *x = x.over(pivot));
         for k in i + 1..n {
             a.axpy(-a[(i, k)], i, k, i + 1..n);
         }
@@ -906,10 +970,15 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
         "gecon" => {
             let lu = args.square::<T>(0)?;
             let piv: Vec<usize> = Vec::new();
-            let (rcond, info) =
-                condition(lu.n, args.real::<T>(0)?, is_inf(args, 0)?, || lu.finite(), |x, op| {
+            let (rcond, info) = condition(
+                lu.n,
+                args.real::<T>(0)?,
+                is_inf(args, 0)?,
+                || lu.finite(),
+                |x, op| {
                     getrs(&lu, &piv, op, x);
-                });
+                },
+            );
             out.real::<T>(rcond).int(info)
         }
         "gesvx" => gesvx::<T>(args)?,
@@ -974,10 +1043,17 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (inf, lower, unit) = (is_inf(args, 0)?, args.is(1, b'l')?, args.is(2, b'u')?);
             let t = a.triangle(lower, unit);
             let anorm = if inf { t.norm_inf() } else { t.norm1() };
-            let (rcond, _) = condition(a.n, anorm, inf, || t.finite(), |x, op| {
-                solve(&t, part(lower, op, unit), false, x);
-            });
-            out.real::<T>(if rcond.is_nan() { 0.0 } else { rcond }).int(0)
+            let (rcond, _) = condition(
+                a.n,
+                anorm,
+                inf,
+                || t.finite(),
+                |x, op| {
+                    solve(&t, part(lower, op, unit), false, x);
+                },
+            );
+            out.real::<T>(if rcond.is_nan() { 0.0 } else { rcond })
+                .int(0)
         }
         "tbtrs" => {
             let (ab, mut b) = (args.mat::<T>(0)?, args.mat::<T>(1)?);
@@ -986,7 +1062,11 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             fit(b.m >= n && ab.m > 0)?;
             let k = ab.m - 1;
             let row = if lower { 0 } else { k };
-            let info = if unit { 0 } else { first_zero((0..n).map(|j| ab[(row, j)])) };
+            let info = if unit {
+                0
+            } else {
+                first_zero((0..n).map(|j| ab[(row, j)]))
+            };
             if info == 0 {
                 let storage = Storage::Band { k, rows: ab.m };
                 for j in 0..b.n {
@@ -999,7 +1079,11 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
         "gbtrf" | "gbsv" => {
             let (kl, ku) = (args.int(0)?, args.int(1)?);
             let mut ab = args.mat::<T>(0)?;
-            let m = if family == "gbtrf" { args.int(2)? } else { ab.n as i64 };
+            let m = if family == "gbtrf" {
+                args.int(2)?
+            } else {
+                ab.n as i64
+            };
             let mut piv = vec![];
             let mut info = match () {
                 _ if m < 0 => -1,
@@ -1044,10 +1128,15 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let ab = args.mat::<T>(0)?;
             fit(ab.m > 2 * kl + ku)?;
             let piv = pivots(args, 1, ab.n, 0)?;
-            let (rcond, info) =
-                condition(ab.n, args.real::<T>(0)?, is_inf(args, 2)?, || ab.finite(), |x, op| {
+            let (rcond, info) = condition(
+                ab.n,
+                args.real::<T>(0)?,
+                is_inf(args, 2)?,
+                || ab.finite(),
+                |x, op| {
                     gbtrs(&ab, kl, ku, &piv, op, x);
-                });
+                },
+            );
             out.real::<T>(rcond).int(info.max(-1).min(0))
         }
         "gtsv" => gtsv::<T>(args)?,
@@ -1102,7 +1191,9 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             fit(ab.m > kl + ku)?;
             // The row of element `(i, j)` of the band, and the band with zeros for what is not in the matrix.
             let row = |i: usize, j: usize| (j + i).checked_sub(ku).filter(|&r| r < n);
-            let band = Mat::from_fn(kl + ku + 1, n, |i, j| row(i, j).map_or(T::ZERO, |_| ab[(i, j)]));
+            let band = Mat::from_fn(kl + ku + 1, n, |i, j| {
+                row(i, j).map_or(T::ZERO, |_| ab[(i, j)])
+            });
             if !is_inf(args, 0)? {
                 return out.real::<T>(norm(args.int(0)?, &band)?).done();
             }

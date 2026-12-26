@@ -466,7 +466,8 @@ def gesvx(f, a, b, fact="E", trans="N", af=None, ipiv=None, equed="B", r=None, c
     b = f.matrix("b", b, n)[0]
     trans = f.letter("trans", trans, "n")
     equed = f.letter("equed", equed, "b")
-    return f.run([fact, trans, equed], [], [a, b, af, ipiv, r, c])
+    results = f.run([fact, trans, equed], [], [a, b, af, ipiv, r, c])
+    return *results[:3], bytes([results[3]]), *results[4:]
 
 
 def getc2(f, a, overwrite_a=0):
@@ -1331,7 +1332,8 @@ def posvx(f, a, b, fact="E", af=None, equed="Y", s=None, lower=0, overwrite_a=0,
     s = f.maybe("s", s, n)
     b, b_rows, _ = f.matrix("b", b, n)
     f.check(b_rows == n, "shape(b,0)==n", "b")
-    return f.run([fact, equed, lower], [], [a, b, af, s])
+    results = f.run([fact, equed, lower], [], [a, b, af, s])
+    return *results[:2], bytes([results[2]]), *results[3:]
 
 
 def potrf(f, a, lower=0, clean=1, overwrite_a=0):

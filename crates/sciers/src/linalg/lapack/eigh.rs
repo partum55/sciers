@@ -75,7 +75,11 @@ fn eigh<T: Element>(a: &Mat<T>, vectors: bool) -> Option<(Vec<f64>, Mat<T>)> {
 }
 
 /// [`eigh`] of a real tridiagonal matrix.
-fn tridiagonal<T: Element>(d: &[f64], e: &[f64], vectors: bool) -> Option<(Vec<f64>, Mat<T::Real>)> {
+fn tridiagonal<T: Element>(
+    d: &[f64],
+    e: &[f64],
+    vectors: bool,
+) -> Option<(Vec<f64>, Mat<T::Real>)> {
     let n = d.len();
     if n == 0 {
         return Some((vec![], Mat::new(0, 0)));
@@ -89,7 +93,11 @@ fn tridiagonal<T: Element>(d: &[f64], e: &[f64], vectors: bool) -> Option<(Vec<f
     let w = e.w.astype(DType::F64).ok()?.to_vec::<f64>()?;
     let mut v = Mat::new(0, 0);
     if let Some(x) = e.v {
-        v = Mat { data: x.t().to_vec::<T::Real>()?, m: n, n };
+        v = Mat {
+            data: x.t().to_vec::<T::Real>()?,
+            m: n,
+            n,
+        };
     }
     Some((w, v))
 }
@@ -117,26 +125,45 @@ fn solved<T: Element>(a: &Mat<T>, vectors: bool) -> Solved<T> {
     eigh(a, vectors).map_or_else(
         || {
             let k = if vectors { n } else { 0 };
-            (vec![f64::NAN; n], Mat::from_fn(k, k, |_, _| T::of(f64::NAN)), n.max(1) as i64)
+            (
+                vec![f64::NAN; n],
+                Mat::from_fn(k, k, |_, _| T::of(f64::NAN)),
+                n.max(1) as i64,
+            )
         },
         |(w, v)| (w, v, 0),
     )
 }
 
 /// The generalized problem of kind `itype`, of which the Cholesky factor of `b` may not exist: `info > n`.
-fn generalized<T: Element>(args: &Args<'_>, itype: i64, lower: bool, vectors: bool) -> Result<Solved<T>> {
+fn generalized<T: Element>(
+    args: &Args<'_>,
+    itype: i64,
+    lower: bool,
+    vectors: bool,
+) -> Result<Solved<T>> {
     let (mut a, mut b) = (args.square::<T>(0)?, args.square::<T>(1)?);
     let n = a.n;
     fit(b.n == n)?;
     let failed = potrf(&mut b, lower);
     if failed > 0 {
-        return Ok((vec![0.0; n], Mat::new(if vectors { n } else { 0 }, n), n as i64 + failed));
+        return Ok((
+            vec![0.0; n],
+            Mat::new(if vectors { n } else { 0 }, n),
+            n as i64 + failed,
+        ));
     }
     sygst(&mut a, &b, itype, lower);
     let (w, mut v, info) = solved(&a.mirror(lower, true), vectors);
     if vectors && info == 0 {
         // Back with `l^-H` or `l`, where the upper factor is `l^H`.
-        let op = |adjoint: bool| if adjoint == lower { Trans::Adjoint } else { Trans::No };
+        let op = |adjoint: bool| {
+            if adjoint == lower {
+                Trans::Adjoint
+            } else {
+                Trans::No
+            }
+        };
         if itype == 3 {
             v = mul(&b.triangle(lower, false), op(false), &v, Trans::No);
         } else {
@@ -147,13 +174,22 @@ fn generalized<T: Element>(args: &Args<'_>, itype: i64, lower: bool, vectors: bo
 }
 
 /// The eigenvalues that were asked for, in a vector of `n`, and the vectors in a matrix of the columns that SciPy has.
-fn chosen<T: Element>(w: &[f64], v: &Mat<T>, range: Range, vectors: bool) -> (Vec<f64>, Mat<T>, usize) {
+fn chosen<T: Element>(
+    w: &[f64],
+    v: &Mat<T>,
+    range: Range,
+    vectors: bool,
+) -> (Vec<f64>, Mat<T>, usize) {
     let n = w.len();
     let places = range.places(w);
     let m = places.len();
     let mut values = w[places.clone()].to_vec();
     values.resize(n, 0.0);
-    let mut z = if vectors { Mat::new(n, range.columns(n).max(m)) } else { Mat::new(0, 0) };
+    let mut z = if vectors {
+        Mat::new(n, range.columns(n).max(m))
+    } else {
+        Mat::new(0, 0)
+    };
     if vectors && v.n == n {
         z.put(0, 0, &v.sub(0..n, places));
     }
@@ -211,9 +247,19 @@ fn stebz<T: Element>(args: &Args<'_>) -> Result<Out> {
 /// The matrix over a power of 2, which is also given, that its largest element is near.
 fn scaled(d: &[f64], e: &[f64]) -> (Tridiagonal, f64) {
     let big = d.iter().chain(e).fold(0.0f64, |m, x| m.max(x.abs()));
-    let scale = if big > 0.0 { big.log2().floor().clamp(-1000.0, 1000.0).exp2() } else { 1.0 };
+    let scale = if big > 0.0 {
+        big.log2().floor().clamp(-1000.0, 1000.0).exp2()
+    } else {
+        1.0
+    };
     let over = |x: &[f64]| x.iter().map(|x| x / scale).collect();
-    (Tridiagonal { d: over(d), e: over(e) }, scale)
+    (
+        Tridiagonal {
+            d: over(d),
+            e: over(e),
+        },
+        scale,
+    )
 }
 
 /// `stein`: vectors of eigenvalues of [`stebz`] in the order of blocks.
@@ -231,13 +277,21 @@ fn stein<T: Element>(args: &Args<'_>) -> Result<Out> {
         let last = (j..m).find(|&i| blocks[i] != b).unwrap_or(m);
         let end = |b: i64| match b {
             0 => 0,
-            b => usize::try_from(b - 1).ok().and_then(|b| splits.get(b)).map_or(0, |&s| size(s)),
+            b => usize::try_from(b - 1)
+                .ok()
+                .and_then(|b| splits.get(b))
+                .map_or(0, |&s| size(s)),
         };
         let (from, to) = (end(b - 1), end(b));
         if b < 1 || from >= to || to > n || w[j..last].windows(2).any(|w| w[1] < w[0]) {
             return Ok(Out::default().mat(z)?.int(-6));
         }
-        if d[from..to].iter().chain(&e[from..to - 1]).chain(&w[j..last]).any(|x| !x.is_finite()) {
+        if d[from..to]
+            .iter()
+            .chain(&e[from..to - 1])
+            .chain(&w[j..last])
+            .any(|x| !x.is_finite())
+        {
             return Ok(Out::default().mat(z)?.int(j as i64 + 1));
         }
         if to - from == 1 {
@@ -262,7 +316,9 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (vectors, lower) = (args.flag(0)?, args.flag(1)?);
             let a = args.square::<T>(0)?;
             let (w, v, info) = solved(&a.mirror(lower, true), vectors);
-            out.reals::<T>(w)?.like(args, 0, if vectors { v } else { a })?.int(info)
+            out.reals::<T>(w)?
+                .like(args, 0, if vectors { v } else { a })?
+                .int(info)
         }
         "syevr" | "heevr" | "syevx" | "heevx" => {
             let (vectors, lower) = (args.flag(0)?, args.flag(2)?);
@@ -276,7 +332,14 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             }
             let (w, z, m) = match info {
                 0 => chosen(&w, &v, range, vectors),
-                _ => (w, Mat::new(if vectors { n } else { 0 }, if vectors { range.columns(n) } else { 0 }), 0),
+                _ => (
+                    w,
+                    Mat::new(
+                        if vectors { n } else { 0 },
+                        if vectors { range.columns(n) } else { 0 },
+                    ),
+                    0,
+                ),
             };
             let extra = if family.ends_with('x') {
                 vec![0; if vectors { n } else { 0 }]
@@ -286,9 +349,17 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                     Range::Index(il, iu) => iu - il + 1 == n as i64,
                     _ => false,
                 };
-                support(&z, m, if vectors && all { n } else { 0 })
+                let mut places = support(&z, m, if vectors && all { n } else { 0 });
+                if family == "heevr" {
+                    places.resize(2 * n.max(1), 0);
+                }
+                places
             };
-            out.reals::<T>(w)?.mat(z)?.int(m as i64).list(&extra, 0)?.int(info)
+            out.reals::<T>(w)?
+                .mat(z)?
+                .int(m as i64)
+                .list(&extra, 0)?
+                .int(info)
         }
         "sygv" | "hegv" | "sygvd" | "hegvd" => {
             let (itype, vectors, lower) = (args.int(0)?, args.is(1, b'v')?, args.is(2, b'l')?);
@@ -307,17 +378,30 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             }
             let (w, z, m) = match info {
                 0 => chosen(&w, &v, range, vectors),
-                _ => (w, Mat::new(if vectors { n } else { 0 }, if vectors { range.columns(n) } else { 0 }), 0),
+                _ => (
+                    w,
+                    Mat::new(
+                        if vectors { n } else { 0 },
+                        if vectors { range.columns(n) } else { 0 },
+                    ),
+                    0,
+                ),
             };
             let ifail = vec![0; if vectors { n } else { 0 }];
-            out.reals::<T>(w)?.mat(z)?.int(m as i64).list(&ifail, 0)?.int(info)
+            out.reals::<T>(w)?
+                .mat(z)?
+                .int(m as i64)
+                .list(&ifail, 0)?
+                .int(info)
         }
         "sbev" | "hbevd" | "sbevd" => {
             let (vectors, lower) = (args.flag(0)?, args.flag(1)?);
             let ab = args.mat::<T>(0)?;
             fit(ab.m > 0)?;
             let (w, v, info) = solved(&unband(&ab, lower), vectors);
-            out.reals::<T>(w)?.mat(if vectors { v } else { Mat::new(1, 1) })?.int(info)
+            out.reals::<T>(w)?
+                .mat(if vectors { v } else { Mat::new(1, 1) })?
+                .int(info)
         }
         "sbevx" | "hbevx" => {
             let (vectors, lower) = (args.flag(2)?, args.flag(4)?);
@@ -339,7 +423,11 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                 z = Mat::new(if vectors { n } else { 1 }, columns);
             }
             let ifail = vec![0; if vectors { n } else { 1 }];
-            out.reals::<T>(w)?.mat(z)?.int(m as i64).list(&ifail, 0)?.int(info)
+            out.reals::<T>(w)?
+                .mat(z)?
+                .int(m as i64)
+                .list(&ifail, 0)?
+                .int(info)
         }
         "stev" | "stevd" | "sterf" => {
             let vectors = family != "sterf" && args.flag(0)?;
@@ -388,10 +476,18 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let n = d.len();
             let e = args.reals::<T>(1, n.saturating_sub(1))?;
             let z = args.mat::<T>(2)?;
-            let (mut df, mut ef) = (d.clone(), e.iter().map(|&e| T::Real::of(e)).collect::<Vec<_>>());
+            let (mut df, mut ef) = (
+                d.clone(),
+                e.iter().map(|&e| T::Real::of(e)).collect::<Vec<_>>(),
+            );
             let mut info = pttrf(&mut df, &mut ef);
             if info > 0 || n == 0 {
-                return out.reals::<T>(d)?.reals::<T>(e)?.like(args, 2, z)?.int(info).done();
+                return out
+                    .reals::<T>(d)?
+                    .reals::<T>(e)?
+                    .like(args, 2, z)?
+                    .int(info)
+                    .done();
             }
             fit(kind == 0 || (z.m, z.n) == (n, n))?;
             let (mut w, mut v) = (vec![f64::NAN; n], z);
@@ -406,7 +502,10 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                 }
                 None => info = n as i64 + 1,
             }
-            out.reals::<T>(w)?.reals::<T>(vec![0.0; e.len()])?.like(args, 2, v)?.int(info)
+            out.reals::<T>(w)?
+                .reals::<T>(vec![0.0; e.len()])?
+                .like(args, 2, v)?
+                .int(info)
         }
         _ => return Ok(None),
     }

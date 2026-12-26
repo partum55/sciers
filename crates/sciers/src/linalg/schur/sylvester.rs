@@ -13,7 +13,7 @@ use crate::par;
 ///
 /// Pivots smaller than `smin` are replaced by it, and `true` returned. With `smin` 0, the
 /// unknown of a pivot of 0 is 0 if its right-hand side is, else infinite.
-pub(super) fn small_solve<W: Num>(m: &mut [W], rhs: &mut [W], smin: f64) -> bool {
+pub(in crate::linalg) fn small_solve<W: Num>(m: &mut [W], rhs: &mut [W], smin: f64) -> bool {
     let n = rhs.len();
     let mut order: Vec<usize> = (0..n).collect();
     let mut perturbed = false;
@@ -187,7 +187,7 @@ fn halves<W: Num>(
 ///
 /// ponytail: no scaling against overflow, as LAPACK's `trsyl` has; add it if a solution near the
 /// limits of the numbers is to be found.
-pub(super) fn solve<W: Num>(
+pub(in crate::linalg) fn solve<W: Num>(
     a: MatRef<'_, W>,
     b: MatRef<'_, W>,
     c: MatMut<'_, W>,

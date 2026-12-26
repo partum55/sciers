@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use super::lu::{diagonal, first_zero};
-use super::mat::{larfg, mul, part, reflect_left, reflect_right, solve};
+use super::mat::{larfg, mul, part, reflect_left, reflect_right, solve, turn};
 use super::svd::svd;
 use super::*;
 use crate::linalg::blas;
@@ -91,7 +91,11 @@ fn larfgp<T: Element>(alpha: T, x: &mut [T]) -> (T, T) {
     }
     let size = re.hypot(im).hypot(norm);
     // `alpha - size`, without cancellation.
-    let diff = if re < 0.0 { re - size } else { -(im * (im / (re + size)) + norm * (norm / (re + size))) };
+    let diff = if re < 0.0 {
+        re - size
+    } else {
+        -(im * (im / (re + size)) + norm * (norm / (re + size)))
+    };
     let tau = T::round(-diff / size, -im / size);
     if tau.size() <= T::tiny() / T::eps() {
         return turned(x);
@@ -115,7 +119,11 @@ pub(super) fn geqrf<T: Element>(a: &mut Mat<T>, positive: bool) -> Vec<T> {
         for j in j0..j1 {
             let alpha = a[(j, j)];
             let x = &mut a.col_mut(j)[j + 1..];
-            let (beta, t) = if positive { larfgp(alpha, x) } else { larfg(alpha, x) };
+            let (beta, t) = if positive {
+                larfgp(alpha, x)
+            } else {
+                larfg(alpha, x)
+            };
             let mut v = a.col(j)[j..].to_vec();
             v[0] = T::ONE;
             reflect_left(a, j, j + 1..j1, &v, t.conj());
@@ -139,7 +147,13 @@ fn columns<T: Element>(v: &Mat<T>, tau: &[T], n: usize) -> Mat<T> {
         let to = (j + BLOCK).min(tau.len());
         let block = v.sub(j..v.m, j..to);
         let mut part = q.sub(j..v.m, j..n);
-        apply_block(&block, &triangle_of(&block, &tau[j..to]), false, false, &mut part);
+        apply_block(
+            &block,
+            &triangle_of(&block, &tau[j..to]),
+            false,
+            false,
+            &mut part,
+        );
         q.put(j, j, &part);
     }
     q
@@ -318,7 +332,9 @@ fn gels<T: Element>(a: &mut Mat<T>, b: &mut Mat<T>, transposed: bool) -> i64 {
         apply(&v, &tau, false, false, b);
     }
     for j in 0..b.n {
-        b.col_mut(j)[..cols].iter_mut().for_each(|x| *x = x.times(by_a).times(1.0 / by_b));
+        b.col_mut(j)[..cols]
+            .iter_mut()
+            .for_each(|x| *x = x.times(by_a).times(1.0 / by_b));
     }
     0
 }
@@ -347,15 +363,32 @@ fn by_singular_values<T: Element>(
     };
     let Some((u, s, vt)) = svd(&square, Some(false)) else {
         b.data.fill(T::of(f64::NAN));
-        return (Mat::new(k, n).map(|_: T| T::of(f64::NAN)), vec![f64::NAN; k], 0, 1);
+        return (
+            Mat::new(k, n).map(|_: T| T::of(f64::NAN)),
+            vec![f64::NAN; k],
+            0,
+            1,
+        );
     };
-    let cond = if cond < 0.0 || (divide && !(cond > 0.0 && cond < 1.0)) { T::eps() } else { cond };
-    let least = if divide { cond * s[0] } else { (cond * s[0]).max(T::tiny()) };
+    let cond = if cond < 0.0 || (divide && !(cond > 0.0 && cond < 1.0)) {
+        T::eps()
+    } else {
+        cond
+    };
+    let least = if divide {
+        cond * s[0]
+    } else {
+        (cond * s[0]).max(T::tiny())
+    };
     let rank = s.iter().filter(|&&s| s > least).count();
     let mut y = mul(&u, Trans::Adjoint, &b.sub(0..square.m, 0..b.n), Trans::No);
     for j in 0..y.n {
         for (y, &s) in y.col_mut(j).iter_mut().zip(&s) {
-            *y = if s > least { T::round(y.r() / s, y.i() / s) } else { T::ZERO };
+            *y = if s > least {
+                T::round(y.r() / s, y.i() / s)
+            } else {
+                T::ZERO
+            };
         }
     }
     b.put(0, 0, &mul(&vt, Trans::Adjoint, &y, Trans::No));
@@ -369,7 +402,11 @@ fn extended<T: Element>(s: f64, alpha: T, gamma: T, smallest: bool) -> (f64, T, 
     if !(scale > 0.0) || !scale.is_finite() {
         return (scale, T::ZERO, T::ONE);
     }
-    let (s, alpha, gamma) = (s / scale, alpha.times(1.0 / scale), gamma.times(1.0 / scale));
+    let (s, alpha, gamma) = (
+        s / scale,
+        alpha.times(1.0 / scale),
+        gamma.times(1.0 / scale),
+    );
     let (p, q) = (s * s + alpha.size().powi(2), gamma.size().powi(2));
     let off = alpha * gamma.conj();
     let half = (p - q) / 2.0;
@@ -386,7 +423,11 @@ fn extended<T: Element>(s: f64, alpha: T, gamma: T, smallest: bool) -> (f64, T, 
         false => (T::ONE, T::ZERO),
     };
     if smallest {
-        (scale * (s * gamma.size() / most.sqrt()), -y.conj(), x.conj())
+        (
+            scale * (s * gamma.size() / most.sqrt()),
+            -y.conj(),
+            x.conj(),
+        )
     } else {
         (scale * most.sqrt(), x, y)
     }
@@ -677,6 +718,23 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             }
             out.like(args, 1, c)?
         }
+        "rot" => {
+            let (mut x, mut y) = (args.vec::<T>(0, 0)?, args.vec::<T>(1, 0)?);
+            let (n, c, s) = (size(args.int(0)?), args.real::<T>(0)?, args.scalar::<T>(1)?);
+            // A negative increment starts at the other end.
+            let at = |first: i64, step: i64| -> Result<Vec<usize>> {
+                let first = first + if step < 0 { (1 - n as i64) * step } else { 0 };
+                Ok((0..n as i64).map(|i| size(first + i * step)).collect())
+            };
+            let at_x = at(args.int(1)?, args.int(2)?)?;
+            let at_y = at(args.int(3)?, args.int(4)?)?;
+            fit(at_x.iter().all(|&i| i < x.len()) && at_y.iter().all(|&i| i < y.len()))?;
+            for (i, j) in at_x.into_iter().zip(at_y) {
+                turn(&mut x[i..i + 1], &mut y[j..j + 1], c, s);
+            }
+            out.like(args, 0, Mat::column(x))?
+                .like(args, 1, Mat::column(y))?
+        }
         "larfg" => {
             let n = size(args.int(0)?) - usize::from(args.int(0)? > 0);
             let step = args.int(1)?;
@@ -701,17 +759,30 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (vt, s, rank, info) =
                 by_singular_values(&a, &mut b, args.real::<T>(0)?, family == "gelsd");
             if family == "gelsd" {
-                return out.like(args, 1, b)?.reals::<T>(s)?.int(rank).int(info).done();
+                return out
+                    .like(args, 1, b)?
+                    .reals::<T>(s)?
+                    .int(rank)
+                    .int(info)
+                    .done();
             }
             a.put(0, 0, &vt);
-            out.like(args, 0, a)?.like(args, 1, b)?.reals::<T>(s)?.int(rank).int(info)
+            out.like(args, 0, a)?
+                .like(args, 1, b)?
+                .reals::<T>(s)?
+                .int(rank)
+                .int(info)
         }
         "gelsy" => {
             let (mut a, mut b) = (args.mat::<T>(0)?, args.mat::<T>(1)?);
             fit(b.m == a.m.max(a.n))?;
             let mut jpvt = args.list(2, a.n)?;
             let rank = gelsy(&mut a, &mut b, &mut jpvt, args.real::<T>(0)?);
-            out.like(args, 0, a)?.like(args, 1, b)?.list(&jpvt, 0)?.int(rank).int(0)
+            out.like(args, 0, a)?
+                .like(args, 1, b)?
+                .list(&jpvt, 0)?
+                .int(rank)
+                .int(0)
         }
         "gglse" => {
             let (mut a, mut b) = (args.mat::<T>(0)?, args.mat::<T>(1)?);
@@ -720,7 +791,11 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let d = Mat::column(args.vec::<T>(3, b.m)?);
             fit(c.m == a.m && d.m == b.m)?;
             let (x, info) = gglse(&mut a, &mut b, &mut c, d);
-            out.like(args, 0, a)?.like(args, 1, b)?.like(args, 2, c)?.vec(x)?.int(info)
+            out.like(args, 0, a)?
+                .like(args, 1, b)?
+                .like(args, 2, c)?
+                .vec(x)?
+                .int(info)
         }
         _ => return Ok(None),
     }
