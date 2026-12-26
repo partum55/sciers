@@ -1,6 +1,7 @@
 //! `sciers._sciers`: the Python face of the `sciers` core. There is no `unsafe` code.
 #![forbid(unsafe_code)]
 
+mod blas;
 mod bridge;
 mod caller;
 mod cluster;
@@ -13,6 +14,7 @@ mod fftpack;
 mod integrate;
 mod interpolate;
 mod interpolate_more;
+mod interpolative;
 mod io;
 mod linalg;
 mod ndimage;
@@ -49,6 +51,8 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_blas", blas::module(m.py())?)?;
+    m.add("_interpolative", interpolative::module(m.py())?)?;
     m.add("_cluster", cluster::module(m.py())?)?;
     m.add("_constants", constants::module(m.py())?)?;
     m.add("_elementwise", elementwise::module(m.py())?)?;
