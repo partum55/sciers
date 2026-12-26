@@ -92,6 +92,7 @@ pub struct Header {
 
 /// A matrix of a file. The arrays of a sparse one have the same length; entries at the same place add up.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // There is one of a file, so its size does not matter.
 pub enum Matrix {
     Array(Array),
     Coordinate {

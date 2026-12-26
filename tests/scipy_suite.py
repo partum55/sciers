@@ -36,7 +36,8 @@ LEFT_OUT = {"integrate/_ivp/test_rk", "linalg/test_deprecations"}
 def all_modules():
     """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
     root, found = pathlib.Path(scipy.__file__).parent, []
-    for package, parts in {"integrate": [], "interpolate": [], "linalg": [], "constants": [], "fftpack": [], "io": ["arff", "matlab", "wavfile"],
+    for package, parts in {"integrate": [], "interpolate": [], "linalg": [], "constants": [], "fftpack": [],
+                           "io": ["arff", "matlab", "wavfile"],
                            "datasets": [], "optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
                            "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
                            "sparse": ["linalg", "csgraph"], "stats": [], "differentiate": []}.items():

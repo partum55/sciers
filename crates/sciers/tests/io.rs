@@ -15,7 +15,7 @@ fn parts(matrix: &Matrix) -> (Vec<i64>, Vec<i64>, Vec<f64>) {
     let Matrix::Coordinate { row, col, data, .. } = matrix else {
         panic!("not sparse")
     };
-    let index = |x: &Array| x.astype(sciers::DType::I64).to_vec().unwrap();
+    let index = |x: &Array| x.astype(sciers::DType::I64).unwrap().to_vec().unwrap();
     (index(row), index(col), data.to_vec().unwrap())
 }
 
