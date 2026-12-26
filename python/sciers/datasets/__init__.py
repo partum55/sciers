@@ -12,7 +12,6 @@ import os as _os
 import pathlib as _pathlib
 import sys as _sys
 import tempfile as _tempfile
-import urllib.request as _request
 
 import numers as _nm
 
@@ -51,8 +50,9 @@ def _fetch(dataset, folder=None):
             return data
     except FileNotFoundError:
         pass
-    request = _request.Request(url, headers={"User-Agent": "sciers"})
-    with _request.urlopen(request, timeout=60) as response:
+    from urllib import request  # slow to import, and few need it
+
+    with request.urlopen(request.Request(url, headers={"User-Agent": "sciers"}), timeout=60) as response:
         data = response.read(_LARGEST)
     found = _hashlib.sha256(data).hexdigest()
     if found != sha256:

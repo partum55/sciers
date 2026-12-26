@@ -31,6 +31,15 @@ fn lanes(x: &Array, axis: isize) -> Result<(Array, usize)> {
     Ok((x, len))
 }
 
+/// `x` in row-major order, without a copy if it is.
+fn contiguous(x: Array) -> Array {
+    if x.is_c_contiguous() {
+        x
+    } else {
+        x.copy(Order::C)
+    }
+}
+
 /// Zeros of the shape of `x`, but for `len` along the last axis.
 fn zeros(x: &Array, len: usize) -> Result<Array> {
     let mut shape = x.shape().to_vec();
@@ -48,13 +57,13 @@ pub fn rfft(x: &Array, n: Option<usize>, axis: isize) -> Result<Array> {
         return zeros(&x, n)?.moveaxis(&[-1], &[axis]);
     }
     let y = forward(&x, Some(n), -1, Norm::Backward)?;
-    let y = y.copy(Order::C).view_as(x.dtype())?;
+    let y = contiguous(y).view_as(x.dtype())?;
     // The imaginary parts that are always zero are left out: the second number, and for an even
     // `n` the last.
     let last = y.ndim() - 1;
     let parts = [y.slice(last, 0, 1, 1)?, y.slice(last, 2, 1, n - 1)?];
     let y = concatenate(&[&parts[0], &parts[1]], Some(-1))?;
-    Ok(y.moveaxis(&[-1], &[axis])?.copy(Order::C))
+    Ok(contiguous(y.moveaxis(&[-1], &[axis])?))
 }
 
 /// The inverse of [`rfft`]. It is `x` in that order that is cut or padded with zeros to `n`.
@@ -77,9 +86,9 @@ pub fn irfft(x: &Array, n: Option<usize>, axis: isize) -> Result<Array> {
         DType::F32 => DType::C64,
         _ => DType::C128,
     };
-    let y = y.copy(Order::C).view_as(dtype)?;
+    let y = contiguous(y).view_as(dtype)?;
     let y = inverse(&y, Some(n), -1, Norm::Backward)?;
-    Ok(y.moveaxis(&[-1], &[axis])?.copy(Order::C))
+    Ok(contiguous(y.moveaxis(&[-1], &[axis])?))
 }
 
 /// The frequencies of the terms of [`rfft`] of `n` numbers spaced by `d`.
@@ -160,7 +169,11 @@ pub fn diff(x: &Array, order: i64, period: f64) -> Result<Array> {
     }
     let c = angular(period)?;
     multiply(x, 0.0, false, |k, z| {
-        turned(z, order, (c * k).powf(order as f64))
+        let w = match i32::try_from(order) {
+            Ok(order) => (c * k).powi(order),
+            Err(_) => (c * k).powf(order as f64),
+        };
+        turned(z, order, w)
     })
 }
 
