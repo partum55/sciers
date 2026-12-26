@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 - `constants`, `fftpack` and `datasets`, `linalg.cdf2rdf` and `cluster.vq.py_vq`.
 - `spatial`: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots, with exact
   signs instead of Qhull; `sampling_method` of `optimize.shgo` and `optimization="lloyd"` of `stats.qmc`.
+- `io` with `io.matlab`, `io.wavfile` and `io.arff`: MAT-files, Matrix Market, WAV, NetCDF 3, IDL, ARFF, Harwell-Boeing and
+  Fortran files. Cells and structs of MATLAB and IDL come in an array class of its own, as numers has no objects.
 
 ## [0.4.0] - 2026-12-26
 
