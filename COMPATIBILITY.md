@@ -147,12 +147,13 @@ All 150 functions of SciPy's 59 families, by their names, with SciPy's signature
 
 ### Differences
 
-- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored, and so do `axpy`, `swap` and `copy`, which
-  write to their arguments in SciPy without being asked, only give their results.
+- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored, and `axpy`, `swap`, `copy` and `scal`, which
+  write to their arguments in SciPy without being asked, only give their results. The tests of `syr`, `her`, `syr2`, `her2`
+  and `trmm` in SciPy's suite that look for the result in the argument fail for this reason.
 - **`error` is a public class.** It is raised where SciPy raises `_fblas.error`, for the same conditions, and its messages
   name the condition, the argument and the value as SciPy's do. SciPy's class has no public name.
 - **Arguments that the library refuses are an `error`** too: `trans=1` of `herk` and `her2k`, `trans=2` of `syrk` and
-  `syr2k` of complex matrices, matrices whose sizes do not fit each other in `syr2k` and `her2k`, and `gbmv` with less rows
+  `syr2k` of complex matrices, matrices whose sizes do not fit each other in `syr2k` and `her2k`, and `gbmv` with fewer rows
   than `kl + ku + 1`. There SciPy's OpenBLAS prints a message and the result is not computed.
 - **Functions for 64-bit sizes are always there.** `ilp64` only chooses the `int_dtype` and `module_name` that the function
   objects have; every function takes arrays of any size.
@@ -177,7 +178,8 @@ For the same seed the random numbers are SciPy's.
 
 ### Differences
 
-- **Matrices of one or two rows** work. SciPy raises `IndexError` for them, unless `rand=False` or a rank is given.
+- **Real matrices of two rows and complex ones of one row** work with random sampling to a precision. SciPy raises
+  `IndexError` and `ValueError` for them.
 - **A rank above `min(A.shape)`** is a `ValueError` in `interp_decomp` as in `svd`, for operators too, and so are empty
   matrices and an `idx` that is no permutation.
 - **`proj` of a matrix whose rank is lower than asked for** is finite.

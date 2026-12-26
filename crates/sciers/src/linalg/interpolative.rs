@@ -27,6 +27,7 @@ use super::blas::level1::to_one;
 use super::blas::{Element, Matrix, Triangular, axpy, dotc, nrm2, scal, trsm};
 use super::decomp::{QrOptions, qr_with, svd};
 use crate::fft::{Norm, fft, rfft};
+use crate::par;
 
 /// How far to go with a decomposition.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -351,8 +352,10 @@ pub fn sketch(a: &Array, mixing: Mixing<'_>) -> Result<Array> {
     }
     with_double!(a, T => {
         let mut a = columns::<T>(a);
-        let mut mixed = Vec::with_capacity(rows.len() * n);
-        for x in a.chunks_exact_mut(m) {
+        let mut mixed = vec![T::ZERO; rows.len() * n];
+        let work = 16 * a.len();
+        let columns = a.chunks_exact_mut(m).zip(mixed.chunks_exact_mut(rows.len())).collect();
+        par::for_each(columns, work, |_, (x, mixed): (&mut [T], &mut [T])| {
             for step in 0..3 {
                 let at = step * m..(step + 1) * m;
                 if T::DTYPE.is_complex() {
@@ -368,8 +371,8 @@ pub fn sketch(a: &Array, mixing: Mixing<'_>) -> Result<Array> {
                 let turned = x.to_vec();
                 x.iter_mut().zip(&shuffles[at]).for_each(|(x, &i)| *x = turned[i]);
             }
-            mixed.extend(rows.iter().map(|&i| x[i]));
-        }
+            mixed.iter_mut().zip(rows).for_each(|(y, &i)| *y = x[i]);
+        });
         let size = rows.len();
         // Each row is a column of `a` here.
         let mixed = Array::from_vec(mixed, &[n, size])?;
