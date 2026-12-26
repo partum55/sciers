@@ -904,8 +904,8 @@ fn getc2<T: Element>(a: &mut Mat<T>) -> (Vec<usize>, Vec<usize>, i64) {
 
 fn gesc2<T: Element>(lu: &Mat<T>, x: &mut [T], rows: &[usize], cols: &[usize]) -> f64 {
     let n = lu.n;
-    for i in 0..n.saturating_sub(1) {
-        x.swap(i, rows[i]);
+    for (i, &row) in rows.iter().enumerate().take(n.saturating_sub(1)) {
+        x.swap(i, row);
     }
     for i in 0..n {
         let t = x[i];
@@ -1141,7 +1141,7 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                     gbtrs(&ab, kl, ku, &piv, op, x);
                 },
             );
-            out.real::<T>(rcond).int(info.max(-1).min(0))
+            out.real::<T>(rcond).int(info.clamp(-1, 0))
         }
         "gtsv" => gtsv::<T>(args)?,
         "gtsvx" => gtsvx::<T>(args)?,
@@ -1168,7 +1168,7 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
                 return out.real::<T>(0.0).int(0).done();
             }
             let (rcond, info) = t.condition(args.real::<T>(0)?, is_inf(args, 0)?);
-            out.real::<T>(rcond).int(info.max(-1).min(0))
+            out.real::<T>(rcond).int(info.clamp(-1, 0))
         }
         "getc2" => {
             let mut a = args.square::<T>(0)?;

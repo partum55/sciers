@@ -35,6 +35,9 @@
 //!   constant factor.
 //! - Eigenvalues and singular values come from the drivers of [`linalg`](super), which compute with faer.
 
+// `!(x > y)` is on purpose: it is true for NaNs too.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 mod chol;
 mod eigh;
 mod lu;

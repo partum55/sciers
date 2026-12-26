@@ -499,8 +499,8 @@ fn syequb<T: Element>(a: &Mat<T>, lower: bool) -> (Vec<f64>, f64, f64, i64) {
     let mut avg = 0.0;
     for _ in 0..100 {
         let mut work: Vec<f64> = vec![0.0; n];
-        for j in 0..n {
-            (work.iter_mut().zip(b.col(j))).for_each(|(w, b)| *w += b * s[j]);
+        for (j, s) in s.iter().enumerate() {
+            (work.iter_mut().zip(b.col(j))).for_each(|(w, b)| *w += b * s);
         }
         avg = s.iter().zip(&work).map(|(s, w)| s * w).sum::<f64>() / count;
         let off = s.iter().zip(&work).map(|(s, w)| (s * w - avg).powi(2));
@@ -529,8 +529,12 @@ fn syequb<T: Element>(a: &Mat<T>, lower: bool) -> (Vec<f64>, f64, f64, i64) {
         }
     }
     let t = 1.0 / avg.sqrt();
-    s.iter_mut()
-        .for_each(|s| *s = (*s * t).ln().mul_add(1.0 / 2f64.ln(), 0.0).trunc().exp2());
+    let numbers = !b.data.iter().any(|x| x.is_nan());
+    // A row of zeros, of which the logarithm is not a number, has the scale 0.
+    s.iter_mut().for_each(|s| {
+        let x = ((*s * t).ln() * (1.0 / 2f64.ln())).trunc().exp2();
+        *s = if x.is_nan() && numbers { 0.0 } else { x };
+    });
     let least = s.iter().fold(1.0 / T::tiny(), |m: f64, &x| m.min(x));
     let scond = least.max(T::tiny()) / s.iter().fold(0.0, max).min(1.0 / T::tiny());
     (s, scond, amax, 0)

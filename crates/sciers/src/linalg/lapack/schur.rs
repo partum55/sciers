@@ -198,7 +198,8 @@ fn gebal<T: Element>(
         again = end > 1;
         while again {
             again = false;
-            for j in lo..end {
+            let first = lo;
+            for j in first..end {
                 if j >= lo && (lo..end).all(|i| zero(a, i, j)) {
                     d[lo] = j as f64 + 1.0;
                     a.swap_cols(j, lo);
@@ -225,7 +226,7 @@ fn gebal<T: Element>(
 fn gehrd<T: Element>(a: &mut Mat<T>, lo: usize, hi: usize) -> Vec<T> {
     let n = a.n;
     let mut tau = vec![T::ZERO; n.max(1) - 1];
-    for i in lo..hi {
+    for (i, tau) in tau.iter_mut().enumerate().take(hi).skip(lo) {
         let mut v = a.col(i)[i + 1..=hi].to_vec();
         let (beta, t) = larfg(v[0], &mut v[1..]);
         v[0] = T::ONE;
@@ -233,7 +234,7 @@ fn gehrd<T: Element>(a: &mut Mat<T>, lo: usize, hi: usize) -> Vec<T> {
         reflect_left(a, i + 1, i + 1..n, &v, t.conj());
         v[0] = beta;
         a.col_mut(i)[i + 1..=hi].copy_from_slice(&v);
-        tau[i] = t;
+        *tau = t;
     }
     tau
 }

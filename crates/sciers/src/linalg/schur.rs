@@ -469,7 +469,17 @@ impl<W: Num> Pencil<W> {
                 });
                 x.qr().compute_Q()
             };
-            let v = basis(0);
+            let v = if t.is_none() && (p, q) == (1, 2) {
+                // The reflector that LAPACK takes, which turns what is orthogonal to the basis into the last unit vector.
+                let mut w = [1.0, -rhs[0].re(), -rhs[1].re()];
+                w[2] += w.iter().map(|x| x * x).sum::<f64>().sqrt().copysign(w[2]);
+                let norm = w.iter().map(|x| x * x).sum::<f64>();
+                Mat::from_fn(m, m, |i, j| {
+                    W::parts(f64::from(u8::from(i == j)) - 2.0 * w[i] / norm * w[j], 0.0)
+                })
+            } else {
+                basis(0)
+            };
             let u = if t.is_some() { basis(l_at) } else { v.clone() };
             (u, v)
         };
