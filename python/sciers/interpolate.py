@@ -1178,7 +1178,7 @@ class interp1d:
             raise ValueError("the y array must have at least one dimension.")
         if y.shape[axis] != len(x):
             raise ValueError("x and y arrays must be equal in length along interpolation axis.")
-        if not assume_sorted:
+        if not assume_sorted and not (x[1:] >= x[:-1]).all():
             order_of_x = _nm.argsort(x, kind="stable")
             x, y = x[order_of_x], _nm.take(y, order_of_x, axis=axis)
         self.x, self.y = x, y if y.dtype.kind in "fc" else y.astype(float)

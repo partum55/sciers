@@ -234,14 +234,13 @@ fn scaled(x: &Array, axes: Option<&[isize]>, log: bool) -> Result<Array> {
             |m, &x| if x.is_nan() { x } else { m.max(x) },
         );
         let top = if top.is_finite() { top } else { 0.0 };
-        let sum: f64 = lane.iter().map(|x| (x - top).exp()).sum();
-        let ln = sum.ln();
-        for x in lane {
-            *x = if log {
-                (*x - top) - ln
-            } else {
-                (*x - top).exp() / sum
-            };
+        if log {
+            let ln = lane.iter().map(|x| (x - top).exp()).sum::<f64>().ln();
+            lane.iter_mut().for_each(|x| *x = (*x - top) - ln);
+        } else {
+            lane.iter_mut().for_each(|x| *x = (*x - top).exp());
+            let sum: f64 = lane.iter().sum();
+            lane.iter_mut().for_each(|x| *x /= sum);
         }
     }
     let out = with_field!(dtype, T => {

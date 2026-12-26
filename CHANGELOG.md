@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `interpolate.interp1d` of kind `"nearest-up"` at a knot that is repeated.
 - `stats`: the values that a masked array of NumPy hides were counted; so were those hidden in a numers one by
   `anderson`, `cumfreq`, `relfreq` and `obrientransform`.
 - `rng` and `random_state` take a generator of NumPy. It seeds a sciers one, so the samples are not SciPy's.
