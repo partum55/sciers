@@ -5,6 +5,7 @@ mod bridge;
 mod caller;
 mod cluster;
 mod csgraph;
+mod elementwise;
 mod error;
 mod fft;
 mod integrate;
@@ -25,6 +26,11 @@ mod sparse_eigen;
 mod sparse_iterative;
 mod spatial;
 mod special;
+mod stats_distributions;
+mod stats_distributions_sampling;
+mod stats_statistics;
+mod stats_statistics_hypothesis;
+mod stats_statistics_qmc;
 mod structured;
 mod transform;
 
@@ -39,6 +45,7 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("_cluster", cluster::module(m.py())?)?;
+    m.add("_elementwise", elementwise::module(m.py())?)?;
     m.add("_fft", fft::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;
@@ -48,6 +55,12 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_signal", signal::module(m.py())?)?;
     m.add("_spatial", spatial::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
+    m.add("_stats_distributions", stats_distributions::module(m.py())?)?;
+    m.add(
+        "_stats_sampling",
+        stats_distributions_sampling::module(m.py())?,
+    )?;
+    m.add("_stats_statistics", stats_statistics::module(m.py())?)?;
     m.add("_transform", transform::module(m.py())?)?;
     m.add("_csgraph", csgraph::module(m.py())?)?;
     m.add("_schur", schur::module(m.py())?)?;

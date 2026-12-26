@@ -1,0 +1,16 @@
+from typing import Any
+
+__all__ = [
+    "fit", "goodness_of_fit",
+]
+
+class FitResult:
+    def __init__(self, dist: str, data: Any, discrete: Any, res: Any) -> None: ...
+    def nllf(self, params: Any = ..., data: Any = ...) -> Any: ...
+    def plot(self, ax: Any = ..., *, plot_type: Any = ...) -> Any: ...
+
+def fit(dist: str, data: Any, bounds: Any = ..., *, guess: Any = ..., method: Any = ..., optimizer: Any =
+        ...) -> Any: ...
+
+def goodness_of_fit(dist: str, data: Any, *, known_params: Any = ..., fit_params: Any = ..., guessed_params: Any = ...,
+        statistic: Any = ..., n_mc_samples: Any = ..., rng: Any = ..., random_state: Any = ...) -> Any: ...

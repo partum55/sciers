@@ -563,3 +563,162 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## stats: statistics
+
+`stats::statistics` and `python/sciers/stats/_statistics` follow `scipy/stats`: the handling of `axis`, `nan_policy`
+and small samples (`_axis_nan_policy.py`), the statistics and their messages (`_stats_py.py`, `_morestats.py`,
+`_quantile.py`, `_entropy.py`, `_variation.py`), `_binned_statistic.py`, `_kde.py` (by Robert Kern, copyright 2004-2005
+by Enthought, Inc.) and the kernel sums of `_stats.pyx`. All are under SciPy's licence above. `_stats_py.py` also has:
+
+Copyright 2002 Gary Strangman. All rights reserved.
+Copyright 2002-2016 The SciPy Developers.
+
+The original code from Gary Strangman was heavily adapted for use in SciPy by Travis Oliphant. The original code came
+with the following disclaimer:
+
+This software is provided "as-is". There are no expressed or implied warranties of any kind, including, but not limited
+to, the warranties of merchantability and fitness for a given application. In no event shall Gary Strangman be liable
+for any direct, indirect, incidental, special, exemplary or consequential damages (including, but not limited to, loss
+of use, data or profits, or business interruption) however caused and on any theory of liability, whether in contract,
+strict liability or tort (including negligence or otherwise) arising in any way out of the use of this software, even if
+advised of the possibility of such damage.
+
+`scipy/stats` is also followed by the engines and discrepancies of quasi-Monte Carlo (`_qmc.py`, `_qmc_cy.pyx`,
+`_sobol.pyx`), the resampling methods (`_resampling.py`, `_bws_test.py`), `_fit.py`, `_survival.py`,
+`_censored_data.py`, `_sensitivity_analysis.py` and multiscale graph correlation (`_mgc.py`, which SciPy took from
+mgcpy, and the local correlations of `_stats.pyx`); `integrate.qmc_quad` follows `scipy/integrate/_quadrature.py`.
+`python/sciers/stats/_statistics/_contingency.py` follows `contingency.py`, `_crosstab.py`, `_odds_ratio.py` and
+`_relative_risk.py`; `_mstats_basic.py` and `_mstats_extras.py` follow the files of those names (original author
+Pierre GF Gerard-Marchant, 2007). All are under SciPy's licence above. In `_qmc.py`, the sieve of primes was taken into SciPy with the written consent of
+its author, Bruno Astrolino (P.T. Roy on StackOverflow), and the search of the neighbors of the Poisson disk sampling
+with that of its author, Shamis on StackOverflow, both for use under the 3-clause BSD licence.
+
+The direction numbers of the Sobol' sequence, `sobol_joe_kuo.bin`, are those of `new-joe-kuo-6.21201` of Stephen Joe and
+Frances Kuo (https://web.maths.unsw.edu.au/~fkuo/sobol/), packed into bits:
+
+Copyright (c) 2008, Frances Y. Kuo and Stephen Joe
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+  disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+  disclaimer in the documentation and/or other materials provided with the distribution.
+* Neither the names of the copyright holders nor the names of the University of New South Wales and the University of
+  Waikato and its contributors may be used to endorse or promote products derived from this software without specific
+  prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+## stats: distributions
+
+The classes of distributions, `python/sciers/stats/_distributions/`, follow `_distn_infrastructure.py` of
+`scipy/stats` (the argument checks, broadcasting and generic methods), and `_continuous_distns.py` and
+`_discrete_distns.py` (the parameters, the samplers, the ways to fit and `rv_histogram`). `stats/distributions/` follows
+the latter two in the closed forms of the densities, distribution functions, moments and entropies. The three files are
+by Travis Oliphant, 2002-2011, with contributions from SciPy Developers, under SciPy's licence above.
+
+Further parts of `scipy/stats`, all under SciPy's licence:
+
+- `stats/distributions/kstwo.rs` follows `_ksstats.py`: the methods for Kolmogorov's two-sided statistic and the
+  choice among them, after R. Simard and P. L'Ecuyer (2011), with the matrix method of G. Marsaglia, W. W. Tsang and
+  J. Wang (2003), Pomeranz's recursion and the series of W. Pelz and I. J. Good.
+- `stats/distributions/numeric.rs` follows `_continuous_distns.py` and, for the constants of some, `_stats.pyx`.
+- The samplers and the start of a fit of `levy_stable`, with J. H. McCulloch's tables, follow
+  `_levy_stable/__init__.py`. Its density and distribution function are written from J. P. Nolan (1997).
+  `studentized_range` is written from its definition.
+
+The noncentral hypergeometric distributions are computed from their definitions and do not follow `biasedurn`.
+
+The multivariate distributions and `Covariance` follow `_multivariate.py` and `_covariance.py`, `bayes_mvs` and
+`mvsdist` follow `_morestats.py`, and the random tables `_rcont/` (after the algorithms AS 144 of J. M. Boyett and
+AS 159 of W. M. Patefield; `_rcont.c` is by Hans Dembinski), all under SciPy's licence.
+
+`stats/distributions/multivariate.rs` follows, for the probabilities of boxes, `_qmvnt.py` and `_qmvnt_cy.pyx` and,
+for two variables, `bivariate_normal_cdf` of `xsf/stats.h`, which are adapted from the MATLAB programs of Alan Genz:
+
+    Copyright (C) 2013, Alan Genz,  All rights reserved.
+    Python implementation is copyright (C) 2022, Robert Kern,  All rights
+    reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided the following conditions are met:
+      1. Redistributions of source code must retain the above copyright
+         notice, this list of conditions and the following disclaimer.
+      2. Redistributions in binary form must reproduce the above copyright
+         notice, this list of conditions and the following disclaimer in
+         the documentation and/or other materials provided with the
+         distribution.
+      3. The contributor name(s) may not be used to endorse or promote
+         products derived from this software without specific prior
+         written permission.
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+    FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+    COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+    INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+    BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+    OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+    ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+    TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The tests of hypotheses and measures of association follow, under the same licences, `_stats_py.py`, `_morestats.py`,
+`_mannwhitneyu.py`, `_wilcoxon.py`, `_stats_mstats_common.py`, `_ksstats.py` (the Kolmogorov-Smirnov distribution of
+one sample, after Durbin's matrix, as Marsaglia, Tsang and Wang compute it, Pelz and Good's series and Smirnov's sum),
+`_hypotests.py` (Somers' D, the tests of Cramér and von Mises, Boschloo's and Barnard's tests), `_page_trend_test.py`,
+`_correlation.py`, `_binomtest.py`, `_multicomp.py`, `contingency.py` and the weighted tau of `_stats.pyx`.
+
+Written from the mathematics, not from another program: Shapiro and Wilk's test (from the formulas and constants of
+Royston, Statistics and Computing 2, 1992, and Applied Statistics 44, 1995), the binomial and hypergeometric
+probabilities (Loader's saddle point expansion), the distributions of the rank statistics, the Kolmogorov-Smirnov
+distribution of two samples of equal size (the reflection principle), the studentized range and Dunnett's multivariate
+t, and the fits of `anderson`. The distributions of the Cramér-von Mises statistic, its limit and the term of order
+`1 / n`, are written from the formulas of T. W. Anderson and D. A. Darling (Annals of Mathematical Statistics 23, 1952)
+and of S. Csörgő and J. J. Faraway (Journal of the Royal Statistical Society B 58, 1996).
+
+`elementwise.rs`, `integrate/tanhsinh.rs`, `optimize/elementwise.rs` and `differentiate.rs`, with their Python modules,
+follow `_lib/_elementwise_iterative_method.py`, `integrate/_tanhsinh.py`, `optimize/_chandrupatla.py`,
+`optimize/_bracket.py` and `differentiate/_differentiate.py`, under SciPy's licence. The solvers of the last three are,
+as SciPy says, after T. R. Chandrupatla (1997 and 1998); tanh-sinh quadrature is after H. Takahasi and M. Mori (1974)
+and D. H. Bailey's description of it.
+
+The classes of random variables, `_distributions/_variable.py` and `_families.py`, follow
+`stats/_distribution_infrastructure.py` and `stats/_new_distributions.py`, under SciPy's licence.
+
+`stats/distributions/sampling.rs` follows the methods `DAU`, `DGT`, `PINV`, `HINV`, `TDR` and `SROU` of UNU.RAN, as
+SciPy carries it in `subprojects/unuran`, under the notice below. `python/sciers/stats/sampling.py` follows
+`stats/_unuran/unuran_wrapper.pyx`, and `_distributions/_sampling.py` follows `stats/_sampling.py`, under SciPy's licence.
+
+```
+Copyright (c) 2000-2022 Wolfgang Hoermann and Josef Leydold
+Department of Statistics and Mathematics, WU Wien, Austria
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```

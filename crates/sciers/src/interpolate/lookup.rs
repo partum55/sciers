@@ -1,5 +1,7 @@
 //! Interpolation from the points next to each other: lines and steps.
 
+use std::cell::Cell;
+
 use numers::{Array, Result};
 
 use super::{Rows, is_complex, reals, scale, value, vector, with_number};
@@ -21,6 +23,31 @@ pub enum Lookup {
     Next,
 }
 
+/// `x.partition_point(holds)`, searched for from what the search before found, as NumPy's
+/// `searchsorted` does: quick for points that come in order.
+fn near(x: &[f64], last: &Cell<usize>, holds: impl Fn(f64) -> bool) -> usize {
+    let (at, n, mut step) = (last.get(), x.len(), 1);
+    let (mut low, mut high);
+    if at < n && holds(x[at]) {
+        low = at + 1;
+        while at + step < n && holds(x[at + step]) {
+            low = at + step + 1;
+            step *= 2;
+        }
+        high = (at + step).min(n);
+    } else {
+        high = at;
+        while step <= at && !holds(x[at - step]) {
+            high = at - step;
+            step *= 2;
+        }
+        low = at.checked_sub(step).map_or(0, |i| i + 1);
+    }
+    low += x[low..high].partition_point(|&x| holds(x));
+    last.set(low);
+    low
+}
+
 /// The kinds of `scipy.interpolate.interp1d` that are no splines: the values at `at`, of shape
 /// `at.shape + y.shape[1:]`. `x` must ascend. Outside the data, steps take the first or last value.
 pub fn lookup(x: &Array, y: &Array, at: &Array, kind: Lookup) -> Result<Array> {
@@ -33,9 +60,10 @@ pub fn lookup(x: &Array, y: &Array, at: &Array, kind: Lookup) -> Result<Array> {
     }
     let shape = [at.shape(), &y.shape()[1..]].concat();
     // How many points are before `p`; NaN comes last.
-    let before = |p: f64| x.partition_point(|&x| p.is_nan() || x < p);
-    let upto = |p: f64| x.partition_point(|&x| p.is_nan() || x <= p);
-    let middle = |i: usize| x[i] / 2.0 + x[i + 1] / 2.0;
+    let last = Cell::new(0);
+    let before = |p: f64| near(&x, &last, |x| p.is_nan() || x < p);
+    let upto = |p: f64| near(&x, &last, |x| p.is_nan() || x <= p);
+    let middles: Vec<f64> = x.windows(2).map(|w| w[0] / 2.0 + w[1] / 2.0).collect();
     with_number!(is_complex(y)?, T => {
         let y = Rows::<T>::load(y)?;
         let mut out = Rows::<T>::zeros(points.len(), y.width);
@@ -57,17 +85,9 @@ pub fn lookup(x: &Array, y: &Array, at: &Array, kind: Lookup) -> Result<Array> {
                 }
                 Lookup::Previous => upto(p).max(1) - 1,
                 Lookup::Next => before(p).min(n - 1),
-                Lookup::Nearest | Lookup::NearestUp => {
-                    // The interval first, then the side of its middle.
-                    let i = before(p).clamp(1.min(n - 1), n - 1);
-                    if i == 0 || p.is_nan() {
-                        n - 1
-                    } else {
-                        let m = middle(i - 1);
-                        let right = p > m || (p == m && kind == Lookup::NearestUp);
-                        if right { i } else { i - 1 }
-                    }
-                }
+                // How many middles of the intervals the point is above, or also at.
+                Lookup::Nearest => near(&middles, &last, |m| p.is_nan() || m < p),
+                Lookup::NearestUp => near(&middles, &last, |m| p.is_nan() || m <= p),
             };
             out.set(row, |j| y.row(step)[j]);
         }

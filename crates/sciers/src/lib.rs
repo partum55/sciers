@@ -15,6 +15,8 @@
 #![forbid(unsafe_code)]
 
 pub mod cluster;
+pub mod differentiate;
+pub mod elementwise;
 pub mod fft;
 mod field;
 pub mod integrate;
@@ -27,6 +29,7 @@ pub mod signal;
 pub mod sparse;
 pub mod spatial;
 pub mod special;
+pub mod stats;
 
 pub use numers::{Array, DType, Error, Result, Scalar};
 

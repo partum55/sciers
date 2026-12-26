@@ -164,6 +164,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `linprog`, `milp`, `linprog_verbose_callback` | `linprog` of a `LinearProgram`, `milp` | yes |
 | `linear_sum_assignment`, `quadratic_assignment` (`faq`, `2opt`) | the same, `quadratic_assignment_faq`, `quadratic_assignment_2opt` | yes |
 | `isotonic_regression` | the same | yes |
+| `elementwise.find_root`, `find_minimum`, `bracket_root`, `bracket_minimum` | `optimize::elementwise` | `optimize.elementwise` |
 
 These take the steps that SciPy takes, and as many of them, but for rounding. `L-BFGS-B`, `SLSQP` and `nnls` are
 written anew from their papers: they find the same minima, in about as many steps.
@@ -295,7 +296,6 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
   member with NaN as the best one and never leaves it, or takes a NaN constraint as satisfied.
 - **Integer variables of `differential_evolution` stay within their bounds.** SciPy scales them by the bounds as given,
   and can return 4 for the bounds `(-3, 3.7)`. So with `integrality` the runs differ.
-- `differential_evolution` has no `init='sobol'` or `'halton'` (they need `scipy.stats.qmc`).
 - **The best point of `dual_annealing` is never one where the objective is NaN or `+inf`**; SciPy keeps NaN for good
   if the point given as `x0` has it. `maxiter=0` returns and a temperature that is not positive raises `ValueError`:
   SciPy loops for ever.
@@ -316,8 +316,8 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` and its option `symmetry`; and `init='sobol'` and `'halton'` of
-`differential_evolution`.
+`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` (`'sobol'` and `'halton'` need `scipy.spatial.Delaunay`) and its
+option `symmetry`.
 
 ## `integrate`
 
@@ -327,6 +327,7 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
 | `quad` (without `weight=`) | `quad` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
 | `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
+| `tanhsinh`, `nsum` | `tanhsinh`, `nsum` | yes |
 
 `quad` and the solvers take the steps that SciPy takes, but for rounding.
 
@@ -343,7 +344,19 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
 
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `lebedev_rule` and `qmc_quad`.
+`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature` and `lebedev_rule`.
+
+## `differentiate`, and the elementwise solvers
+
+`differentiate.derivative`, `jacobian` and `hessian` (in Rust, `differentiate::derivative`), `integrate.tanhsinh` and
+`nsum`, and `optimize.elementwise` solve many problems at once: the function is called with the points of those that
+have not stopped. They take SciPy's steps, and give its statuses and counts of evaluations.
+
+### Differences
+
+- **`float32`** is computed in `float64` and rounded at every step: results can differ in the last unit, and the error
+  estimates, which are of the size of the rounding, by more.
+- **Sizes that do not fit in memory** (`maxlevel` over 24, `order` over 2000) raise `MemoryError`.
 
 ## `interpolate`
 
@@ -428,6 +441,8 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **Arrays of exact integers are `int64`**: beyond it, `factorial2`, `factorialk` and `stirling2` raise
   `NotImplementedError` where SciPy gives objects, as `factorial` does beyond 20!. Scalars are exact at every size.
 - **NumPy's `longdouble` is not read.**
+- **Masked arrays**: the functions of every element give a masked array that hides what their arguments hide. The
+  others drop the mask.
 - **Noncentral distributions** have their values deep in the tails, where some of SciPy's are 0, NaN or wrong. The
   chi-square and F ones are NaN for a noncentrality above 2e9.
 - **Their inverses, and others**, give the root where SciPy gives the bound of its search although there is one. Where
@@ -455,6 +470,11 @@ Hankel functions with their spherical forms and derivatives, `lambertw`, `expm1`
 - **`wofz` and `voigt_profile`** can differ in the last digits, about 2e-15.
 - **`erfcinv(5e-324)`** is finite and `spence(inf)` is `-inf`.
 - **Bessel and Hankel functions of orders above 86 at arguments of 1e10** are NaN.
+- **`eval_gegenbauer(0, 0, x)`** is 1, as `C_0` is of every `alpha`, where SciPy gives 0.
+- **Failures of SciPy's tests against mpmath**, which run only where mpmath is installed. Wrong at the edge of the range:
+  `digamma` of complex numbers left of zero beyond about 1e16, `iv` and `spherical_in` at 1e307 (0 where the value is
+  infinite), `wrightomega` at -9e307 and `hyp0f1` of orders and arguments of thousands (infinite). In the last digits:
+  `hyperu` and `btdtria`, `pbwa` at `(5, 5)` (4e-9), and `eval_legendre` at its zeros (1e-16 instead of 0).
 - **`jnjnp_zeros`** puts the zero of `J_1` before the equal one of `J_0'`; SciPy does not keep an order.
 - **`log_ndtr` of complex numbers near its zeros** loses digits to cancellation, as SciPy's does.
 - **`tol` of `lambertw`** changes nothing.
@@ -891,11 +911,214 @@ Differences:
 - **A real `eigs` with a complex `sigma` and `return_eigenvectors=False`** gives the eigenvalues; SciPy gives zeros.
 - `longdouble` and object arrays are not taken.
 
+## `stats`
+
+### Statistics
+
+The functions of `scipy.stats` that describe samples, transform them and estimate from them, its tests of hypotheses and
+measures of association with SciPy's `axis`, `nan_policy`, `keepdims` and masked arrays, the resampling methods, fits of
+distributions, survival analysis, `scipy.stats.qmc`, `scipy.stats.contingency` and `scipy.stats.mstats`, the
+statistics of masked arrays. The engines, resampling and tests give SciPy's numbers for a seed, but where noted.
+
+Differences from SciPy:
+
+- `trimboth` and `trim1` keep the same values as SciPy's, in the order of a partition of numers, which is not that of
+  NumPy.
+- `kstat` and `kstatvar` of `float32` data compute in `float64`; SciPy loses digits in `float32`.
+- `gaussian_kde.resample` draws from `multivariate_normal` of numers: in two or more dimensions the points differ from
+  SciPy's for the same seed, with the same distribution.
+- `gstd` of data with zeros under `nan_policy='omit'` is NaN, as it is without NaN; SciPy gives infinity.
+- `rankdata` does not rank strings or objects.
+- Some arguments that SciPy refuses are taken: booleans in `yeojohnson` and `tmean`, an empty or scalar `rankvals`
+  of `tiecorrect`, `high` equal to `low` in the circular statistics, which gives NaN.
+- `quantile` and `estimated_cdf` copy the sample once for every set of probabilities that it is broadcast with, and
+  raise `MemoryError` where SciPy's views of it would do.
+- `boxcox_llf` and `yeojohnson_llf` of a huge or tiny parameter give the likelihood, computed in logarithms, where SciPy
+  overflows to NaN or infinity.
+- Results that are sums can differ from SciPy's in the last digits. Two tests of SciPy ask for more than that: of
+  `gaussian_kde` to 6e-14 and of `yeojohnson_llf` to 1e-15.
+- `binned_statistic*` knows the functions of numers, such as `nm.std`, as it knows their names. Those of NumPy are
+  called like any function: `np.std` of complex values then gives a complex array.
+- `dunnett` integrates the multivariate t distribution by quadrature, where SciPy uses random points good to about
+  1e-3: the p-values and intervals differ from SciPy's by that, and `rng` changes nothing. `tukey_hsd` integrates the
+  studentized range in the same way, and keeps its accuracy far in the tail.
+- `barnard_exact` and `boschloo_exact` look for the largest p-value on a grid of the shared probability, refined by
+  sections, where SciPy uses `shgo`. The p-values agree to about 1e-6.
+- `ks_1samp`, `ks_2samp` and the Cramér-von Mises tests give the distributions that SciPy does;
+  `cramervonmises_2samp(method="exact")` raises `MemoryError` above `m * n = 10000`.
+- `shapiro` follows Royston's approximations from their publication, not the Fortran that SciPy translates: they agree
+  to about 1e-6.
+- `anderson` fits `logistic` and `gumbel` by its own root finding, and its `fit_result` has only `params`, `success`
+  and `message`.
+- `ansari` counts its exact distribution in double precision; SciPy's single precision is good to about 1e-7.
+- `theilslopes`, `siegelslopes` and the exact distributions raise `MemoryError` for samples too large to hold their
+  pairs or counts, so `wilcoxon(method="exact")` above about 3200 differences; `fisher_exact` does for counts above
+  1e15.
+- Exact p-values that SciPy cannot reach are given: one-sided and large `ks_2samp`, where SciPy warns and takes the
+  asymptotic value, and `kendalltau` of long samples, where SciPy rounds a denormal to 0. Some tests of SciPy expect
+  its values there.
+- `binomtest` does not raise the `OverflowError` that SciPy raises for a probability near the smallest number.
+- `anderson_ksamp` of data with NaN is NaN.
+- `anderson` of data of extreme scale, and `shapiro` of a constant sample, do not lose what SciPy loses; `anderson`
+  of `logistic` can differ where SciPy's fit ends at a negative scale.
+- The Monte Carlo method of `chi2_contingency` and `fisher_exact` draws its tables from hypergeometric distributions,
+  not with SciPy's `random_table`: the p-values differ by their sampling errors.
+- `workers` of `multiscale_graphcorr` and of the `qmc` functions does not choose the threads, which are those of
+  sciers; a function given as `workers` is called.
+- `Sobol.fast_forward` works with more than 32 bits, where SciPy raises.
+- A resampling `method` with `nan_policy='omit'` takes one-dimensional samples only.
+- The functions of `ecdf` give NaN at NaN, where SciPy's give the value of the last step.
+- The statistic of `fisher_exact` by a resampling `method`, the probability of the table, can differ from SciPy's in
+  the last bits, those of `gammaln`.
+- The interval of `odds_ratio` is solved with the distribution function of sciers, which is exact to 1e-15 where
+  SciPy's is off by up to 3e-10 (by mpmath). Six cases of a test of SciPy check it with SciPy's own.
+- In `mstats`, what is masked stays out where SciPy lets it in: `winsorize` gives masked values back masked (SciPy
+  unmasks and replaces them), `trimmed_stde` takes the winsorized values of what is not masked, and `tvar` of a masked
+  array that hides nothing is its variance (SciPy divides by zero). `hdquantiles_sd` of one value is
+  NaN (SciPy gives 0). `mjci` of equal values is 0, where rounding can
+  give SciPy NaN.
+- Among equal values, `mstats.trimr`, `winsorize` and `plotting_positions` take them in the order of the data; SciPy
+  in that of its sort, so another of them can be masked, or have another position.
+- Where a statistic of `mstats` is not defined, or the data have NaN, the result can be NaN where `numpy.ma` masks it.
+- The private state of SciPy's implementations is not there, such as the `_allowance` of a `DunnettResult` and the
+  caches of the exact distributions of `ansari` and `mannwhitneyu` and the `_no_deco` of `wilcoxon`, so `dunnett` gives
+  no warning of an integral that did not converge. A few tests of SciPy use it.
+
+The distributions and multivariate functions differ from SciPy's in the last digits:
+
+- `multivariate_t.cdf` and `dunnett` choose their lattice rule with an FFT, among generators whose errors are equal to
+  1e-15: another rounding picks another one, with another estimate. Two tests compare with that of SciPy's.
+- `skewnorm.moment(4, 0)` is 1 unit of the last place from 3, as `gamma(2.5)` is from its value.
+- Tests of `recipinvgauss.cdf` and `beta.entropy` ask for more digits than are left after their terms cancel, though
+  `ndtr` and `betaln` of sciers are nearer the true values than SciPy's.
+
+Not yet implemented:
+
+- `optimization="lloyd"` of the `qmc` engines, which needs Qhull.
+- Complex data, but in `binned_statistic*`.
+- `gaussian_kde.integrate_box` in two or more dimensions.
+- `longdouble`, which numers does not have.
+
+### Distributions
+
+| SciPy | Rust (`sciers::stats::distributions`) | Python (`sciers.stats`) |
+| --- | --- | --- |
+| all 21 discrete distributions | yes | yes |
+| all 110 continuous distributions, `levy_stable`, `studentized_range` and `vonmises` among them | yes | yes |
+| `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram`, subclasses of users | no | yes |
+| `fit`, `expect`, `moment`, `stats`, `entropy`, `interval`, `support`, `rvs` | `stats`, `entropy`, `support` | yes |
+| fits of `CensoredData` | no | yes |
+| the multivariate distributions, `Covariance`, `bayes_mvs` and `mvsdist` | box probabilities of normal and t vectors, random tables, `random_correlation`'s rotation (in `multivariate`) | yes |
+
+The functions of the built-in distributions are in the Rust core, in the standard form (no `loc` and `scale`); the
+classes with their argument checks, generic methods, samplers and fits are in Python, as are the densities and moments
+of the multivariate distributions, which are expressions of arrays, linear algebra and special functions. A seed or a
+generator of `numers.random` gives the samples that SciPy's gives with that of NumPy, except as noted below.
+
+#### Differences
+
+- **Noncentral hypergeometric samples** are drawn by inverting the distribution function, so a seed gives other samples
+  than SciPy's. SciPy's samplers are not to be used outside of it.
+- **`rvs` without `rng`** draws from the global state of `numers.random`, which `np.random.seed` does not set.
+- **Values, where SciPy's are wrong or have few digits**, are those of the definitions: discrete distribution functions
+  between whole numbers, far tails of `skellam`, `zipf`, the noncentral hypergeometric distributions, `binom` (`isf`),
+  the quantiles of `gamma`, `chi2` and `chi` with a shape of `1e10`, `truncnorm` far out in a tail or on a narrow
+  interval, the kurtosis of `chi` with many degrees of freedom, and the density of `f` with `dfn` of `1e10`. Among the
+  continuous ones also: far tails of `fisk`, `mielke`, `moyal`, `burr`, `kappa4`, `tukeylambda`, `landau`,
+  `geninvgauss`, `norminvgauss`, `gausshyper`, `studentized_range` and `levy_stable`; the whole distribution function
+  of `genhyperbolic` with `abs(b) == a`; and `kstwobign` near its mode.
+- **`levy_stable`** takes every value from Nolan's integrals. SciPy rounds an index within 0.005 of 1 to 1 and a point
+  near `zeta` to `zeta`, which changes values by about that much; sciers does so only within `1e-7` and `1e-12`. The
+  methods `'dni'`, `'quadrature'` and `'fft-simpson'` are accepted and give the same values, and their settings have no
+  effect. With an index of 1 in `S1`, `sf`, the logarithms and the quantiles make the same shift of the location as
+  `pdf` and `cdf`; SciPy's do not.
+- **`vonmises.cdf`** integrates the density; SciPy approximates it, to about `1e-12`.
+- **`irwinhall` of more than 5000 terms** is NaN: the work grows with their square.
+- **Some continuous functions are integrals**: a quantile of `studentized_range`, `levy_stable`, `genhyperbolic`,
+  `norminvgauss`, `geninvgauss` or `gausshyper` takes milliseconds to seconds, as many distribution functions.
+- **`logcdf` of a discrete distribution with shapes outside their domain** is NaN; SciPy gives 0 above the support.
+- **The entropy of a discrete distribution by summation** is NaN where the values are too large to be told apart,
+  where SciPy does not return.
+- **Sums have at most 10 million terms**: a distribution function or quantile that needs more, such as those of
+  `betabinom` or `betanbinom` with huge shapes, is NaN. A quantile that needs long sums takes seconds.
+- **Probabilities below 1e-100** of `nchypergeom_wallenius` are 0, so its quantiles of such probabilities are not right.
+- **The upper tail of `betanbinom`** is one less the sum below it, so has few digits where it is small, as SciPy's.
+- **Shapes near the limits of floating point** (`inf`, `1e-300`, `1e300`) may give NaN where SciPy has a limit value,
+  such as an infinite `N` of `boltzmann`, and the other way around.
+- **Docstrings** are short, and not made from a template for each distribution, so they do not name its shapes or
+  those of a subclass.
+- **Complex arguments**, which SciPy takes for some functions such as `norm.logcdf` and `wrapcauchy.cdf`, raise
+  `NotImplementedError`.
+- **`ncx2.logpdf`** is finite where the density underflows; SciPy gives `-inf` there.
+- **`studentized_range`** integrates at every `df`; SciPy takes the limit of infinite `df` from `df = 100000`, which
+  is off by about `1e-5`.
+- **The far tail of `norminvgauss`**: one of SciPy's tests expects `cdf(1500, 0.1, 0.09)` to leave a tail of
+  `5.81e-11`; the integral of the density, also to 30 digits with mpmath, gives `6.354e-11`, which sciers returns.
+- **The last bits** differ in places, where some of SciPy's tests ask for closer agreement than sciers reaches:
+  moments of `irwinhall` (2 units of the last place), `recipinvgauss.sf` far out (`1.2e-14`), and the median of
+  `rdist`, which is exactly 0 and SciPy's `-9e-16`.
+- **A discrete quantile** takes a probability within a few roundings of `q` as reaching it, and `isf` compares the
+  upper tail with `q`; SciPy takes `ppf(1 - q)`, which can miss by one where `q` is exactly such a probability.
+- **`binom` with more than about `1e10` tries** has a NaN distribution function: `special.betainc` is NaN there.
+  `beta` and `betabinom` share the limits of `special.betainc` with extreme shapes.
+- **`multivariate_normal.rvs` and `multivariate_t.rvs` of correlated variables** draw from `multivariate_normal` of
+  numers, whose factorization of the covariance has other signs than NumPy's: a seed gives other points, of the same
+  distribution. Independent variables give SciPy's points.
+- **The `cdf` of a normal or t vector** of three or more variables integrates over lattices that SciPy builds with its
+  FFT, among generators whose errors are equal to rounding: a seed gives a value within the error of SciPy's, not the
+  same. More than 2^28 numbers of a lattice and dimension raise `MemoryError`.
+- **The `cdf` of two variables** is taken from the side of the box where its terms are small, so it keeps more of its
+  accuracy in the lower tail than SciPy's.
+- **The density of `multivariate_t` of huge `df`** keeps its digits; SciPy's loses them, all from about `df = 1e15`.
+- **Parameters at the edges** that SciPy answers with NaN or infinity raise `LinAlgError`: `Covariance.from_precision`
+  of a matrix with NaN or infinity, and `matrix_t.rvs` of NaN or nearly 0 degrees of freedom. `matrix_t.logpdf` of a
+  mean of `1e300` is NaN, SciPy's `-inf`.
+- **`multivariate_t` with infinite `df`** is the normal distribution in `pdf` and `cdf` too; SciPy's `pdf` fails and its
+  `cdf` gives 0.
+- **Huge concentrations of `vonmises_fisher`** have their density and entropy, and give points close to `mu`; a
+  concentration near 0 gives uniform points. SciPy gives NaN, other points, or does not return. A NaN concentration
+  gives NaN.
+- **`random_table` of one column** by Patefield's algorithm is the sums of the rows; SciPy writes outside its table.
+  A table whose rows but the last are zero has its last row, where SciPy's is zero. Patefield's algorithm raises
+  `ValueError` for more than 2^40 counts, where its arithmetic has no digits left; SciPy gives any numbers or crashes.
+- **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) check the class of SciPy's own frozen distributions;
+  docstrings made from templates; the last bits of `special.gamma` and `special.ndtr` through SciPy's distributions;
+  `binom.cdf` of `1e11` tries; and one `betanbinom.pmf` whose reference is off by `3.6e-9`. Of the multivariate
+  ones: the mean of a sample to the last bit, which numers sums in another order; the entropy of `vonmises_fisher` with
+  a concentration of 5000 to `2e-14`, where one unit of the last place of a Bessel function is `1e-12` of it; a
+  `multivariate_t.cdf` to `5e-5`, within the error of the integration; and the message of LAPACK for a singular spread
+  of a matrix t.
+
+### Random variables
+
+`Normal`, `Uniform`, `Logistic`, `Binomial`, `Mixture`, `make_distribution`, `order_statistic`, `truncate`, `abs`, `exp`
+and `log` are in Python only; they compute what no formula gives with `tanhsinh`, `nsum` and `optimize.elementwise`.
+
+- **`repr`** shows numers' numbers, `numers.float64(1.0)` where SciPy shows `np.float64(1.0)`.
+- **`Binomial.cdf` between the integers** is that of the integer below; SciPy interpolates.
+- **`pmf` of a truncated or transformed continuous variable** is 0; SciPy raises `RecursionError`.
+- **Docstrings** of the classes that `make_distribution` makes are short, without examples.
+- **SciPy's tests that fail** check the `repr` above, or that a quadrature differs from a formula in the last bit.
+
+### `stats.sampling`
+
+The generators that SciPy takes from UNU.RAN are written in Rust after the same methods. `UNURANError` and the codes at
+the start of its messages are kept; most messages are worded differently.
+
+- **Samples of the rejection methods** (`TransformedDensityRejection`, `SimpleRatioUniforms`) differ from SciPy's for the
+  same seed, and so do the areas of the hat and the squeeze. `TransformedDensityRejection` chooses all its points at
+  the setup, at most 10000, and adds none while drawing.
+- **Numerical inversion** makes other intervals, so `intervals` differs and values agree with SciPy's only to within
+  `u_resolution`. Where the density has a pole the error can be above it: about `1e-8` for `beta(0.5, 0.5)` with
+  `NumericalInversePolynomial`.
+- **`FastGeneratorInversion` with `loc` or `scale`** gives the values of the distribution asked for. SciPy takes the
+  domain with them and then adds them again, in `ppf` of a distribution on a bounded or half-bounded support and in
+  `qrvs` of any.
+- **SciPy's tests that fail**: `test_threading_behaviour` needs one of the draws to reach a narrow stretch where the
+  density raises, which depends on UNU.RAN's stream; and the far tail of `crystalball` differs by `2.5e-7` of its value,
+  which is what `u_resolution` allows there.
+
 ## Not planned
 
 SciPy deprecates these and will remove them: `odr`; `lagrange`, `pade` and `approximate_taylor_polynomial` of
 `interpolate`; and `distance_matrix`, `minkowski_distance`, `minkowski_distance_p` and `tsearch` of `spatial`.
-
-## Not yet implemented
-
-- `stats`

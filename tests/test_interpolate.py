@@ -492,3 +492,15 @@ def test_not_implemented():
     for f in calls:
         with pytest.raises(NotImplementedError):
             f()
+
+
+@pytest.mark.parametrize("kind", ["linear", "nearest", "nearest-up", "previous", "next"])
+def test_interp1d_at_points_in_any_order(kind):
+    """Each search starts where the one before ended: points that go up, down and jump, on repeated knots."""
+    x = np.asarray([0.0, 1.0, 1.0, 2.0, 4.0, 4.0, 4.0, 7.0, 8.0])
+    y = np.arange(9.0) ** 2
+    up = np.linspace(-1, 9, 81)
+    at = np.concatenate([up, up[::-1], np.random.default_rng(0).permutation(up), x, [np.nan, 3.0, np.nan]])
+    ours = si.interp1d(x, y, kind, bounds_error=False, fill_value="extrapolate")(at)
+    theirs = sp.interp1d(x, y, kind, bounds_error=False, fill_value="extrapolate")(at)
+    np.testing.assert_allclose(ours.tolist(), theirs, rtol=1e-12)

@@ -136,12 +136,17 @@ def test_de_errors():
             ours.differential_evolution(waves, BOUNDS, **kwargs)
     with pytest.raises(ValueError, match="bounds should be"):
         ours.differential_evolution(waves, [(0, np.inf)])
-    with pytest.raises(NotImplementedError):
-        ours.differential_evolution(waves, BOUNDS, init="sobol")
     with pytest.raises(RuntimeError, match="must return a scalar"):
         ours.differential_evolution(lambda x: x, BOUNDS)
     with pytest.raises(ZeroDivisionError):
         ours.differential_evolution(lambda x: 1 / 0, BOUNDS)
+
+
+@pytest.mark.parametrize("init", ["sobol", "halton"])
+def test_de_quasi_random_population(init):
+    result = ours.differential_evolution(lambda x: ((x - 0.3) ** 2).sum(), [(-1, 1)] * 3, init=init, rng=1)
+    assert result.success
+    np.testing.assert_allclose(result.x.tolist(), 0.3, atol=1e-6)
 
 
 @pytest.mark.parametrize("options", [

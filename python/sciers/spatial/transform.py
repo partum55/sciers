@@ -12,6 +12,7 @@ from types import GenericAlias as _GenericAlias
 
 import numers as _nm
 
+from .._rng import default_rng
 from .._sciers import _transform
 
 __all__ = ["RigidTransform", "Rotation", "RotationSpline", "Slerp"]
@@ -99,7 +100,7 @@ def _seeded(f):
             raise TypeError("random() got multiple values for argument now known as `rng`. Specify one of `rng` or "
                             "`random_state`.")
         if "rng" in kwargs and not hasattr(kwargs["rng"], "normal"):
-            kwargs["rng"] = _nm.random.default_rng(kwargs["rng"])
+            kwargs["rng"] = default_rng(kwargs["rng"])
         if "random_state" in kwargs:
             kwargs["rng"] = kwargs.pop("random_state")
         return f(*args, **kwargs)

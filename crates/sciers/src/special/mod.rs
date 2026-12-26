@@ -94,10 +94,13 @@ pub use incomplete::{
     fdtrc, fdtri, gammainc, gammaincc, gammainccinv, gammaincinv, gdtr, gdtrc, nbdtr, nbdtrc,
     nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
 };
+pub(crate) use incomplete::{beta_prefix, gamma_prefix};
+pub(crate) use integrals::lambertw as lambertw_value;
 pub use integrals::{ellipe, ellipk, ellipkm1, exp1, expi, expn, sici};
 pub use integrals_complex::{
     cexp1, cexpi, cfresnel, cshichi, csici, fresnel, modfresnelm, modfresnelp, shichi,
 };
+pub(crate) use inverse::{Solved, solve};
 pub use inverse::{
     bdtrik, bdtrin, btdtria, btdtrib, chdtriv, chndtridf, chndtrinc, chndtrix, fdtridfd, gdtria,
     gdtrib, gdtrix, nbdtrik, nbdtrin, ncfdtri, ncfdtridfd, ncfdtridfn, ncfdtrinc, nctdtridf,
@@ -105,6 +108,7 @@ pub use inverse::{
 };
 pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
+pub(crate) use kolmogorov::{kolmogorov_density, kolmogorov_pair, smirnov_density};
 pub use legendre::{
     Jet, Number, assoc_legendre_p, legendre_p, legendre_q, lpmv, lqmn, sph_legendre_p,
 };
@@ -112,6 +116,7 @@ pub use mathieu::{
     mathieu_a, mathieu_b, mathieu_cem, mathieu_coef, mathieu_modcem1, mathieu_modcem2,
     mathieu_modsem1, mathieu_modsem2, mathieu_sem,
 };
+pub(crate) use noncentral::{chi_square, f_pair, t_side};
 pub use noncentral::{chndtr, ncfdtr, nctdtr};
 pub use orthogonal::{
     Family, ceval_chebyt, ceval_chebyu, ceval_gegenbauer, ceval_genlaguerre, ceval_jacobi,
