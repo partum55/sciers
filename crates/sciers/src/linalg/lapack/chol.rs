@@ -3,8 +3,11 @@
 
 use super::lu::{condition, diagonal, first_zero, ratio, refine, refine_full, scale_rows, trtri};
 use super::mat::{largest, part, solve};
+use super::svd::{from_faer, to_faer};
 use super::*;
 use crate::linalg::blas::{self, Storage, Triangle};
+use crate::linalg::factor::cholesky;
+use crate::par;
 
 const BLOCK: usize = 32;
 
@@ -31,6 +34,12 @@ fn factor_lower<T: Element>(a: &mut Mat<T>) -> i64 {
             a[(j, j)] = T::of(d);
             blas::scal(T::of(1.0 / d), &mut a.col_mut(j)[j + 1..]);
         }
+        return 0;
+    }
+    if n > 4 * BLOCK
+        && let Ok(l) = par::with(n, |par| cholesky(to_faer(a), par))
+    {
+        *a = from_faer(l.as_ref());
         return 0;
     }
     let half = n / 2;

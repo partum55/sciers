@@ -55,10 +55,8 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 - **Error messages** say the same but are not always word for word SciPy's, and `rcond` in `LinAlgWarning` is an estimate
   that can differ from LAPACK's. For diagonal matrices it is right, where SciPy 1.18 reports its reciprocal.
 
-### Not yet implemented
-
-The `lapack` module and `get_lapack_funcs`. For `blas` and `interpolative` see [`linalg.blas`](#linalgblas) and
-[`linalg.interpolative`](#linalginterpolative).
+For the functions of BLAS and LAPACK by their names, and for `interpolative`, see [`linalg.blas`](#linalgblas),
+[`linalg.lapack`](#linalglapack) and [`linalg.interpolative`](#linalginterpolative).
 
 ### Structured matrices and the updates of factorizations
 
@@ -165,6 +163,44 @@ All 150 functions of SciPy's 59 families, by their names, with SciPy's signature
   strings and `None` are a `TypeError`.
 - **A call takes some 6 to 12 microseconds** more than SciPy's 0.1 to 1, as arrays are converted to those of `numers`, so
   work on small arrays is better written with array operations.
+
+## `linalg.lapack`
+
+All 623 functions of SciPy's 196 families, by their names, with SciPy's signatures, defaults, checks and order of results.
+
+| SciPy | Rust (`sciers::linalg::lapack`) | Python (`sciers.linalg.lapack`) |
+| --- | --- | --- |
+| linear equations: `getrf`, `getrs`, `getri`, `gesv`, `gecon`, `potrf`, `sytrf`, `hetrf`, `trtrs`, the band, packed, tridiagonal and rectangular full packed kinds, and the expert drivers such as `gesvx` | by name | yes |
+| orthogonal factorizations and least squares: `geqrf`, `geqp3`, `ormqr`, `tzrzf`, `tpqrt`, `gels`, `gelsd`, `gglse` | by name | yes |
+| eigenvalues and singular values: `syevr`, `sygvd`, `stemr`, `geev`, `gges`, `trsen`, `tgsen`, `gesdd`, `gejsv`, `orcsd` | by name | yes |
+| what these are made of: `larf`, `lartg`, `lasd4`, `laswp`, `lange`, `lamch`, `ilaver` | by name | yes |
+| all of them by name | `call`, `names` | `get_lapack_funcs` |
+
+### Differences
+
+- **What other functions read is LAPACK's**: triangles, reflectors with their `tau`, pivots counted from 0 or 1 as in SciPy,
+  the storage of bands and packed matrices, signs of the diagonal of `r`, and `info`. Factors of `sciers` can be given to
+  functions of SciPy and the other way round.
+- **What LAPACK leaves open can differ**: signs and phases of eigenvectors and singular vectors, the order of the eigenvalues
+  of `geev`, `gees` and `gges`, the parts of arrays that LAPACK uses as work space, and `work` itself, of which only the size
+  in the first element is given. One of SciPy's tests of `gejsv` expects a sign, and fails.
+- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored. Some functions of SciPy change an argument
+  without being asked, such as `ap` of `ppsv`; SciPy's test of `ppcon` needs that, and fails.
+- **Many drivers are one.** `syev`, `syevd`, `syevr` and `syevx` compute the same, and so do `gesdd` and `gesvd`, and `gelss`
+  and `gelsd`. All eigenvalues are computed also where some are asked for. `gejsv` has the accuracy of the others: tiny
+  singular values are not accurate relative to themselves, and `workout` and `iworkout` have the ranks and scales of that way.
+  Band matrices with more than one off-diagonal are solved as full ones.
+- **`abstol` changes nothing**, and `ifail` is always 0.
+- **Estimates of condition** are those of LAPACK in most functions. `dif` of `tgsyl` and `tgsen` is closer to the smallest
+  singular value than LAPACK's, and the second one that `ctgsen` and `ztgsen` give for `ijob` 3 and 5 is right where LAPACK
+  mixes up two matrices.
+- **`scale` of `trsyl` and `tgsyl` is always 1**, as they do not scale against overflow.
+- **NaNs give NaNs or an `info`**, not a hang or a crash: `gesdd` gives -4 for them, `gesvd`, `geev`, `gees` and the drivers
+  for symmetric matrices a positive one. Condition numbers of matrices with NaNs can be 0.
+- **Matrices of order 0** are taken by more functions than in SciPy, whose LAPACK refuses some of them with `info`.
+- **Work arrays do not exist.** `lwork` and the like are only checked, and `*_lwork` functions give the sizes that the
+  reference has as the best ones, which can differ from those of an optimized library.
+- **`larfg` with a negative increment** scales the vector; LAPACK leaves it as it is.
 
 ## `linalg.interpolative`
 

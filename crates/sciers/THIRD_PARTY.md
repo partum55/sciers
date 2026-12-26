@@ -383,7 +383,7 @@ Alan Miller, released into the public domain.
 The factorizations, the eigenproblems of banded and tridiagonal matrices, the updates of QR factorizations and `matrix_balance` are
 written from the books and papers that their modules name, not from LAPACK's or SciPy's code.
 
-## linalg: BLAS and interpolative decompositions
+## linalg: BLAS, LAPACK and interpolative decompositions
 
 `linalg::blas` has the functions, arguments and semantics of the reference BLAS. `rotg`, `rotmg` and `rotm` follow its
 `drotg.f90` and `zrotg.f90` (by Edward Anderson, Lockheed Martin), `drotmg.f` and `drotm.f`, from version 3.12.1 of LAPACK,
@@ -396,6 +396,17 @@ three conditions and the disclaimer above): the pivoted QR decomposition that en
 estimates of ranks and norms. That file is a rewrite of the Fortran package ID by P.-G. Martinsson, V. Rokhlin,
 Y. Shkolnisky and M. Tygert, whose own code was not used. `python/sciers/linalg/interpolative.py` follows
 `scipy/linalg/interpolative.py`, Copyright (C) 2013 Kenneth L. Ho, under the same three conditions and disclaimer.
+
+`linalg::lapack` gives the results of LAPACK 3.12, so its parts follow the algorithms of these files of the reference (`d*.f`,
+and `z*.f` where complex numbers need something else) in storage, pivots, scaling and `info`, with the notice below. In
+`lu.rs`: `getrf`, `gecon`, `gerfs`, `gesvx`, `geequ`, `geequb`, `laqge`, `getc2`, `gesc2`, `gbtf2`, `gbtrs`, `gbcon`, `gtsv`,
+`gttrf`, `gtts2`, `gtcon`, `gtrfs`, `gtsvx` and `trcon`. In `chol.rs`: `potrf2`, `poequ`, `laqsy`, `posvx`, `pstf2`, `pbtf2`,
+`pttrf`, `ptcon`, `ptrfs` and `ptsvx`. In `sym.rs`: `sytf2`, `hetf2`, `sycon`, `sysvx`, `sytri`, `syconv`, `syequb`, `sytd2` and
+`latrd`. In `qr.rs`: `larfgp`, `laqp2`, `gerq2`, `ungr2`, `larz`, `latrz`, `geqrt2`, `tpqrt2`, `tprfb`, `gels`, `gelsy` and
+`gglse`. In `mat.rs`: `lacn2`. In `schur.rs`: `gebal`, `trsen` and `tgsen`. Eigenvalues, singular values, Schur forms and
+Sylvester equations come from faer and from the modules above. The signatures, defaults and checks of
+`python/sciers/linalg/_lapack_families.py` and `lapack.py` follow `scipy/linalg/flapack*.pyf.src` and `lapack.py`, under
+SciPy's license above.
 
 LAPACK and the reference BLAS:
 

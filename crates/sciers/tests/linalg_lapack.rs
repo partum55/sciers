@@ -32,7 +32,10 @@ fn factors_go_from_one_function_to_the_next() {
         let args = [Some(taken(&f[0])), Some(taken(&f[1])), Some(&b)];
         let x = lapack::call("dsytrs", &[lower], &[], &args).unwrap();
         let close = |(x, want): (&f64, f64)| (x - want).abs() < 1e-14;
-        assert!(numbers(&x[0]).iter().zip([1.0, 2.0, 3.0]).all(close), "{x:?}");
+        assert!(
+            numbers(&x[0]).iter().zip([1.0, 2.0, 3.0]).all(close),
+            "{x:?}"
+        );
     }
 }
 
@@ -49,6 +52,9 @@ fn every_name_has_a_family() {
     // Without arguments a function that exists says that they are missing, or that they do not fit.
     for (name, ..) in lapack::names() {
         let out = lapack::call(&name, &[], &[], &[]);
-        assert!(!matches!(out, Err(sciers::Error::NotImplemented(_))), "{name}");
+        assert!(
+            !matches!(out, Err(sciers::Error::NotImplemented(_))),
+            "{name}"
+        );
     }
 }

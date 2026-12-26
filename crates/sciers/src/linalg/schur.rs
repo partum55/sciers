@@ -359,7 +359,9 @@ impl<W: Num> Pencil<W> {
         if disc < 0.0 {
             // A Schur form turns until the diagonal elements are equal.
             if self.t.is_none() && h != 0.0 {
-                let (sn, cs) = (0.5 * (-2.0 * h).atan2(b + c)).sin_cos();
+                // The smaller of the two angles, as in LAPACK.
+                let sum = b + c;
+                let (sn, cs) = (0.5 * (-2.0 * h * 1f64.copysign(sum)).atan2(sum.abs())).sin_cos();
                 let g = unitary(W::parts(cs, 0.0), W::parts(sn, 0.0));
                 self.transform(k, g.as_ref(), g.as_ref());
                 let mean = W::parts(p, 0.0);
@@ -425,7 +427,12 @@ impl<W: Num> Pencil<W> {
             if x0 == W::zero() && x1 == W::zero() {
                 x1 = W::one();
             }
-            let v = unitary(x0, x1);
+            // With a real first element that is not negative, as in LAPACK.
+            let turn = match x0.modulus() {
+                size if size > 0.0 => W::parts(x0.re() / size, -x0.im() / size),
+                _ => W::one(),
+            };
+            let v = unitary(x0 * turn, x1 * turn);
             let u = match &t {
                 None => v.clone(),
                 Some(t) => left_vector(s.as_ref(), t.as_ref(), v.as_ref().submatrix(0, 0, 2, 1)),

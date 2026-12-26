@@ -166,7 +166,7 @@ for module in SWAPPED:
             new = swapped(getattr(ours, name), old)
             setattr(theirs, name, new)
             # Some tests take it from the private module that defines it.
-            private = scipy.special._ufuncs if isinstance(old, np.ufunc) else sys.modules.get(old.__module__)
+            private = scipy.special._ufuncs if isinstance(old, np.ufunc) else sys.modules.get(getattr(old, "__module__", None))
             if getattr(private, name, None) is old:
                 setattr(private, name, new)
 

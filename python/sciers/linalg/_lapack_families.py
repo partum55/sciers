@@ -936,6 +936,8 @@ def hetrd(f, a, lower=0, lwork=None, overwrite_a=0):
     lower = f.flag("lower", lower)
     a, a_rows, n = f.matrix("a", a)
     f.check(a_rows == n, "shape(a,0)==shape(a,1)", "a")
+    if n == 0:
+        raise ValueError("a: an empty matrix has no tridiagonal form, whose e would have the size -1")
     lwork = f.whole("lwork", lwork, max(n, 1))
     f.check(lwork >= 1 or lwork == -1, "lwork>=1||lwork==-1", "lwork", lwork)
     return f.run([lower], [], [a])
@@ -1911,6 +1913,8 @@ def sytrd(f, a, lower=0, lwork=None, overwrite_a=0):
     lower = f.flag("lower", lower)
     a, a_rows, n = f.matrix("a", a)
     f.check(a_rows == n, "shape(a,0)==shape(a,1)", "a")
+    if n == 0:
+        raise ValueError("a: an empty matrix has no tridiagonal form, whose e would have the size -1")
     lwork = f.whole("lwork", lwork, max(n, 1))
     f.check(lwork >= 1 or lwork == -1, "lwork>=1||lwork==-1", "lwork", lwork)
     return f.run([lower], [], [a])

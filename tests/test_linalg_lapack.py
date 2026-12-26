@@ -299,7 +299,8 @@ def _gelsd(d):
 
 def _gelsy(d):
     a, b = _least_squares(d)
-    return (a, b, (d.rng.random(d.n) < 0.2).astype(np.int32), 1e-4, 5000), {}
+    first = 0.2 if d.n <= 40 else 0  # with columns that go first, SciPy's writes past the end of an array at order 500
+    return (a, b, (d.rng.random(d.n) < first).astype(np.int32), 1e-4, 5000), {}
 
 
 def _gglse(d):

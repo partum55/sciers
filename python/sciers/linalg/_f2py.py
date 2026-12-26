@@ -284,6 +284,8 @@ def find(names, arrays, dtype, ilp64, library, tables, alias):
     if isinstance(ilp64, str) and ilp64 != "preferred":
         raise ValueError(f"Invalid value for ilp64 = {ilp64!r}.")
     table = tables[bool(ilp64)]
+    if not isinstance(dtype, type):  # a number stands for its type
+        dtype = getattr(dtype, "dtype", dtype)
     prefix = best_type(arrays, dtype)[0]
     found = []
     for name in (names,) if isinstance(names, str) else names:

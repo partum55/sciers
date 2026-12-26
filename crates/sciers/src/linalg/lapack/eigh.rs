@@ -120,6 +120,33 @@ fn unband<T: Element>(ab: &Mat<T>, lower: bool) -> Mat<T> {
 /// Eigenvalues and eigenvectors, or NaNs and `info` for no convergence.
 type Solved<T> = (Vec<f64>, Mat<T>, i64);
 
+/// [`solved`] for a band.
+fn solved_band<T: Element>(ab: &Mat<T>, lower: bool, vectors: bool) -> Solved<T> {
+    // ponytail: a wider band is solved as a full matrix; reduce it to a tridiagonal one if large narrow bands get common.
+    if !T::complex() && ab.m <= 2 && ab.n > 1 {
+        let d: Vec<f64> = (0..ab.n)
+            .map(|j| ab[(if lower { 0 } else { ab.m - 1 }, j)].r())
+            .collect();
+        let e = (1..ab.n).map(|j| match ab.m {
+            1 => 0.0,
+            _ if lower => ab[(1, j - 1)].r(),
+            _ => ab[(0, j)].r(),
+        });
+        if let Some((w, v)) = tridiagonal::<T>(&d, &e.collect::<Vec<_>>(), vectors) {
+            return (
+                w,
+                Mat {
+                    data: v.data.iter().map(|&v| T::of(v.r())).collect(),
+                    m: v.m,
+                    n: v.n,
+                },
+                0,
+            );
+        }
+    }
+    solved(&unband(ab, lower), vectors)
+}
+
 fn solved<T: Element>(a: &Mat<T>, vectors: bool) -> Solved<T> {
     let n = a.n;
     eigh(a, vectors).map_or_else(
@@ -398,7 +425,7 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (vectors, lower) = (args.flag(0)?, args.flag(1)?);
             let ab = args.mat::<T>(0)?;
             fit(ab.m > 0)?;
-            let (w, v, info) = solved(&unband(&ab, lower), vectors);
+            let (w, v, info) = solved_band(&ab, lower, vectors);
             out.reals::<T>(w)?
                 .mat(if vectors { v } else { Mat::new(1, 1) })?
                 .int(info)
@@ -413,7 +440,7 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let (mut w, mut z, mut m) = (vec![0.0; n], Mat::new(0, 0), 0);
             if info == 0 {
                 let v;
-                (w, v, info) = solved(&unband(&ab, lower), vectors);
+                (w, v, info) = solved_band(&ab, lower, vectors);
                 if info == 0 {
                     (w, z, m) = chosen(&w, &v, range, vectors);
                 }
