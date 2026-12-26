@@ -148,15 +148,15 @@ All 150 functions of SciPy's 59 families, by their names, with SciPy's signature
 ### Differences
 
 - **Nothing is written to.** `overwrite_*` arguments are accepted and ignored, and `axpy`, `swap`, `copy` and `scal`, which
-  write to their arguments in SciPy without being asked, only give their results. The tests of `syr`, `her`, `syr2`, `her2`
-  and `trmm` in SciPy's suite that look for the result in the argument fail for this reason.
+  write to their arguments in SciPy without being asked, only give their results. The tests of `syr`, `her`, `syr2`, `her2`,
+  `trmm` and `rot` in SciPy's suite that look for the result in the argument fail for this reason.
 - **`error` is a public class.** It is raised where SciPy raises `_fblas.error`, for the same conditions, and its messages
   name the condition, the argument and the value as SciPy's do. SciPy's class has no public name.
 - **Arguments that the library refuses are an `error`** too: `trans=1` of `herk` and `her2k`, `trans=2` of `syrk` and
   `syr2k` of complex matrices, matrices whose sizes do not fit each other in `syr2k` and `her2k`, and `gbmv` with fewer rows
   than `kl + ku + 1`. There SciPy's OpenBLAS prints a message and the result is not computed.
 - **Functions for 64-bit sizes are always there.** `ilp64` only chooses the `int_dtype` and `module_name` that the function
-  objects have; every function takes arrays of any size.
+  objects have; every function takes arrays of any size. SciPy raises `RuntimeError` for `ilp64=True` if it was built without them.
 - **NaNs and infinities** in the matrices of `gemm`, `symm`, `trmm` and the like reach the result also where the other factor
   is 0, as they do in OpenBLAS for some sizes. `beta=0` and `alpha=0` do not read what they multiply, and triangles that are
   not used are never read.

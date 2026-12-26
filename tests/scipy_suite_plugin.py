@@ -1488,7 +1488,7 @@ def library(name, ours):
         vars(modules[key]).update({f: out(routine) for f, routine in table.items()})
         setattr(modules[key], f"_{key}_error", ours.error)
     new = types.ModuleType(old.__name__, old.__doc__)
-    vars(new).update({k: v for k, v in vars(old).items() if not k.startswith("__")}, HAS_ILP64=True, **modules)
+    vars(new).update({k: v for k, v in vars(old).items() if not k.startswith("__")}, **modules)
     vars(new).update({k: v for k, v in vars(modules[f"_f{name}"]).items() if not k.startswith("_")})
     for key, module in {name: new, **modules}.items():
         sys.modules[f"scipy.linalg.{key}"] = module

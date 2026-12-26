@@ -1219,6 +1219,7 @@ linalg.test_blas.TestTRMM::test_b_overwrites[fblas.ctrmm]
 linalg.test_blas.TestTRMM::test_b_overwrites[fblas.dtrmm]
 linalg.test_blas.TestTRMM::test_b_overwrites[fblas.strmm]
 linalg.test_blas.TestTRMM::test_b_overwrites[fblas.ztrmm]
+linalg.test_blas::test_get_blas_funcs_ilp_true
 linalg.test_cythonized_array_utils::test_issymetric_ishermitian_dtypes
 linalg.test_decomp.TestEig::test_overwrite_gen[False-True-2-2-C-F-complex-complex]
 linalg.test_decomp.TestEig::test_overwrite_gen[False-True-2-2-C-F-float-complex]
@@ -1454,6 +1455,7 @@ linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_1
 linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_1_economic
 linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_p
 linalg.test_decomp_update.TestQRupdate_f::test_unsupported_dtypes
+linalg.test_lapack::test_rot
 linalg.test_matfuncs.TestSqrtM::test_strict_upper_triangular
 linalg.test_solvers.TestSolveDiscreteAre::test_solve_discrete_are[15-case15]
 ndimage.test_filters::test_byte_order_median
