@@ -240,6 +240,17 @@ class ObjectArray:
             return [x.tolist() if self.ndim > 1 else x for x in self]
         return self.item()
 
+    def __array__(self, dtype=None, copy=None):
+        """An array of NumPy, which asks for it: of objects, or a structured one."""
+        import numpy as np
+
+        own = self.dtype
+        x = np.empty(self.shape, object if own.names is None else [(name, "O" if d.kind == "O" else d.str)
+                                                                   for name, d in own.fields.items()])
+        for i, item in zip(np.ndindex(self.shape), self.ravel(), strict=True):
+            x[i] = item if own.names is None else tuple(item)
+        return x if dtype is None else x.astype(dtype)
+
     def __len__(self):
         return len(self._index)
 

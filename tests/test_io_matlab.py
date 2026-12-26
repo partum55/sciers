@@ -211,3 +211,15 @@ def test_struct_arrays():
     assert a[1:]["n"].tolist() == [7, 2]
     with pytest.raises(ValueError, match="no field of name q"):
         a["q"]
+
+
+def test_numpy_takes_arrays_of_objects():
+    file = io.BytesIO()
+    scipy.io.savemat(file, {"c": np.array([[1.0, "ab"], [np.arange(3), None]], dtype=object)[:, :1],
+                            "s": {"a": 1.0, "b": "text"}})
+    ours, theirs = sciers.io.loadmat(file), scipy.io.loadmat(file)
+    c, s = np.asarray(ours["c"]), np.asarray(ours["s"])
+    assert c.dtype == object and c.shape == theirs["c"].shape
+    assert all(np.array_equal(np.asarray(a), b) for a, b in zip(c.flat, theirs["c"].flat, strict=True))
+    assert s.dtype == theirs["s"].dtype and s.shape == theirs["s"].shape
+    assert np.array_equal(np.asarray(s["b"][0, 0]), theirs["s"]["b"][0, 0])
