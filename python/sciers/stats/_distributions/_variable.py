@@ -13,6 +13,7 @@ from numers import inf
 
 from ... import special
 from ..._elementwise import float_dtype
+from ..._rng import default_rng
 from ...integrate import nsum
 from ...integrate import tanhsinh as _tanhsinh
 from ...optimize import elementwise
@@ -127,7 +128,7 @@ class _Interval(_Domain):
         return in_left & in_right
 
     def draw(self, n, type_, min, max, squeezed_base_shape, rng=None):
-        rng = _nm.random.default_rng(rng)
+        rng = default_rng(rng)
 
         def ints(*args, **kwargs):
             return rng.integers(*args, **kwargs, endpoint=True)
@@ -237,7 +238,7 @@ class _Parameter(ABC):
         n_extended = _nm.prod(extended_shape)
         n_base = _nm.prod(base_shape)
         n = int(n_extended / n_base) if n_extended else 0
-        rng = _nm.random.default_rng(rng)
+        rng = default_rng(rng)
         n_in, n_on, n_out, n_nan = rng.multinomial(n, pvals)
         base_shape_padded = (1,) * (len(extended_shape) - len(base_shape)) + base_shape
         base_singletons = _nm.where(_nm.asarray(base_shape_padded) == 1)[0]
@@ -910,7 +911,7 @@ class UnivariateDistribution(ABC):
 
     @classmethod
     def _draw(cls, sizes=None, rng=None, i_parameterization=None, proportions=None):
-        rng = _nm.random.default_rng(rng)
+        rng = default_rng(rng)
         if len(cls._parameterizations) == 0:
             return cls()
         if i_parameterization is None:
@@ -1690,7 +1691,7 @@ class UnivariateDistribution(ABC):
 
         sample_shape = (shape,) if not _nm.iterable(shape) else tuple(shape)
         full_shape = sample_shape + self._shape
-        rng = _nm.random.default_rng(rng) if not isinstance(rng, qmc.QMCEngine) else rng
+        rng = default_rng(rng) if not isinstance(rng, qmc.QMCEngine) else rng
         res = self._sample_dispatch(full_shape, method=method, rng=rng, **self._parameters)
         return res.astype(self._dtype, copy=False)
 
@@ -3251,7 +3252,7 @@ class Mixture(ABC):
         ``stats.qmc``."""
 
         self._raise_if_method(method)
-        rng = _nm.random.default_rng(rng)
+        rng = default_rng(rng)
         size = _nm.prod(_nm.atleast_1d(shape))
         ns = rng.multinomial(size, self._weights)
         x = [var.sample(shape=n, rng=rng) for n, var in zip(ns, self._components)]

@@ -3,6 +3,7 @@
 import numers as _nm
 
 from ... import special
+from ..._rng import default_rng
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
 from ._resampling import MonteCarloMethod, PermutationMethod, monte_carlo_test, permutation_test
@@ -77,7 +78,7 @@ def _by_tables(function, table, method, statistic, alternative):
         raise ValueError(f"If the `method` argument of `{function}` is an instance of `MonteCarloMethod`, its `rvs` "
                          "attribute must be unspecified. Use the `MonteCarloMethod` `rng` argument to control the "
                          "random state.")
-    rng = _nm.random.default_rng(arguments.pop("rng"))
+    rng = default_rng(arguments.pop("rng"))
     margins = table.sum(axis=1), table.sum(axis=0)
 
     def rvs(size):

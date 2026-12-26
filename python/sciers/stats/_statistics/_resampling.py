@@ -11,6 +11,7 @@ from typing import Any
 import numers as _nm
 
 from ... import special
+from ..._rng import default_rng, is_numpy_generator
 from . import _axis
 from ._order import quantile
 from ._result import ConfidenceInterval, DegenerateDataWarning
@@ -31,6 +32,8 @@ def _random_state(rng=None):
         return _nm.random.RandomState(rng)
     if isinstance(rng, (_nm.random.RandomState, _nm.random.Generator)):
         return rng
+    if is_numpy_generator(rng):
+        return default_rng(rng)
     raise ValueError(f"'{rng}' cannot be used to seed a numpy.random.RandomState instance")
 
 
@@ -44,7 +47,7 @@ def _given(function, rng, random_state):
     if rng is not _UNSET:
         if isinstance(rng, str):
             raise TypeError("SeedSequence expects int or sequence of ints")
-        return _nm.random.default_rng(rng)
+        return default_rng(rng)
     return _nm.random
 
 

@@ -315,3 +315,28 @@ def test_hyp2f1_beyond_one_with_c_of_a_or_b(a, b, c, x):
 def test_beta_of_two_far_below_zero(a, b):
     """``1 / gamma(a + b)`` leaves the range of numbers where the gamma of each does not."""
     nm.testing.assert_allclose(so.beta(a, b), sp.beta(a, b), rtol=1e-11)
+
+
+@pytest.mark.parametrize("a", [1e-3, 1e-8, 1e-12, 1e-16])
+def test_hyp1f1_next_to_a_of_zero(a):
+    """The part of the asymptotic expansion that is about 1 counts next to the other."""
+    x = np.asarray([20.0, 35.0, 50.0, 100.0])
+    nm.testing.assert_allclose(so.hyp1f1(a, 3.32, nm.asarray(x)), nm.asarray(sp.hyp1f1(a, 3.32, x)), rtol=1e-12)
+
+
+@pytest.mark.parametrize("x", [-0.99, -0.7, -0.1, 0.3, 0.999])
+def test_polynomials_of_a_high_degree_with_a_fraction(x):
+    n = np.asarray([5.5, 70.5, 100.5, 474.2])
+    angle = math.acos(x)
+    nm.testing.assert_allclose(so.eval_chebyt(nm.asarray(n), x), nm.asarray(np.cos(n * angle)), rtol=1e-11)
+    nm.testing.assert_allclose(so.eval_chebyu(nm.asarray(n), x), nm.asarray(np.sin((n + 1) * angle) / math.sin(angle)),
+                               rtol=1e-11)
+
+
+@pytest.mark.parametrize("n, x, exact", [
+    (60.5, 0.7, -0.09921826111700681),
+    (50.5, -0.7, 0.11553208993036385),
+    (400.5, -0.3, -0.03681963083735257),
+])
+def test_legendre_of_a_high_degree_with_a_fraction(n, x, exact):
+    nm.testing.assert_allclose(so.eval_legendre(n, x), exact, rtol=1e-11)

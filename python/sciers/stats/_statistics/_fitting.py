@@ -6,6 +6,7 @@ from collections import namedtuple
 import numers as _nm
 
 from ... import optimize
+from ..._rng import default_rng
 from .._distributions._infrastructure import rv_continuous
 from ._resampling import _random_state, monte_carlo_test
 
@@ -352,7 +353,7 @@ def goodness_of_fit(dist, data, *, known_params=None, fit_params=None, guessed_p
     elif rng is not _UNSET:
         if isinstance(rng, str):
             raise TypeError("SeedSequence expects int or sequence of ints")
-        generator = _nm.random.default_rng(rng)
+        generator = default_rng(rng)
     else:
         generator = _random_state(None)
     if not isinstance(dist, rv_continuous):

@@ -5,6 +5,7 @@ import warnings
 import numers as _nm
 
 from ... import special
+from ..._rng import default_rng
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
 from ._resampling import MonteCarloMethod, PermutationMethod, monte_carlo_test, permutation_test, resampled
@@ -117,7 +118,7 @@ def ttest_ind(a, b, *, axis=0, equal_var=True, nan_policy="propagate", alternati
             test = monte_carlo_test
             rng = arguments.pop("rng")
             if arguments["rvs"] is None:  # samples of normal populations
-                rng = _nm.random.default_rng(rng)
+                rng = default_rng(rng)
                 arguments["rvs"] = rng.normal, rng.normal
         found = test(samples, statistic=statistic, axis=axis, alternative=alternative, **arguments)
         return found.statistic, found.pvalue

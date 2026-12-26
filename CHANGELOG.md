@@ -24,6 +24,12 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `stats`: the values that a masked array of NumPy hides were counted; so were those hidden in a numers one by
+  `anderson`, `cumfreq`, `relfreq` and `obrientransform`.
+- `rng` and `random_state` take a generator of NumPy. It seeds a sciers one, so the samples are not SciPy's.
+- `signal.sosfilt_zi` of sections whose first coefficient of `a` is not 1.
+- `special`: `hyp1f1` next to `a = 0`, and `eval_legendre`, `eval_chebyt` and `eval_chebyu` of a high degree with a
+  fraction.
 - `special.lambertw` of real numbers between -1 and about -0.67 gave a wrong real value for the complex one.
 - `special.hyp2f1` beyond 1 with `c` equal to `a` or `b` was infinite where it is a finite number.
 - `special.beta` of two numbers far below zero was infinite or NaN where it is finite or zero.

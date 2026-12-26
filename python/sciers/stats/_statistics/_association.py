@@ -7,6 +7,7 @@ from typing import Any
 import numers as _nm
 
 from ... import special
+from ..._rng import default_rng
 from ..._sciers import _stats_statistics as _rs
 from . import _axis
 from ._order import rankdata
@@ -138,7 +139,7 @@ def pearsonr(x, y, *, alternative="two-sided", method=None, axis=0):
 
             rng = arguments.pop("rng")
             if arguments["rvs"] is None:
-                rng = _nm.random.default_rng(rng)
+                rng = default_rng(rng)
                 arguments["rvs"] = rng.normal, rng.normal
             found = monte_carlo_test((x, y), statistic=of_both, axis=axis, alternative=alternative, **arguments)
         r, p = found.statistic, found.pvalue

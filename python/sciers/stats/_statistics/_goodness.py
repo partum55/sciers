@@ -303,6 +303,8 @@ def anderson(x, dist="norm", *, method=None):
     simulated = isinstance(method, MonteCarloMethod)
     if not simulated and method not in (None, "interpolate"):
         raise ValueError("`method` must be either 'interpolate' or an instance of `MonteCarloMethod`.")
+    if _nm.ma.isMaskedArray(x):
+        x = x.compressed()
     x = _nm.asarray(x, dtype=_nm.float64)
     if x.ndim != 1:
         raise ValueError("`x` must be one-dimensional")

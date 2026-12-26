@@ -1626,6 +1626,8 @@ def shared_default_rng(seed=None, _make=numers.random.default_rng):
 
 
 numers.random.default_rng = shared_default_rng
+# The tests want SciPy's numbers, so here sciers does not seed its own generator from one of NumPy, but shares it.
+importlib.import_module("sciers._rng").is_numpy_generator = lambda x: False
 resampling = importlib.import_module("sciers.stats._statistics._resampling")
 given, random_state_of = resampling._given, resampling._random_state
 

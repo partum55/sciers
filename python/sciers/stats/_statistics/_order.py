@@ -197,8 +197,9 @@ def _histogram(a, numbins, limits, weights):
     """The count, or weight, in each bin, the lower limit, the width of the bins, the number of values outside them and
     the total.
     """
-    a = _nm.asarray(a).ravel()
-    weights = None if weights is None else _nm.asarray(weights).ravel()
+    seen = ~_nm.ma.getmaskarray(a).ravel() if _nm.ma.isMaskedArray(a) else slice(None)
+    a = _nm.asarray(_nm.ma.getdata(a)).ravel()[seen]
+    weights = None if weights is None else _nm.asarray(weights).ravel()[seen]
     if a.dtype.kind == "c" or weights is not None and weights.dtype.kind == "c":
         raise ValueError("`a` and (if specified) `weights` must have real dtype.")
     dtype = _axis.floating(a, weights)

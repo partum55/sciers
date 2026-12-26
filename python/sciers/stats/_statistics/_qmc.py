@@ -11,6 +11,7 @@ from abc import ABC, abstractmethod
 import numers as _nm
 
 from ... import special
+from ..._rng import default_rng, is_numpy_generator
 from ..._sciers import _stats_statistics as _rs
 from ...sparse import csgraph
 from ...spatial import distance
@@ -25,8 +26,8 @@ _UNSET = object()
 
 def check_random_state(seed=None):
     """A generator: ``seed`` itself if it is one, else a new ``Generator`` from it."""
-    if seed is None or isinstance(seed, (numbers.Integral, _nm.integer)):
-        return _nm.random.default_rng(seed)
+    if seed is None or isinstance(seed, (numbers.Integral, _nm.integer)) or is_numpy_generator(seed):
+        return default_rng(seed)
     if isinstance(seed, (_nm.random.RandomState, _nm.random.Generator)):
         return seed
     raise ValueError(f"{seed!r} cannot be used to seed a numpy.random.Generator instance")
@@ -35,7 +36,7 @@ def check_random_state(seed=None):
 def _given(rng, seed):
     """The generator of the arguments ``rng`` and, its old name, ``seed``."""
     if seed is _UNSET:
-        return _nm.random.default_rng(None if rng is _UNSET else rng)
+        return default_rng(None if rng is _UNSET else rng)
     if rng is not _UNSET:
         raise TypeError("got multiple values for argument now known as `rng`. Specify one of `rng` or `seed`.")
     return seed

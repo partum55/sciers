@@ -276,7 +276,8 @@ fn hyp1f1_large(a: f64, b: f64, z: c64) -> Value {
             v = real(only);
             big = first;
             err = first.2 + 2e-16 * (1.0 + first.1.norm());
-            if first.0 == real(0.0) {
+            // Where the smaller part is not negligible, as next to `a = 0`, this is not enough.
+            if first.0 == real(0.0) || size(&second) - size(&first) > -36.0 {
                 err = f64::INFINITY;
             }
         }

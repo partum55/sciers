@@ -6,6 +6,7 @@ from typing import Any
 
 import numers as _nm
 
+from ..._rng import default_rng
 from ._qmc import Sobol, check_random_state
 from ._resampling import BootstrapResult, bootstrap
 from ._result import ConfidenceInterval
@@ -76,7 +77,7 @@ def sobol_indices(*, func, n, dists=None, method="saltelli_2010", rng=_UNSET, ra
                             "`rng` or `random_state`.")
         rng = random_state
     else:
-        rng = _nm.random.default_rng(None if rng is _UNSET else rng)
+        rng = default_rng(None if rng is _UNSET else rng)
     rng = check_random_state(rng)
     if n != int(n) or int(n) & (int(n) - 1):
         raise ValueError("The balance properties of Sobol' points require 'n' to be a power of 2.")

@@ -407,16 +407,18 @@ def obrientransform(*samples, nan_policy="propagate"):
     arrays = [_nm.asarray(x) for x in samples]
     dtype = _axis.floating(*arrays) if arrays else None
     results = []
-    for a in (x.astype(dtype) for x in arrays):
-        missing = _nm.isnan(a)
+    for x, a in zip(samples, (x.astype(dtype) for x in arrays)):
+        hidden = _nm.ma.getmaskarray(x) if _nm.ma.isMaskedArray(x) else _nm.zeros(a.shape, dtype=bool)
+        missing = _nm.isnan(a) & ~hidden
         if nan_policy == "raise" and missing.any():
             raise ValueError("The input contains nan values")
-        kept = a[~missing] if nan_policy == "omit" else a.ravel()
-        n = a.size - int(missing.sum())
+        kept = a[~(hidden | missing)] if nan_policy == "omit" else a[~hidden]
+        n = a.size - int(missing.sum()) - int(hidden.sum())
         with _nm.errstate(divide="ignore", invalid="ignore"):
             mean = kept.sum() / kept.size
             total = ((kept - mean) ** 2).sum() / kept.size * n
-            results.append(((n - 1.5) * n * (a - mean) ** 2 - 0.5 * total) / ((n - 1) * (n - 2)))
+            result = ((n - 1.5) * n * (a - mean) ** 2 - 0.5 * total) / ((n - 1) * (n - 2))
+        results.append(_nm.ma.masked_array(result, hidden) if hidden.any() else result)
     return tuple(results)
 
 

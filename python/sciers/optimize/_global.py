@@ -12,6 +12,7 @@ import warnings as _warnings
 
 import numers as _nm
 
+from .._rng import default_rng
 from .._sciers import _optimize
 from . import _base
 
@@ -64,7 +65,7 @@ def _generator(rng, seed):
             raise TypeError("got multiple values for argument now known as `rng`. Specify one of `rng` or `seed`.")
         if rng is None or hasattr(rng, "uniform"):
             return _nm.random.default_rng() if rng is None else rng
-        return _nm.random.default_rng(rng)
+        return default_rng(rng)
     if seed is _UNSET or seed is None:
         return _nm.random
     if hasattr(seed, "uniform"):
