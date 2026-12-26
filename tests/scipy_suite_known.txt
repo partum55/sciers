@@ -620,10 +620,6 @@ fft.test_basic::test_fft_with_order[ifftn-non-contiguous-clongdouble]
 fft.test_basic::test_fft_with_order[ifftn-non-contiguous-longdouble]
 integrate._ivp.test_ivp::test_t_eval_early_event
 integrate.test_quadrature.TestTrapezoid::test_masked[numpy]
-interpolate.test_bsplines.TestGivensQR::test_data_matrix
-interpolate.test_bsplines.TestGivensQR::test_py_vs_compiled
-interpolate.test_bsplines.TestGivensQR::test_vs_full
-interpolate.test_bsplines.TestMakeSplrep::test_default_s[numpy]
 interpolate.test_fitpack.TestBisplrep::test_overflow
 interpolate.test_fitpack2.TestUnivariateSpline::test_curfit_2d_array_handling
 interpolate.test_fitpack2.TestUnivariateSpline::test_fpknot_oob_crash
