@@ -4,7 +4,8 @@
 use numers::{Array, Complex};
 use pyo3::prelude::*;
 use sciers::interpolate::{
-    self, FitStart, Points, Pole, SmoothFit, SmoothOptions, Surface, SurfaceFit, SurfaceKnots,
+    self, FitStart, NdPPoly, Points, Pole, Rational, SmoothFit, SmoothOptions, Surface, SurfaceFit,
+    SurfaceKnots,
 };
 
 use crate::bridge::{Arg, to_python};
@@ -298,6 +299,94 @@ fn surface_integral(py: Python<'_>, tck: Tck, x: (f64, f64), y: (f64, f64)) -> P
     run(py, || surface(&tck)?.integral(x, y))
 }
 
+/// `(support points, values, weights)`.
+type Barycentric<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>);
+
+fn barycentric(py: Python<'_>, r: Rational) -> PyResult<Barycentric<'_>> {
+    Ok((
+        to_python(py, r.points)?,
+        to_python(py, r.values)?,
+        to_python(py, r.weights)?,
+    ))
+}
+
+type Parts = (Arg, Arg, Arg);
+
+fn rational((points, values, weights): Parts) -> Rational {
+    Rational {
+        points: points.0,
+        values: values.0,
+        weights: weights.0,
+    }
+}
+
+/// The function and the largest error after each step.
+#[pyfunction]
+fn aaa<'py>(
+    py: Python<'py>,
+    x: Arg,
+    y: Arg,
+    rtol: f64,
+    max_terms: usize,
+) -> PyResult<(Barycentric<'py>, Bound<'py, PyAny>)> {
+    let fit = run(py, || interpolate::aaa(&x.0, &y.0, rtol, max_terms))?;
+    Ok((barycentric(py, fit.function)?, vector(py, fit.errors)?))
+}
+
+#[pyfunction]
+fn floater_hormann<'py>(py: Python<'py>, x: Arg, y: Arg, d: usize) -> PyResult<Barycentric<'py>> {
+    let r = run(py, || interpolate::floater_hormann(&x.0, y.0, d))?;
+    barycentric(py, r)
+}
+
+#[pyfunction]
+fn rational_evaluate<'py>(py: Python<'py>, r: Parts, at: Arg) -> Object<'py> {
+    array(py, || rational(r).evaluate(&at.0))
+}
+
+#[pyfunction]
+fn rational_poles(py: Python<'_>, r: Parts) -> Object<'_> {
+    array(py, || rational(r).poles())
+}
+
+#[pyfunction]
+fn rational_roots(py: Python<'_>, r: Parts) -> Object<'_> {
+    array(py, || rational(r).roots())
+}
+
+#[pyfunction]
+fn rational_residues<'py>(py: Python<'py>, r: Parts, poles: Arg) -> Object<'py> {
+    array(py, || rational(r).residues(&poles.0))
+}
+
+#[pyfunction]
+fn rational_clean_up<'py>(
+    py: Python<'py>,
+    r: Parts,
+    x: Arg,
+    y: Arg,
+    tol: f64,
+) -> PyResult<(Barycentric<'py>, usize)> {
+    let (r, count) = run(py, || rational(r).clean_up(&x.0, &y.0, tol))?;
+    Ok((barycentric(py, r)?, count))
+}
+
+#[pyfunction]
+fn nd_ppoly<'py>(
+    py: Python<'py>,
+    c: Arg,
+    x: Vec<Arg>,
+    at: Arg,
+    nu: Vec<usize>,
+    extrapolate: bool,
+) -> Object<'py> {
+    let p = NdPPoly {
+        c: c.0,
+        x: x.into_iter().map(|x| x.0).collect(),
+    };
+    array(py, || p.evaluate(&at.0, &nu, extrapolate))
+}
+
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_interpolate_more")?;
     m.add_function(wrap_pyfunction!(scattered, &m)?)?;
@@ -310,5 +399,13 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(sphere_grid_fit, &m)?)?;
     m.add_function(wrap_pyfunction!(surface_values, &m)?)?;
     m.add_function(wrap_pyfunction!(surface_integral, &m)?)?;
+    m.add_function(wrap_pyfunction!(aaa, &m)?)?;
+    m.add_function(wrap_pyfunction!(floater_hormann, &m)?)?;
+    m.add_function(wrap_pyfunction!(rational_evaluate, &m)?)?;
+    m.add_function(wrap_pyfunction!(rational_poles, &m)?)?;
+    m.add_function(wrap_pyfunction!(rational_roots, &m)?)?;
+    m.add_function(wrap_pyfunction!(rational_residues, &m)?)?;
+    m.add_function(wrap_pyfunction!(rational_clean_up, &m)?)?;
+    m.add_function(wrap_pyfunction!(nd_ppoly, &m)?)?;
     Ok(m)
 }

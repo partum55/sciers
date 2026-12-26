@@ -190,14 +190,14 @@ class LSQBivariateSpline(BivariateSpline):
         bbox, inner = _box(bbox), (_flat(tx), _flat(ty))
         size = max(2 * d + 2 + len(t) for t, d in zip(inner, k, strict=True))
         ranges, knots = [], []
-        for x, t, d, (low, high) in zip(points, inner, k, (bbox[:2], bbox[2:]), strict=False):
+        for v, t, d, (low, high) in zip(points, inner, k, (bbox[:2], bbox[2:]), strict=False):
             # Without bounds, the rectangle has the points, the knots and, as in SciPy, 0 inside.
             a, b = min(0.0, *t.tolist()), max(0.0, *t.tolist())
             if low is None:
-                low = float(x.min())
+                low = float(v.min())
                 low = low if a > low else a - (b - a) / size
             if high is None:
-                high = float(x.max())
+                high = float(v.max())
                 high = high if b < high else b + (b - a) / size
             low, high = float(low), float(high)
             ranges.append((low, high))
@@ -384,7 +384,7 @@ def bisplrep(x, y, z, w=None, xb=None, xe=None, yb=None, ye=None, kx=3, ky=3, ta
             if not _last:
                 raise TypeError("must call with task=1 only after call with task=0,-1")
             before, k_before, m_before, sum_before = _last[0]
-            if (k_before, m_before) == (k, m) and sum_before == sum_before:
+            if (k_before, m_before) == (k, m) and not _math.isnan(sum_before):
                 start, polynomial = before, sum_before
         how = start, s, polynomial, most
     tx, ty, c, fp, ier, polynomial = _interpolate_more.surface_fit((x, y, z, w), ranges, k, how, eps)
