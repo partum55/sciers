@@ -23,6 +23,7 @@ pub mod fftpack;
 mod field;
 pub mod integrate;
 pub mod interpolate;
+pub mod io;
 pub mod linalg;
 pub mod ndimage;
 pub mod optimize;
