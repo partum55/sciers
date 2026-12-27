@@ -2,7 +2,7 @@
 //! `ni_splines.c` of SciPy.
 
 use faer::Par;
-use numers::{Array, DType, Error, Result};
+use numers::{Array, DType, Error, Order, Result};
 use rayon::prelude::*;
 
 use super::{Boundary, Mode, cast, check_axis, lines, load, step, strides, wrap};
@@ -274,9 +274,40 @@ fn weights(mut x: f64, order: usize) -> [f64; ORDER + 1] {
     w
 }
 
+macro_rules! data {
+    ($($dtype:ident $t:ty),*) => {
+        /// Coefficients in row-major order. Those that are the elements of an array are read in place, as a copy of a
+        /// large one takes a lot of memory only to look at some of them.
+        enum Data<'a> {
+            Own(Vec<f64>),
+            $($dtype(&'a [$t]),)*
+        }
+
+        impl<'a> Data<'a> {
+            fn new(a: &'a Array) -> Result<Self> {
+                $(if let Some(a) = a.as_slice::<$t>() {
+                    return Ok(Data::$dtype(a));
+                })*
+                load(a).map(Data::Own)
+            }
+        }
+
+        /// Runs `$body` with `$a` as the slice of the coefficients.
+        macro_rules! with_slice {
+            ($data:expr, $a:ident => $body:expr) => {
+                match $data {
+                    Data::Own($a) => $body,
+                    $(Data::$dtype($a) => $body,)*
+                }
+            };
+        }
+    };
+}
+data!(F64 f64, F32 f32, I64 i64, I32 i32, I16 i16, I8 i8, U64 u64, U32 u32, U16 u16, U8 u8);
+
 /// The coefficients of an array, ready to be evaluated anywhere.
-struct Spline {
-    data: Vec<f64>,
+struct Spline<'a> {
+    data: Data<'a>,
     shape: Vec<usize>,
     strides: Vec<usize>,
     padding: usize,
@@ -292,18 +323,31 @@ struct Scratch {
     index: Vec<usize>,
 }
 
-impl Spline {
-    fn new(input: &Array, how: Interpolation) -> Result<Spline> {
+impl<'a> Spline<'a> {
+    fn new(input: &'a Array, how: Interpolation) -> Result<Self> {
         check_order(how.order)?;
+        if !(how.prefilter && how.order > 1) {
+            let shape = input.shape().to_vec();
+            return Ok(Spline {
+                data: Data::new(input)?,
+                strides: strides(&shape),
+                shape,
+                padding: 0,
+                how,
+            });
+        }
         let mut shape = input.shape().to_vec();
         let mut data = load(input)?;
         let mut padding = 0;
-        let filter = how.prefilter && how.order > 1;
-        if filter && matches!(how.mode, Mode::Nearest | Mode::GridConstant) {
+        if matches!(how.mode, Mode::Nearest | Mode::GridConstant) {
             padding = PADDING;
             let outer: Vec<usize> = shape.iter().map(|n| n + 2 * PADDING).collect();
             let inner = strides(&shape);
-            let cval = wrap(how.cval, input.dtype());
+            // As `numpy.pad` casts it, by which SciPy adds these elements.
+            let cval = match input.dtype().is_bool() {
+                true => f64::from(u8::from(how.cval != 0.0)),
+                false => wrap(how.cval, input.dtype()),
+            };
             let mut index = vec![0; shape.len()];
             data = (0..outer.iter().product())
                 .map(|_| {
@@ -318,14 +362,12 @@ impl Spline {
                 .collect();
             shape = outer;
         }
-        if filter {
-            for axis in 0..shape.len() {
-                data = filtered(data, &shape, axis, how.order, how.mode)?;
-            }
+        for axis in 0..shape.len() {
+            data = filtered(data, &shape, axis, how.order, how.mode)?;
         }
         let strides = strides(&shape);
         Ok(Spline {
-            data,
+            data: Data::Own(data),
             shape,
             strides,
             padding,
@@ -335,6 +377,21 @@ impl Spline {
 
     /// The value at the coordinates `at` of the input.
     fn at(&self, at: &[f64], s: &mut Scratch) -> f64 {
+        #[allow(clippy::unnecessary_cast)] // for the slice of `f64`
+        let sum =
+            with_slice!(&self.data, data => self.sum(at, s, data.is_empty(), |i| data[i] as f64));
+        sum
+    }
+
+    /// The sum of the `coefficient`s around `at`, each times its weights.
+    #[inline(always)]
+    fn sum(
+        &self,
+        at: &[f64],
+        s: &mut Scratch,
+        empty: bool,
+        coefficient: impl Fn(usize) -> f64,
+    ) -> f64 {
         let Interpolation {
             order, mode, cval, ..
         } = self.how;
@@ -346,7 +403,7 @@ impl Spline {
         let ndim = self.shape.len();
         s.weights.resize(ndim, [0.0; ORDER + 1]);
         s.offsets.resize(ndim, [None; ORDER + 1]);
-        if self.data.is_empty() {
+        if empty {
             return cval;
         }
         for d in 0..ndim {
@@ -391,7 +448,7 @@ impl Spline {
             for (offsets, &k) in s.offsets.iter().zip(&s.index) {
                 from = from.zip(offsets[k]).map(|(a, b)| a + b);
             }
-            let mut x = from.map_or(cval, |i| self.data[i]);
+            let mut x = from.map_or(cval, &coefficient);
             if order > 0 {
                 for (w, &k) in s.weights.iter().zip(&s.index) {
                     x *= w[k];
@@ -433,7 +490,7 @@ const PART: usize = 4096;
 /// The values of the spline at the points that `place` gives for each element of an output of
 /// `shape`, on threads for large ones.
 fn evaluate(
-    spline: &Spline,
+    spline: &Spline<'_>,
     shape: &[usize],
     output: DType,
     place: impl Fn(usize, &mut [f64]) + Sync,
@@ -548,7 +605,9 @@ pub fn geometric_transform(
     output: DType,
     mut mapping: impl FnMut(&[usize], &mut [f64]) -> Result<()>,
 ) -> Result<Array> {
-    let spline = Spline::new(input, how)?;
+    // A copy, as the function may write to the input.
+    let input = input.copy(Order::C);
+    let spline = Spline::new(&input, how)?;
     let mut scratch = Scratch::default();
     let mut index = vec![0; shape.len()];
     let mut at = vec![0.0; input.ndim()];

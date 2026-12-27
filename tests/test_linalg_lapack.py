@@ -966,3 +966,41 @@ def test_order_0_of_ptsvx_with_a_factor():
     """``df`` may have an element that is not used."""
     x = ours.dptsvx([], [], np.ones((0, 2)), fact="F", df=[1.0], ef=[1.0])[2]
     assert np.shape(x) == (0, 2)
+
+
+@pytest.mark.parametrize("name", ["ssy", "dsy", "csy", "zsy", "che", "zhe"])
+@pytest.mark.parametrize("lower", [0, 1])
+def test_symmetric_systems_by_blocks(name, lower):
+    """With 16 right sides or more, `sytrs` solves by blocks. Zeros on the diagonal ask for pivots of order 2."""
+    dtype = np.dtype({"s": "f4", "d": "f8", "c": "c8", "z": "c16"}[name[0]])
+    rng = np.random.default_rng(3)
+    for n in [15, 16, 17, 70]:
+        a = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if dtype.kind == "c" else 0)
+        a[np.arange(n), np.arange(n)] *= rng.random(n) < 0.5
+        a = (a + (a.conj().T if name[1:] == "he" else a.T)).astype(dtype)
+        ld, piv, info = getattr(theirs, name + "trf")(a, lower=lower)
+        assert info == 0
+        assert (piv < 0).any()
+        b = rng.standard_normal((n, 20)).astype(dtype)
+        size = np.finfo(dtype).eps * np.linalg.cond(a) * n
+        x = np.asarray(getattr(ours, name + "trs")(ld, piv, b, lower=lower)[0])
+        want = np.linalg.solve(a, b)
+        np.testing.assert_allclose(x, want, rtol=0, atol=size * abs(want).max())
+        x = np.asarray(getattr(ours, name + "tri")(ld, piv, lower=lower)[0])
+        mine, other = (np.tril, np.triu) if lower else (np.triu, np.tril)
+        want = np.linalg.inv(a)
+        np.testing.assert_allclose(mine(x), mine(want), rtol=0, atol=size * abs(want).max())
+        k = 1 if lower else -1
+        np.testing.assert_array_equal(other(x, k), other(ld, k))
+
+
+def test_large_complex_schur_form():
+    """So many rotations that they are applied in several parts."""
+    n = 200
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    t, _, _, z, _, info = (np.asarray(x) for x in ours.zgees(lambda x: None, a))
+    assert info == 0
+    np.testing.assert_array_equal(np.tril(t, -1), 0)
+    np.testing.assert_allclose(z @ t @ z.conj().T, a, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(z.conj().T @ z, np.eye(n), rtol=0, atol=1e-13)

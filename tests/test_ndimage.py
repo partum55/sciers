@@ -356,3 +356,24 @@ def test_edges():
             module.binary_erosion(x > 50, origin=7)
         with pytest.raises((NotImplementedError, ValueError, TypeError)):
             module.generic_filter(x, object(), 3)
+
+
+@pytest.mark.parametrize("dtype", ["?", "i1", "u1", "i2", "u2", "i4", "u4", "i8", "u8", "f4", "f8"])
+def test_interpolation_without_a_filter_of_any_layout(dtype):
+    """Contiguous elements are read in place, others from a copy."""
+    rng = np.random.default_rng(1)
+    x = (rng.random((20, 21)) * 100).astype(dtype)
+    at = rng.random((2, 200)) * 26 - 3
+    for a in [x, x.T, x[::2, ::-1]]:
+        for order, prefilter in [(0, True), (1, True), (3, False)]:
+            want = theirs.map_coordinates(a, at, order=order, prefilter=prefilter, mode="nearest")
+            got = np.asarray(ours.map_coordinates(a, at, order=order, prefilter=prefilter, mode="nearest"))
+            np.testing.assert_allclose(got, want, rtol=1e-5 if dtype == "f4" else 1e-12)
+
+
+def test_constant_around_booleans():
+    x = np.random.default_rng(1).random((20, 21)) > 0.5
+    at = np.random.default_rng(2).random((2, 200)) * 26 - 3
+    want = theirs.map_coordinates(x, at, output="f8", mode="grid-constant", cval=2)
+    got = np.asarray(ours.map_coordinates(x, at, output="f8", mode="grid-constant", cval=2))
+    np.testing.assert_allclose(got, want, atol=1e-12)

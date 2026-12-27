@@ -4,8 +4,8 @@ What sciers implements of SciPy, and where it deliberately differs. The referenc
 `tests/` compare against it.
 
 `tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 85,586
-that SciPy itself passes, sciers passes 73,957; 7,013 pass but also call functions that only SciPy has, 1,119 need what is
-listed as not implemented below, and 3,497 fail for known differences, most of them dtypes that numers does not have
+that SciPy itself passes, sciers passes 73,956; 7,013 pass but also call functions that only SciPy has, 1,119 need what is
+listed as not implemented below, and 3,498 fail for known differences, most of them dtypes that numers does not have
 (`longdouble`, objects, swapped byte order), that `overwrite_*` changes nothing, or that the functions of `special` are
 not NumPy ufuncs. `tests/scipy_suite_known.txt` lists them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
@@ -665,8 +665,8 @@ All 41 public names, with SciPy's signatures.
   `longdouble` and arrays of swapped byte order are a `TypeError`: numers lacks them.
 - **`workers` is checked and changes nothing**, and neither does `overwrite_x`: inputs are never written to. numers picks
   the threads of the Fourier transforms itself.
-- **The cosine and sine transforms go by Fourier transforms of numers**, so their last digits differ from SciPy's, and
-  those of types 4 take several times as long.
+- **The cosine and sine transforms go by Fourier transforms of numers**, so their last digits differ from SciPy's. For one `float32`
+  input SciPy's tests ask for less than its precision.
 - **`orthogonalize` also counts for complex input**; SciPy 1.18 leaves it out there.
 - **`irfft`, `hfft` and their n-dimensional forms of no numbers** are a `ValueError` even with a length given; SciPy gives zeros.
 - **There is one backend**, the functions of sciers, and `"scipy"` names it. `set_backend`, `set_global_backend` and
@@ -707,8 +707,8 @@ lines of Python on top of these.
   labels, give a list.
 - Of several equal smallest or largest elements of a region, `minimum_position` and the like give the first smallest
   and the last largest. SciPy's choice among them follows its unstable sort.
-- `map_coordinates` and the other interpolations first copy the whole input as `float64`. SciPy reads only the elements that
-  it needs when `order` is 0 or 1, which matters for a few points of a very large array.
+- `geometric_transform`, and the other interpolations of an input that is not contiguous, first copy the whole input. SciPy
+  reads only the elements that it needs when `order` is 0 or 1.
 - Filters compute in `float64`, so `int64` and `uint64` values beyond 2^53 are rounded. SciPy's rank filters of one
   axis keep them exact.
 - For infinite coordinates, and ones beyond what an integer holds, SciPy's results come out of conversions that C

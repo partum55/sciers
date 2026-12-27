@@ -4,13 +4,18 @@
 //! LAPACK works from the last column to the first on an upper triangle. With the rows and the columns in reverse, that is
 //! the algorithm for a lower one, which is the only one here: see [`flip`].
 
-use super::lu::{condition, refine_full, with_adjoint};
-use super::mat::{larfg, largest, mul, part, solve};
+use rayon::prelude::*;
+
+use super::lu::{condition, refine_full, trtri, with_adjoint};
+use super::mat::{larfg, largest, mul, part, solve, threaded};
 use super::*;
 use crate::linalg::blas;
 
 /// The columns of a panel, after which the rest of the matrix is updated.
 const PANEL: usize = 48;
+
+/// The order and the number of right sides from which a system is solved by blocks.
+const BLOCKED: usize = 16;
 
 /// The matrix with its rows and columns in reverse.
 pub(super) fn flip<T: Element>(mut a: Mat<T>) -> Mat<T> {
@@ -105,9 +110,114 @@ impl<T: Element> Factors<T> {
         at.map_or(0, |i| if lower { i as i64 + 1 } else { (n - i) as i64 })
     }
 
+    fn adjoint(&self) -> Trans {
+        match self.hermitian {
+            true => Trans::Adjoint,
+            false => Trans::Transpose,
+        }
+    }
+
+    /// The block of `d` at `k` divides its elements of `x`.
+    fn divide_block(&self, x: &mut [T], k: usize) {
+        let a = &self.a;
+        let (s, d) = (x[k], a[(k, k)]);
+        if self.piv[k] > 0 {
+            x[k] = if self.hermitian {
+                T::round(s.r() / d.r(), s.i() / d.r())
+            } else {
+                s.over(d)
+            };
+            return;
+        }
+        let d = a[(k + 1, k)];
+        let p = a[(k, k)].over(self.c(d));
+        let q = a[(k + 1, k + 1)].over(d);
+        let det = p * q - T::ONE;
+        let (s, t) = (s.over(self.c(d)), x[k + 1].over(d));
+        x[k] = (q * s - t).over(det);
+        x[k + 1] = (p * t - s).over(det);
+    }
+
+    /// Where the blocks of `d` start.
+    fn blocks(&self) -> impl Iterator<Item = usize> {
+        let mut inside = false;
+        (0..self.piv.len()).filter(move |&k| {
+            inside = self.piv[k] < 0 && !inside;
+            inside || self.piv[k] > 0
+        })
+    }
+
+    /// `d^-1 @ b` in place of `b`.
+    fn divide(&self, b: &mut Mat<T>) {
+        for j in 0..b.n {
+            let x = b.col_mut(j);
+            self.blocks().for_each(|k| self.divide_block(x, k));
+        }
+    }
+
+    /// The rows that the block of `d` at `k` interchanged.
+    fn swapped(&self, k: usize) -> (usize, usize) {
+        let row = k + usize::from(self.piv[k] < 0);
+        (row, self.piv[k].unsigned_abs() as usize - 1)
+    }
+
+    /// `p^T @ b` in place of `b`, or `p @ b` if `back`.
+    fn interchange(&self, b: &mut Mat<T>, back: bool) {
+        let mut swaps: Vec<_> = self.blocks().map(|k| self.swapped(k)).collect();
+        if back {
+            swaps.reverse();
+        }
+        for j in 0..b.n {
+            let x = b.col_mut(j);
+            swaps.iter().for_each(|&(i, k)| x.swap(i, k));
+        }
+    }
+
+    /// `l` with the interchanges of all rows, which LAPACK leaves out of the columns before them, and a unit diagonal
+    /// that is not there.
+    fn whole(&self) -> Mat<T> {
+        let mut l = self.a.clone();
+        for k in self.blocks() {
+            if self.piv[k] < 0 {
+                l[(k + 1, k)] = T::ZERO;
+            }
+            let (i, p) = self.swapped(k);
+            l.swap_rows(i, p, 0..k);
+        }
+        l
+    }
+
+    /// The inverse, in the lower triangle, for the triangle that is stored here.
+    fn inverse(&self) -> Mat<T> {
+        let x = trtri(&self.whole(), true, true);
+        let mut y = x.clone();
+        // A block of order 2 fills in one element above the diagonal, which `mul_triangles` would not look at.
+        self.divide(&mut y);
+        let mut b = mul(&x, self.adjoint(), &y, Trans::No);
+        self.interchange(&mut b, true);
+        let mut b = b.t();
+        self.interchange(&mut b, true);
+        b.t()
+    }
+
     /// `a^-1 @ b` in place of `b`, whose rows are in the order of the triangle that was given.
     fn solve(&self, lower: bool, b: &mut Mat<T>) {
         let (a, n) = (&self.a, self.a.n);
+        if n >= BLOCKED && b.n >= BLOCKED {
+            let turn = |b: &mut Mat<T>| {
+                if !lower {
+                    (0..b.n).for_each(|j| b.col_mut(j).reverse());
+                }
+            };
+            let l = self.whole();
+            turn(b);
+            self.interchange(b, false);
+            solve(&l, part(true, Trans::No, true), false, b);
+            self.divide(b);
+            solve(&l, part(true, self.adjoint(), true), false, b);
+            self.interchange(b, true);
+            return turn(b);
+        }
         for j in 0..b.n {
             let x = b.col_mut(j);
             if !lower {
@@ -119,25 +229,14 @@ impl<T: Element> Factors<T> {
                     x.swap(k, self.piv[k] as usize - 1);
                     let t = x[k];
                     blas::axpy(-t, &a.col(k)[k + 1..], &mut x[k + 1..]);
-                    x[k] = if self.hermitian {
-                        let d = a[(k, k)].r();
-                        T::round(t.r() / d, t.i() / d)
-                    } else {
-                        t.over(a[(k, k)])
-                    };
+                    self.divide_block(x, k);
                     k += 1;
                 } else {
                     x.swap(k + 1, (-self.piv[k]) as usize - 1);
                     let (s, t) = (x[k], x[k + 1]);
                     blas::axpy(-s, &a.col(k)[k + 2..], &mut x[k + 2..]);
                     blas::axpy(-t, &a.col(k + 1)[k + 2..], &mut x[k + 2..]);
-                    let d = a[(k + 1, k)];
-                    let p = a[(k, k)].over(self.c(d));
-                    let q = a[(k + 1, k + 1)].over(d);
-                    let det = p * q - T::ONE;
-                    let (s, t) = (s.over(self.c(d)), t.over(d));
-                    x[k] = (q * s - t).over(det);
-                    x[k + 1] = (p * t - s).over(det);
+                    self.divide_block(x, k);
                     k += 2;
                 }
             }
@@ -398,11 +497,29 @@ fn sytrd<T: Element>(a: &mut Mat<T>) -> (Vec<f64>, Vec<f64>, Vec<T>) {
 
 /// `y = a[from.., from..] @ x` for the lower triangle of a Hermitian matrix.
 fn symmetric_times<T: Element>(a: &Mat<T>, from: usize, x: &[T], y: &mut [T]) {
-    for j in 0..x.len() {
-        let col = &a.col(from + j)[from + j..];
-        y[j] += x[j].times(col[0].r()) + blas::dotc(&col[1..], &x[j + 1..]);
-        blas::axpy(x[j], &col[1..], &mut y[j + 1..]);
-    }
+    let n = x.len();
+    let columns = |cols: std::ops::Range<usize>, y: &mut [T]| {
+        for j in cols {
+            let col = &a.col(from + j)[from + j..];
+            y[j] += x[j].times(col[0].r()) + blas::dotc(&col[1..], &x[j + 1..]);
+            blas::axpy(x[j], &col[1..], &mut y[j + 1..]);
+        }
+    };
+    threaded(n * n / 2, |many| {
+        if !many {
+            return columns(0..n, y);
+        }
+        // Parts of about the same number of elements, always as many, so that the threads do not change the result.
+        const PARTS: usize = 8;
+        let start = |i: usize| n - (n as f64 * (1.0 - i as f64 / PARTS as f64).sqrt()) as usize;
+        let part = |i| {
+            let mut y = vec![T::ZERO; n];
+            columns(start(i)..start(i + 1), &mut y);
+            y
+        };
+        let parts: Vec<Vec<T>> = (0..PARTS).into_par_iter().map(part).collect();
+        parts.iter().for_each(|x| blas::axpy(T::ONE, x, y));
+    });
 }
 
 /// The matrix of the standard problem for `a @ x = w b @ x` (1), `a @ b @ x = w x` (2) or `b @ a @ x = w x` (3), in place of
@@ -612,8 +729,8 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             let mut a = args.square::<T>(0)?;
             let info = f.zero(lower);
             if info == 0 {
-                let mut x = Mat::eye(a.n, a.n);
-                f.solve(lower, &mut x);
+                let x = f.inverse();
+                let mut x = if lower { x } else { flip(x) };
                 if hermitian {
                     (0..a.n).for_each(|i| x[(i, i)] = T::of(x[(i, i)].r()));
                 }
