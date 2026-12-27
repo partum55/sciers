@@ -36,6 +36,8 @@
 //! - **The bindings** are one function that passes names, numbers and arrays on.
 //! - **The tests** call each name of `FAMILIES` with random arguments and compare with SciPy: `tests/test_linalg_blas.py`.
 
+pub(super) use level3::with_op;
+
 mod element;
 pub(super) mod level1;
 mod level2;
@@ -55,7 +57,7 @@ pub use level3::{Matrix, Triangular, gemm, hemm, her2k, herk, symm, syr2k, syrk,
 
 /// `f`, compiled for the vector instructions of this processor.
 #[inline(always)]
-fn simd<R>(f: impl FnOnce() -> R) -> R {
+pub(super) fn simd<R>(f: impl FnOnce() -> R) -> R {
     faer::traits::pulp::Arch::new().dispatch(f)
 }
 

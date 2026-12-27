@@ -1,9 +1,16 @@
 //! General matrices, full, banded, tridiagonal and triangular: LU factorizations and what is computed from them, and
 //! norms.
 
+use faer::linalg::triangular_inverse::{
+    invert_lower_triangular, invert_unit_lower_triangular, invert_unit_upper_triangular,
+    invert_upper_triangular,
+};
+use faer::{MatMut, MatRef};
+
 use super::mat::{largest, lartg, mul, norm1_of, part, solve, transposed};
 use super::*;
 use crate::linalg::blas::{self, Storage, Triangle};
+use crate::par;
 
 /// The columns from which a factorization is split in two, so that products do the work.
 pub(super) const BLOCK: usize = 16;
@@ -274,24 +281,25 @@ pub(super) fn getrs<T: Element>(lu: &Mat<T>, piv: &[usize], op: Trans, b: &mut M
 /// The inverse of a triangle, which has no zero on its diagonal, and zeros in the other one.
 pub(super) fn trtri<T: Element>(a: &Mat<T>, lower: bool, unit: bool) -> Mat<T> {
     let n = a.n;
-    if n <= 2 * BLOCK {
+    let bad = |i| !unit && !T::ONE.over(a[(i, i)]).finite();
+    if n <= 16 || (0..n).any(bad) {
         let mut x = Mat::eye(n, n);
         solve(a, part(lower, Trans::No, unit), false, &mut x);
         return x.triangle(lower, unit);
     }
-    let half = n / 2;
-    let x = trtri(&a.sub(0..half, 0..half), lower, unit);
-    let y = trtri(&a.sub(half..n, half..n), lower, unit);
+    let fa = T::faer(&a.data);
+    let fa = MatRef::from_column_major_slice(&fa, n, n);
     let mut out = Mat::new(n, n);
-    let minus = |a: Mat<T>| a.map(|x| -x);
-    if lower {
-        out.put(half, 0, &minus(y.mul(&a.sub(half..n, 0..half)).mul(&x)));
-    } else {
-        out.put(0, half, &minus(x.mul(&a.sub(0..half, half..n)).mul(&y)));
-    }
-    out.put(0, 0, &x);
-    out.put(half, half, &y);
-    out
+    T::with_faer(&mut out.data, |x| {
+        let x = MatMut::from_column_major_slice_mut(x, n, n);
+        par::with(n, |par| match (lower, unit) {
+            (true, false) => invert_lower_triangular(x, fa, par),
+            (true, true) => invert_unit_lower_triangular(x, fa, par),
+            (false, false) => invert_upper_triangular(x, fa, par),
+            (false, true) => invert_unit_upper_triangular(x, fa, par),
+        });
+    });
+    out.triangle(lower, unit)
 }
 
 /// Pivots that count from `base`.
@@ -1007,13 +1015,18 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
             if inc < 0 {
                 steps.reverse();
             }
+            let mut swaps = Vec::with_capacity(steps.len());
             for (s, step) in steps.into_iter().enumerate() {
                 let row = size(k1 + step);
                 let at = off + first + s as i64 * inc;
                 let p = usize::try_from(at).ok().and_then(|at| piv.get(at));
                 let p = p.map_or(a.m, |&p| usize::try_from(p).unwrap_or(a.m));
                 fit(row < a.m && p < a.m)?;
-                a.swap_rows(row, p, 0..a.n);
+                swaps.push((row, p));
+            }
+            for j in 0..a.n {
+                let x = a.col_mut(j);
+                swaps.iter().for_each(|&(i, k)| x.swap(i, k));
             }
             out.like(args, 0, a)?
         }

@@ -3,8 +3,23 @@
 
 use std::ops::{Index, IndexMut, Range};
 
+use faer::linalg::matmul::triangular::{BlockStructure, matmul_with_conj};
+use faer::{Accum, MatMut, MatRef, Par};
+use rayon::prelude::*;
+
+use crate::field::Field;
 use crate::linalg::Trans;
-use crate::linalg::blas::{self, Element, Matrix, Triangular};
+use crate::linalg::blas::{self, Element, Matrix, Storage, Triangle, Triangular, with_op};
+use crate::par;
+
+/// `f` with whether to use threads, for work on that many numbers.
+pub(super) fn threaded<R: Send>(numbers: usize, f: impl FnOnce(bool) -> R + Send) -> R {
+    let order = if numbers >= 1 << 16 { usize::MAX } else { 0 };
+    par::with(order, |par| f(par != Par::Seq))
+}
+
+/// Columns for a thread to take at once.
+const COLUMNS: usize = 16;
 
 /// Numbers with their real quantities in double precision, whatever the precision of the elements is.
 pub(super) trait Num: Element {
@@ -212,13 +227,32 @@ impl<T: Element> Mat<T> {
         }
     }
 
+    /// The transpose, of whose elements `f` is taken.
+    fn turned(&self, f: impl Fn(T) -> T) -> Self {
+        // In tiles that stay in the cache.
+        const TILE: usize = 16;
+        let (m, n) = (self.m, self.n);
+        let mut out = Mat::new(n, m);
+        for j0 in (0..n).step_by(TILE) {
+            for i0 in (0..m).step_by(TILE) {
+                for j in j0..(j0 + TILE).min(n) {
+                    let from = &self.col(j)[i0..(i0 + TILE).min(m)];
+                    for (i, &x) in from.iter().enumerate() {
+                        out.data[(i0 + i) * n + j] = f(x);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn t(&self) -> Self {
-        Self::from_fn(self.n, self.m, |i, j| self[(j, i)])
+        self.turned(|x| x)
     }
 
     /// The adjoint.
     pub fn h(&self) -> Self {
-        Self::from_fn(self.n, self.m, |i, j| self[(j, i)].conj())
+        self.turned(T::conj)
     }
 
     /// The adjoint of the matrix with its rows and its columns in reverse.
@@ -230,24 +264,29 @@ impl<T: Element> Mat<T> {
 
     /// The other triangle filled from `lower` or the upper one.
     pub fn mirror(&self, lower: bool, conj: bool) -> Self {
-        Self::from_fn(self.n, self.n, |i, j| {
-            if i == j && conj {
-                T::of(self[(i, i)].r())
-            } else if (i >= j) == lower || i == j {
-                self[(i, j)]
-            } else {
-                self[(j, i)].conj_if(conj)
-            }
-        })
+        let mut out = self.turned(|x| x.conj_if(conj));
+        out.put_triangle(self, lower);
+        if conj {
+            (0..self.n).for_each(|i| out[(i, i)] = T::of(self[(i, i)].r()));
+        }
+        out
     }
 
     /// The triangle, or the trapezoid, with zeros in the other one.
     pub fn triangle(&self, lower: bool, unit: bool) -> Self {
-        Self::from_fn(self.m, self.n, |i, j| match i == j {
-            true if unit => T::ONE,
-            false if (i > j) != lower => T::ZERO,
-            _ => self[(i, j)],
-        })
+        let mut out = Mat::new(self.m, self.n);
+        for j in 0..self.n {
+            let diagonal = j.min(self.m);
+            let rows = match lower {
+                true => diagonal..self.m,
+                false => 0..(j + 1).min(self.m),
+            };
+            out.col_mut(j)[rows.clone()].copy_from_slice(&self.col(j)[rows]);
+            if unit && j < self.m {
+                out[(j, j)] = T::ONE;
+            }
+        }
+        out
     }
 
     /// Writes one triangle of `a`.
@@ -309,9 +348,57 @@ pub(super) fn mul<T: Element>(a: &Mat<T>, op_a: Trans, b: &Mat<T>, op_b: Trans) 
     c
 }
 
+/// The `lower` or the upper triangle of `op_a(a) @ op_b(b)`, with zeros in the other one, for square `a` and `b` of which
+/// only a triangle is looked at, the lower one if the `bool` next to it is true.
+pub(super) fn mul_triangles<T: Element>(
+    (a, lower_a, op_a): (&Mat<T>, bool, Trans),
+    (b, lower_b, op_b): (&Mat<T>, bool, Trans),
+    lower: bool,
+) -> Mat<T> {
+    let n = a.n;
+    let mut c = Mat::new(n, n);
+    if n == 0 {
+        return c;
+    }
+    let shape = |lower| match lower {
+        true => BlockStructure::TriangularLower,
+        false => BlockStructure::TriangularUpper,
+    };
+    let (fa, fb) = (T::faer(&a.data), T::faer(&b.data));
+    let (fa, conj_a) = with_op(op_a, MatRef::from_column_major_slice(&fa, n, n));
+    let (fb, conj_b) = with_op(op_b, MatRef::from_column_major_slice(&fb, n, n));
+    T::with_faer(&mut c.data, |c| {
+        par::with(n, |par| {
+            matmul_with_conj(
+                MatMut::from_column_major_slice_mut(c, n, n),
+                shape(lower),
+                Accum::Add,
+                fa,
+                shape(lower_a == (op_a == Trans::No)),
+                conj_a,
+                fb,
+                shape(lower_b == (op_b == Trans::No)),
+                conj_b,
+                <T::Faer as Field>::one(),
+                par,
+            );
+        });
+    });
+    // faer may write to the other triangle too: see `rank_k` of `blas`.
+    c.triangle(lower, false)
+}
+
 /// `op(a)^-1 @ b`, or `b @ op(a)^-1` if `right`, in place of `b`, for the triangle `part` of `a`.
 pub(super) fn solve<T: Element>(a: &Mat<T>, part: Triangular, right: bool, b: &mut Mat<T>) {
-    if b.m > 0 && b.n > 0 {
+    if !right && b.n == 1 && T::complex() && a.m == b.m && a.n == b.m {
+        // faer would need a copy of the whole triangle.
+        let shape = Triangle {
+            n: a.n,
+            lower: part.lower,
+            storage: Storage::Full,
+        };
+        blas::trsv(&a.data, shape, part.op, part.unit, &mut b.data);
+    } else if b.m > 0 && b.n > 0 {
         blas::trsm(T::ONE, a.view(), part, right, &mut b.data, b.m);
     }
 }
@@ -357,11 +444,18 @@ pub(super) fn reflect_left<T: Element>(
     if tau == T::ZERO {
         return;
     }
-    for j in cols {
-        let x = &mut a.col_mut(j)[i0..i0 + v.len()];
+    let m = a.m;
+    let one = |x: &mut [T]| {
+        let x = &mut x[i0..i0 + v.len()];
         let w = tau * blas::dotc(v, x);
         blas::axpy(-w, v, x);
-    }
+    };
+    let numbers = v.len() * cols.len();
+    let part = &mut a.data[cols.start * m..cols.end * m];
+    threaded(numbers, |many| match many {
+        true => (part.par_chunks_mut(m).with_min_len(COLUMNS)).for_each(one),
+        false => part.chunks_mut(m).for_each(one),
+    });
 }
 
 /// `a[rows, j0..] = a[rows, j0..] @ (1 - tau*v@v^H)`
@@ -375,13 +469,34 @@ pub(super) fn reflect_right<T: Element>(
     if tau == T::ZERO || rows.is_empty() {
         return;
     }
-    let mut w = vec![T::ZERO; rows.len()];
-    for (k, &v) in v.iter().enumerate() {
-        blas::axpy(v, &a.col(j0 + k)[rows.clone()], &mut w);
-    }
-    for (k, &v) in v.iter().enumerate() {
-        blas::axpy(-(tau * v.conj()), &w, &mut a.col_mut(j0 + k)[rows.clone()]);
-    }
+    let m = a.m;
+    let part = &mut a.data[j0 * m..(j0 + v.len()) * m];
+    let sum = |(v, a): (&[T], &[T])| {
+        let mut w = vec![T::ZERO; rows.len()];
+        for (&v, a) in v.iter().zip(a.chunks(m)) {
+            blas::axpy(v, &a[rows.clone()], &mut w);
+        }
+        w
+    };
+    let add = |w: &[T], v: T, a: &mut [T]| {
+        blas::axpy(-(tau * v.conj()), w, &mut a[rows.clone()]);
+    };
+    threaded(rows.len() * v.len(), |many| {
+        if !many {
+            let w = sum((v, part));
+            return (v.iter().zip(part.chunks_mut(m))).for_each(|(&v, a)| add(&w, v, a));
+        }
+        // In parts of the same size on any number of threads, so that their number does not change the result.
+        let parts: Vec<Vec<T>> = (v.par_chunks(4 * COLUMNS))
+            .zip(part.par_chunks(4 * COLUMNS * m))
+            .map(sum)
+            .collect();
+        let mut w = vec![T::ZERO; rows.len()];
+        parts.iter().for_each(|x| blas::axpy(T::ONE, x, &mut w));
+        (v.par_iter().zip(part.par_chunks_mut(m)))
+            .with_min_len(COLUMNS)
+            .for_each(|(&v, a)| add(&w, v, a));
+    });
 }
 
 /// `(c, s, r)` with `c*f + s*g = r` and `c*g - conj(s)*f = 0` for a real `c`: `lartg`.
