@@ -502,3 +502,12 @@ def test_interp1d_at_points_in_any_order(kind):
     ours = si.interp1d(x, y, kind, bounds_error=False, fill_value="extrapolate")(at)
     theirs = sp.interp1d(x, y, kind, bounds_error=False, fill_value="extrapolate")(at)
     np.testing.assert_allclose(ours.tolist(), theirs, rtol=1e-12)
+
+
+@pytest.mark.parametrize("mest", [0, 1, 4, 10, 60])
+def test_sproot_of_many_roots(mest):
+    x = np.linspace(0.1, 30, 200)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ours, theirs = (m.sproot(m.splrep(x, np.sin(4 * x)), mest) for m in (si, sp))
+    np.testing.assert_allclose(np.asarray(ours), theirs, rtol=1e-12)
