@@ -174,6 +174,8 @@ def test_random(name, family, code):
         copies = [np.array(a, order="K") if isinstance(a, np.ndarray) else a for a in args]
         want = getattr(_fblas, name)(*copies, **{k: np.array(v, order="K") if isinstance(v, np.ndarray) else v
                                                  for k, v in named.items()})
+        if name in ("crotg", "zrotg"):
+            want = (complex(want[0].real), want[1])  # SciPy never sets the imaginary part
         same(got, want, rtol)
 
 

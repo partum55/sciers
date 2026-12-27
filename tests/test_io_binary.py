@@ -4,6 +4,7 @@ import io
 import itertools
 import pathlib
 import struct
+import sys
 import warnings
 
 import numers as nm
@@ -147,7 +148,9 @@ def test_netcdf_same_bytes_as_scipy(version):
     for count in range(7):
         ours, theirs = made(so, version, count), made(sp, version, count)
         data = ours.fp.getvalue()
-        assert data == theirs.fp.getvalue()
+        if count < 2 or sys.version_info < (3, 14):
+            # There SciPy fills records that were not written with those before them.
+            assert data == theirs.fp.getvalue()
         same_netcdf(so.netcdf_file(io.BytesIO(data)), sp.netcdf_file(io.BytesIO(data)))
         # One more record of one variable: those of others are there too.
         f = so.netcdf_file(io.BytesIO(data), "a")
@@ -186,7 +189,7 @@ def test_netcdf_memory_map(tmp_path):
     path = tmp_path / "a.nc"
     path.write_bytes(content(1, 6))
     f = so.netcdf_file(path)
-    x = f.variables["v4"].data
+    x = f.variables["v0"].data  # bytes are always aligned, and so never copied
     with pytest.raises(RuntimeError, match="not writeable"):
         f.variables["v4"].assignValue(1)
     with pytest.warns(RuntimeWarning, match="Cannot close a netcdf_file"):
@@ -315,3 +318,11 @@ def test_fortran_records(tmp_path):
         so.FortranFile(io.BytesIO(bytes(8))).read_record("V0")
     with pytest.warns(UserWarning, match="not unsigned"):
         so.FortranFile(io.BytesIO(), header_dtype="i4")
+
+
+def test_netcdf_variable_that_is_never_written():
+    f = so.netcdf_file(io.BytesIO(), "w")
+    f.createDimension("x", 50_000)
+    f.createVariable("v", "f8", ("x",))
+    f.flush()
+    assert not so.netcdf_file(io.BytesIO(f.fp.getvalue())).variables["v"][:].any()

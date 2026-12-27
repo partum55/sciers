@@ -164,7 +164,8 @@ class netcdf_file(_Attributes):
         dtype = _nm.dtype(type)
         if (dtype.char, dtype.itemsize) not in _NUMBERS:
             raise ValueError(f"NetCDF 3 does not support type {dtype}")
-        data = _nm.empty([length or 0 for length in shape], dtype.newbyteorder("B"))
+        # Not `empty`: what is never written goes into the file too.
+        data = _nm.zeros([length or 0 for length in shape], dtype.newbyteorder("B"))
         char = "c" if type == "c" else dtype.char
         self.variables[name] = netcdf_variable(data, char, dtype.itemsize, shape, dimensions,
                                                maskandscale=self.maskandscale)
