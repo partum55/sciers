@@ -535,27 +535,30 @@ fn cholesky_of(a: &Array, lower: bool, clean: bool) -> Result<Array> {
         let mut out = Vec::with_capacity(av.len());
         par::with(n, |par| {
             for (s, a) in av.chunks_exact((n * n).max(1)).enumerate() {
-                let a: MatRef<'_, T> = view(a, n, n);
-                let l = Mat::from_fn(n, n, |i, j| match (i >= j, lower) {
-                    (false, _) => T::zero(),
-                    (true, true) => a[(i, j)],
-                    (true, false) => a[(j, i)].conj(),
-                });
+                let m: MatRef<'_, T> = view(a, n, n);
+                // Only the lower triangle counts.
+                let l = if lower { owned(m) } else { m.adjoint().to_owned() };
                 let l = factor::cholesky(l, par).map_err(|k| {
                     Error::LinAlg(format!(
                         "{k}-th leading minor of the array is not positive definite (slice {s})"
                     ))
                 })?;
-                let c = Mat::from_fn(n, n, |i, j| {
-                    if i == j || (i > j) == lower {
-                        if lower { l[(i, j)] } else { l[(j, i)].conj() }
-                    } else if clean {
-                        T::zero()
-                    } else {
-                        a[(i, j)]
+                let start = out.len();
+                push(&mut out, if lower { l.as_ref() } else { l.transpose() });
+                for (i, (c, a)) in (out[start..].chunks_exact_mut(n))
+                    .zip(a.chunks_exact(n))
+                    .enumerate()
+                {
+                    let (own, other) = if lower { (0..i + 1, i + 1..n) } else { (i..n, 0..i) };
+                    if !lower {
+                        c[own].iter_mut().for_each(|x| *x = x.conj());
                     }
-                });
-                push(&mut out, c.as_ref());
+                    if clean {
+                        c[other].fill(T::zero());
+                    } else {
+                        c[other.clone()].copy_from_slice(&a[other]);
+                    }
+                }
             }
             Ok(())
         })?;

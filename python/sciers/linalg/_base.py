@@ -323,9 +323,14 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     a = _nm.asarray(a)
     if check_finite:
         _linalg.check_finite(a)
-    if a.ndim == 1 and a.size and a.dtype.kind in "fc" and ord in (None, 2) and axis is None and not keepdims:
-        top = abs(a).max()
-        if 0 < top < _nm.inf:
-            wide = a.astype(complex if a.dtype.kind == "c" else float) / float(top)
-            return abs(a[:1]).dtype.type(float(top) * float(_nm.linalg.norm(wide)))
+    if (a.size and a.dtype.kind in "fc" and axis is None and not keepdims
+            and (ord is None or a.ndim == 1 and ord == 2 or a.ndim == 2 and ord == "fro")):
+        # As real numbers, of which numers has the fast loops.
+        wide = a.ravel(order="K").astype(complex if a.dtype.kind == "c" else float, copy=False).view(float)
+        result = float(_nm.linalg.norm(wide))
+        if not 1e-140 < result < 1e150:
+            top = float(abs(wide).max())
+            if 0 < top < _nm.inf:
+                result = top * float(_nm.linalg.norm(wide / top))
+        return a.real.dtype.type(result)
     return _nm.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
