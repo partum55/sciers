@@ -175,9 +175,25 @@ pub fn label_positions(labels: &Array, index: &Array) -> Result<Vec<Vec<usize>>>
     distinct.sort_unstable();
     distinct.dedup();
     let mut positions = vec![Vec::new(); distinct.len()];
-    for (i, label) in labels.iter().enumerate() {
-        if let Ok(k) = distinct.binary_search(label) {
-            positions[k].push(i);
+    // The place of each value among the distinct ones, by a table if they lie close together.
+    let low = distinct.first().copied().unwrap_or(0);
+    let span = distinct.last().map_or(0, |high| high - low + 1);
+    if span <= 1000 + labels.len() as i128 {
+        let mut table = vec![usize::MAX; span as usize];
+        for (k, x) in distinct.iter().enumerate() {
+            table[(x - low) as usize] = k;
+        }
+        for (i, label) in labels.iter().enumerate() {
+            let place = usize::try_from(label.wrapping_sub(low)).ok();
+            if let Some(p) = place.and_then(|p| positions.get_mut(*table.get(p)?)) {
+                p.push(i);
+            }
+        }
+    } else {
+        for (i, label) in labels.iter().enumerate() {
+            if let Ok(k) = distinct.binary_search(label) {
+                positions[k].push(i);
+            }
         }
     }
     Ok(index
@@ -228,13 +244,21 @@ pub fn grouped_order(input: &Array, groups: &[Vec<usize>]) -> Result<Vec<Option<
     Ok(groups
         .iter()
         .map(|group| {
-            let mut sorted = group.clone();
-            sorted.sort_by_key(|&i| key[i]);
-            let n = sorted.len();
-            (n > 0).then(|| Order {
-                min: sorted[0],
-                max: sorted[n - 1],
-                median: (sorted[(n - 1) / 2], sorted[n / 2]),
+            // As in the sorted group, where equal elements keep their order.
+            let by = |i: &usize| (key[*i], *i);
+            let mut rest = group.clone();
+            let n = rest.len();
+            (n > 0).then(|| {
+                let (lower, &mut high, _) = rest.select_nth_unstable_by_key(n / 2, by);
+                let low = match n % 2 {
+                    0 => lower.iter().copied().max_by_key(by).unwrap_or(high),
+                    _ => high,
+                };
+                Order {
+                    min: group.iter().copied().min_by_key(by).unwrap_or(high),
+                    max: group.iter().copied().max_by_key(by).unwrap_or(high),
+                    median: (low, high),
+                }
             })
         })
         .collect())

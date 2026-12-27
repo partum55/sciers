@@ -1,5 +1,7 @@
 //! Convolution and correlation of n-dimensional arrays, and deconvolution.
 
+use std::borrow::Cow;
+
 use numers::complex::conj;
 use numers::fft::{Norm, fftn, irfftn, rfftn};
 use numers::layout::Order;
@@ -80,7 +82,7 @@ const BLOCK: usize = 2048;
 
 /// Adds the convolution of the rows `x` and `h`, from element `s` on, to `out`.
 fn add_row<T: Elem>(out: &mut [T], x: &[T], h: &[T], s: usize) {
-    let block = |first: usize, out: &mut [T]| {
+    let sums = |first: usize, out: &mut [T]| {
         for (j, &h) in h.iter().enumerate() {
             let low = j.saturating_sub(s).max(first);
             let high = (x.len() + j).saturating_sub(s).min(first + out.len());
@@ -91,6 +93,12 @@ fn add_row<T: Elem>(out: &mut [T], x: &[T], h: &[T], s: usize) {
                     .for_each(|(o, &x)| o.add_product(x, h));
             }
         }
+    };
+    let block = |first, out: &mut [T]| {
+        par::simd(
+            #[inline(always)]
+            || sums(first, out),
+        );
     };
     // Threads are asked for only where there are blocks to share among them.
     let work = match out.len() > BLOCK {
@@ -218,10 +226,13 @@ macro_rules! with_elem {
     };
 }
 
-fn elements<T: Elem>(a: &Array) -> Result<Vec<T>> {
-    Ok(a.astype(T::DTYPE)?
-        .to_vec::<T>()
-        .expect("cast to this dtype"))
+/// The elements in row-major order, where they are if they are so already.
+fn elements<T: Elem>(a: &Array) -> Result<Cow<'_, [T]>> {
+    if let Some(x) = a.as_slice::<T>() {
+        return Ok(Cow::Borrowed(x));
+    }
+    let a = a.astype(T::DTYPE)?;
+    Ok(Cow::Owned(a.to_vec::<T>().expect("cast to this dtype")))
 }
 
 /// [`part`] of arrays, in the dtype of their product.

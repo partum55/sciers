@@ -32,6 +32,8 @@ pub use measure::*;
 pub(crate) use morphology::Neighbors;
 pub use morphology::{Morphology, binary_dilation, binary_erosion, generate_binary_structure};
 
+use std::borrow::Cow;
+
 use numers::{Array, DType, Error, Result};
 
 /// How an array is continued beyond its edges, shown here for the values `abcd`.
@@ -118,14 +120,17 @@ pub(crate) fn supported(dtype: DType) -> Result<()> {
     Ok(())
 }
 
-/// The elements of a real array as `f64`, in row-major order.
-pub(crate) fn load(a: &Array) -> Result<Vec<f64>> {
+/// The elements of a real array as `f64`, in row-major order: where they are, if they are so already.
+pub(crate) fn load(a: &Array) -> Result<Cow<'_, [f64]>> {
     if a.dtype().is_complex() {
         return Err(Error::Type("Complex type not supported".into()));
     }
     supported(a.dtype())?;
+    if let Some(x) = a.as_slice::<f64>() {
+        return Ok(Cow::Borrowed(x));
+    }
     let a = a.astype(DType::F64)?;
-    Ok(a.to_vec::<f64>().expect("cast to f64"))
+    Ok(Cow::Owned(a.to_vec::<f64>().expect("cast to f64")))
 }
 
 /// Which elements of a real array are not zero.
