@@ -16,6 +16,10 @@ All notable changes to this project will be documented in this file.
   `linalg.interpolative`.
 - `integrate`: `odeint`, `ode` and `complex_ode` with all their integrators, `LSODA`, `solve_bvp`, `quad_vec`, `cubature`,
   `lebedev_rule`, `weight=` of `quad`, and solver classes of your own in `solve_ivp`.
+- `linalg.lapack` with all 623 functions of LAPACK that SciPy has, and `linalg.get_lapack_funcs`. With it sciers has every
+  public function of SciPy 1.18 that is not deprecated.
+- Changed: `solve_ivp` raises a `TypeError` for complex values of `fun` with a real `y0`; before, it dropped the imaginary
+  part.
 
 ## [0.4.0] - 2026-12-26
 
