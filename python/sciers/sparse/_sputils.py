@@ -35,7 +35,7 @@ copy_if_needed = None
 
 def _prune_array(array):
     """A copy of ``array`` if it is a view of less than half of a larger one."""
-    if array.base is not None and array.size < array.base.size // 2:
+    if array.size < getattr(array.base, "size", 0) // 2:  # the owner of a foreign buffer has no size
         return array.copy()
     return array
 
@@ -181,26 +181,24 @@ def safely_cast_index_arrays(A, idx_dtype=np.int32, msg=""):
                         'DOK and LIL have dict and list, not array.')
 
 
+_INT32 = np.dtype(np.int32)
+
+
 def get_index_dtype(arrays=(), maxval=None, check_contents=False):
     """Based on input (integer) arrays `a`, determine a suitable index data type that can hold the data..."""
-    # not using intc directly due to misinteractions with pythran
-    if np.intc().itemsize != 4:
+    # Every small operation comes here several times, so that numbers of Python do, not int32 scalars.
+    int32min, int32max = -2**31, 2**31 - 1
+
+    if maxval is not None and maxval > int32max:
+        np.int64(maxval)  # raises OverflowError for larger ones
         return np.int64
-
-    int32min = np.int32(np.iinfo(np.int32).min)
-    int32max = np.int32(np.iinfo(np.int32).max)
-
-    if maxval is not None:
-        maxval = np.int64(maxval)
-        if maxval > int32max:
-            return np.int64
 
     if hasattr(arrays, 'dtype'):
         arrays = (arrays,)
 
     for arr in arrays:
         arr = np.asarray(arr)
-        if not np.can_cast(arr.dtype, np.int32):
+        if arr.dtype != _INT32 and not np.can_cast(arr.dtype, np.int32):
             if check_contents:
                 if arr.size == 0:
                     # a bigger type not needed

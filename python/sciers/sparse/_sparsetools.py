@@ -172,6 +172,8 @@ def csr_sum_duplicates(M, N, ap, aj, ax):
 
 
 def csr_eliminate_zeros(M, N, ap, aj, ax):
+    if ax.all():
+        return
     _put(_s.eliminate_zeros(_m(M, N, ap, aj, ax)), ap, aj, ax)
 
 

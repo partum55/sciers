@@ -18,12 +18,20 @@ All notable changes to this project will be documented in this file.
   `medfilt2d`, `order_filter`, direct `convolve` and `correlate`, elements and rows of sparse arrays, and `chebyshev` and `minkowski`
   are up to 30 times as fast.
 - `stats`: the methods of distributions with numbers as parameters give their values in one pass, 3 to 6 times as fast for
-  small arrays. Summary statistics no longer copy contiguous input.
+  small arrays. Summary statistics no longer copy contiguous input. Discrete distributions compute each value once for arrays
+  with many equal numbers, and `qmc.Halton` divides 32-bit numbers.
+- `optimize.quadratic_assignment` of small matrices is up to 100 times as fast, `interpolate.sproot` stops at the number of roots asked
+  for, and `RBFInterpolator`, `integrate.simpson`, `trapezoid` and `romb`, `signal.lfilter` without feedback, `upfirdn`, `sepfir2d`,
+  `peak_prominences`, small sparse arrays and `fft.next_fast_len` cost a fraction of what they did.
 
 ### Fixed
 
 - `special`: Bessel functions at the largest and smallest numbers. `i0`, `i1` and `iv` at 1e308 were 0 and are infinite, `y0`, `y1`,
   `k0` and `kv` at 5e-324 were NaN, `i0e`, `i1e`, `ive`, `k0e` and `k1e` at 1e308 were 0. `airy` far from 0 had lost up to three digits.
+- `signal.lfilter` with a single coefficient in `a`: a NaN or an infinity in the signal no longer spoils all of the output after it,
+  as in SciPy.
+- Small factorizations inside `linalg.qz`, `ordqz`, `solve_continuous_are`, `sparse.linalg.eigsh`, `gmres` and `optimize.minimize`
+  (`COBYLA`, `COBYQA`) ran on a second pool of threads, which `SCIERS_NUM_THREADS` did not limit and which a process has not after `fork`.
 
 ## [0.5.1] - 2026-12-27
 
