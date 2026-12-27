@@ -1271,6 +1271,32 @@ def out(x, _out=out):
     return triangulations[id(x)] if id(x) in triangulations and triangulations[id(x)]._ours is x else _out(x)
 
 
+# integrate: the solvers of ordinary differential equations.
+sciers.integrate._ode.ODEintWarning = sciers.integrate.ODEintWarning = scipy.integrate.ODEintWarning
+for name in ("ode", "complex_ode"):
+    setattr(scipy.integrate, name, proxied(getattr(sciers.integrate, name), getattr(scipy.integrate, name)))
+wrapped = solver(sciers.integrate.LSODA)
+SOLVERS[wrapped] = sciers.integrate.LSODA
+scipy.integrate.LSODA = wrapped
+
+
+def quad_vec(func, *args, _theirs=scipy.integrate.quad_vec, **kwargs):
+    """As ``brute``: the function may go to other processes."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) not in (1, map) else func, *args, **kwargs)
+
+
+quad_vec.from_sciers = True
+xp_capabilities_table[quad_vec] = xp_capabilities_table[scipy.integrate.quad_vec]
+scipy.integrate.quad_vec = quad_vec
+
+
+def out(x, _out=out):
+    """The results of ``quad_vec`` and ``cubature`` are neither dicts nor tuples."""
+    if isinstance(x, (types.SimpleNamespace, sciers.integrate._vec.CubatureResult, sciers.integrate._vec.CubatureRegion)):
+        return type(x)(**{k: out(v) for k, v in vars(x).items()})
+    return _out(x)
+
+
 # -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
 # Lane B of the last batch adds its stand-ins here, above the next heading.
 import sciers.constants

@@ -416,12 +416,16 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
 | SciPy | Rust (`sciers::integrate`) | Python (`sciers.integrate`) |
 | --- | --- | --- |
 | `trapezoid`, `cumulative_trapezoid`, `simpson`, `cumulative_simpson`, `romb`, `newton_cotes`, `fixed_quad` | the same | yes |
-| `quad` (without `weight=`) | `quad` | yes |
+| `quad` | `quad`, with `weight=` `quad_weight` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
-| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
+| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, `LSODA`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity`; classes of your own | `solve_ivp`, `OdeSolver` | yes |
+| `odeint` | `odeint`, `Lsoda` | yes |
+| `ode`, `complex_ode` with `vode`, `zvode`, `lsoda`, `dopri5`, `dop853` | `Vode`, `Lsoda`, `dopri` | yes |
+| `solve_bvp` | `solve_bvp` | yes |
+| `quad_vec`, `cubature`, `lebedev_rule` | the same | yes |
 | `tanhsinh`, `nsum` | `tanhsinh`, `nsum` | yes |
 
-`quad` and the solvers take the steps that SciPy takes, but for rounding.
+`quad` and the solvers take the steps that SciPy takes, but for rounding. `lsoda` and `vode` take about as many.
 
 ### Differences
 
@@ -434,9 +438,31 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
   so a `fun` that is not vectorized can be called another number of times (`nfev` does not count these calls). Sparse
   matrices are those of `sciers.sparse`, factorized by its `splu`.
 
+- **`vode` with a Newton iteration** needs as many steps as `zvode`. That of SciPy 1.18.1 needs up to hundreds of times as
+  many calls on stiff problems, and fails on some with an `nsteps` that is enough for `zvode`.
+- **`jac` of `ode`** gets the arguments of `set_jac_params`; SciPy gives it those of `set_f_params` in `vode` and `lsoda`.
+- **`integrate` to the current `t`** changes nothing; `dopri5` and `dop853` of SciPy call this an error.
+- **`min_step` and `hmin`** hold for `lsoda`, `odeint` and `LSODA`; SciPy does not pass them on. `tcrit` also holds if `t`
+  decreases, and `first_step` takes the sign of the direction.
+- **A NaN from the function** ends `lsoda`, `odeint` and `LSODA` with an error; SciPy calls it success. The rows of
+  `odeint` that were not reached are NaN, where SciPy leaves what was in the memory.
+- **`LSODA` ends** if 100 steps in a row are too short to change `t`; SciPy goes on for ever.
+- **Tolerances with one value per element** also work for `dopri5` and `dop853`, and functions with a wrong number of
+  values are an error there.
+- **`dop853` of `ode`** shortens the step after one that failed by as much as the error asks for, as the Fortran code
+  does. SciPy 1.18.1 always shortens it by the full `dfactor`, so its number of calls and its error differ.
+- **Complex values of a function of real `y`** are a `TypeError` in all solvers. SciPy's `RK45`, `RK23`, `DOP853`, `Radau`,
+  `BDF` and `solve_bvp` drop the imaginary part with a warning.
+- **`quad_vec` with `points`** uses them also if `b < a`.
+- **`cubature` from minus infinity to a number** is right: SciPy 1.18.1 integrates `f(-x)`. The imaginary part of complex
+  values stays, and an integral that is NaN or infinite has the status `"not_converged"`.
+- **`quad` with `weight=`** adds up in another order than QUADPACK, so results differ in the last bits: one test of SciPy's
+  Mathieu functions wants an integral of `8.6e-7` of a function around 1 to 10 digits, which is less than rounding.
+- **`quad` with `weight="cos"`, frequency 0** and an infinite limit starts at the other limit; QUADPACK starts at 0.
+
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature` and `lebedev_rule`.
+`LowLevelCallable` in `quad`; objects as the `rule` of `cubature`, whose classes are private in SciPy.
 
 ## `differentiate`, and the elementwise solvers
 

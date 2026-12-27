@@ -46,6 +46,8 @@ pub enum QuadStatus {
     NoConvergence,
     /// The integral is infinite, or converges slowly.
     Divergent,
+    /// The function behaves badly within some of the cycles of an oscillating weight.
+    BadCycles,
 }
 
 /// The intervals that [`quad`] ended with. If the function was integrated to infinity, they are
@@ -62,7 +64,7 @@ pub struct Subdivision {
     pub errors: Vec<f64>,
     /// The intervals, first the one with the largest error, as far as they were sorted.
     pub order: Vec<usize>,
-    /// With `points`, how often each interval was halved.
+    /// With `points` or an oscillating weight, how often each interval was halved.
     pub levels: Vec<usize>,
     /// With `points`, which of the first intervals had an error that was not to be trusted.
     pub suspect: Vec<bool>,
@@ -81,19 +83,21 @@ pub struct Quad {
     pub status: QuadStatus,
     /// The intervals it ended with.
     pub intervals: Subdivision,
+    /// With an oscillating weight and infinite limits, how the integral over each cycle ended.
+    pub cycles: Vec<QuadStatus>,
 }
 
-const EPS: f64 = f64::EPSILON;
-const TINY: f64 = f64::MIN_POSITIVE;
-const HUGE: f64 = f64::MAX;
+pub(super) const EPS: f64 = f64::EPSILON;
+pub(super) const TINY: f64 = f64::MIN_POSITIVE;
+pub(super) const HUGE: f64 = f64::MAX;
 
 /// An integral over an interval, its error, the integral of the magnitude, and that of the
 /// distance from the mean.
-struct Estimate {
-    value: f64,
-    error: f64,
-    abs: f64,
-    spread: f64,
+pub(super) struct Estimate {
+    pub value: f64,
+    pub error: f64,
+    pub abs: f64,
+    pub spread: f64,
 }
 
 /// The estimate from the sums of a rule and of the rule inside it, times half the length.
@@ -114,59 +118,115 @@ fn estimate(outer: f64, inner: f64, abs: f64, spread: f64, half: f64) -> Estimat
     }
 }
 
+/// The points of the Gauss-Kronrod rule with 21 points on one side of the middle, and their weights,
+/// with that of the middle.
+const X21: [f64; 10] = [
+    0.995657163025808080735527280689003,
+    0.973906528517171720077964012084452,
+    0.930157491355708226001207180059508,
+    0.865063366688984510732096688423493,
+    0.780817726586416897063717578345042,
+    0.679409568299024406234327365114874,
+    0.562757134668604683339000099272694,
+    0.433395394129247190799265943165784,
+    0.294392862701460198131126603103866,
+    0.14887433898163121088482600112972,
+];
+const W21: [f64; 11] = [
+    0.011694638867371874278064396062192,
+    0.03255816230796472747881897245939,
+    0.05475589657435199603138130024458,
+    0.07503967481091995276704314091619,
+    0.093125454583697605535065465083366,
+    0.109387158802297641899210590325805,
+    0.123491976262065851077958109585166,
+    0.134709217311473325928054001771707,
+    0.142775938577060080797094273138717,
+    0.147739104901338491374841515972068,
+    0.149445554002916905664936468389821,
+];
+/// Of the points with an odd index.
+const INNER21: [f64; 5] = [
+    0.066671344308688137593568809893332,
+    0.149451349150580593145871339198170,
+    0.219086362515982043995534934228163,
+    0.269266719309996355091226921569469,
+    0.295524224714752870173815619188769,
+];
+
+/// Those of the rule with 15 points.
+const X15: [f64; 7] = [
+    0.991455371120812639206854697526329,
+    0.949107912342758524526189684047851,
+    0.864864423359769072789712788640926,
+    0.741531185599394439863864773280788,
+    0.58608723546769113029414483825873,
+    0.405845151377397166906606412076961,
+    0.207784955007898467600689403773245,
+];
+const W15: [f64; 8] = [
+    0.022935322010529224963732008058970,
+    0.063092092629978553290700663189204,
+    0.104790010322250183839876322541518,
+    0.140653259715525918745189590510238,
+    0.16900472663926790282658342659855,
+    0.190350578064785409913256402421014,
+    0.204432940075298892414161999234649,
+    0.209482141084727828012999174891714,
+];
+/// Of the points with an odd index, and of the middle.
+const INNER15: [f64; 4] = [
+    0.129484966168869693270611432679082,
+    0.27970539148927666790146777142378,
+    0.381830050505118944950369775488975,
+    0.417959183673469387755102040816327,
+];
+
+/// The points of the Gauss-Kronrod rule with 21 or 15 points on `[-1, 1]`, each with its weight and
+/// that in the rule inside it.
+pub(super) fn kronrod(points: usize) -> Vec<[f64; 3]> {
+    let (x, w, inner): (&[f64], &[f64], &[f64]) = match points {
+        21 => (&X21, &W21, &INNER21),
+        _ => (&X15, &W15, &INNER15),
+    };
+    let side = x
+        .iter()
+        .chain(&[0.0])
+        .zip(w)
+        .enumerate()
+        .map(|(i, (&x, &w))| {
+            let inner = if i % 2 == 1 { inner.get(i / 2) } else { None };
+            [x, w, inner.copied().unwrap_or(0.0)]
+        });
+    let mut all: Vec<_> = side.collect();
+    let other = all[..x.len()]
+        .iter()
+        .rev()
+        .map(|&[x, w, inner]| [-x, w, inner]);
+    all.extend(other.collect::<Vec<_>>());
+    all
+}
+
 /// The 21-point Gauss-Kronrod rule (`dqk21`).
 fn kronrod21(f: &mut dyn FnMut(f64) -> Result<f64>, a: f64, b: f64) -> Result<Estimate> {
-    const X: [f64; 10] = [
-        0.995657163025808080735527280689003,
-        0.973906528517171720077964012084452,
-        0.930157491355708226001207180059508,
-        0.865063366688984510732096688423493,
-        0.780817726586416897063717578345042,
-        0.679409568299024406234327365114874,
-        0.562757134668604683339000099272694,
-        0.433395394129247190799265943165784,
-        0.294392862701460198131126603103866,
-        0.14887433898163121088482600112972,
-    ];
-    const W: [f64; 11] = [
-        0.011694638867371874278064396062192,
-        0.03255816230796472747881897245939,
-        0.05475589657435199603138130024458,
-        0.07503967481091995276704314091619,
-        0.093125454583697605535065465083366,
-        0.109387158802297641899210590325805,
-        0.123491976262065851077958109585166,
-        0.134709217311473325928054001771707,
-        0.142775938577060080797094273138717,
-        0.147739104901338491374841515972068,
-        0.149445554002916905664936468389821,
-    ];
-    /// Of the points with an odd index.
-    const INNER: [f64; 5] = [
-        0.066671344308688137593568809893332,
-        0.149451349150580593145871339198170,
-        0.219086362515982043995534934228163,
-        0.269266719309996355091226921569469,
-        0.295524224714752870173815619188769,
-    ];
     let (centre, half) = (0.5 * (a + b), 0.5 * (b - a));
     let middle = f(centre)?;
-    let (mut inner, mut outer) = (0.0, W[10] * middle);
+    let (mut inner, mut outer) = (0.0, W21[10] * middle);
     let mut abs = outer.abs();
     let mut at = [(0.0, 0.0); 10];
     for j in [1, 3, 5, 7, 9, 0, 2, 4, 6, 8] {
-        let d = half * X[j];
+        let d = half * X21[j];
         let (y1, y2) = (f(centre - d)?, f(centre + d)?);
         at[j] = (y1, y2);
         if j % 2 == 1 {
-            inner += INNER[j / 2] * (y1 + y2);
+            inner += INNER21[j / 2] * (y1 + y2);
         }
-        outer += W[j] * (y1 + y2);
-        abs += W[j] * (y1.abs() + y2.abs());
+        outer += W21[j] * (y1 + y2);
+        abs += W21[j] * (y1.abs() + y2.abs());
     }
     let mean = outer * 0.5;
-    let mut spread = W[10] * (middle - mean).abs();
-    for (w, (y1, y2)) in W.iter().zip(at) {
+    let mut spread = W21[10] * (middle - mean).abs();
+    for (w, (y1, y2)) in W21.iter().zip(at) {
         spread += w * ((y1 - mean).abs() + (y2 - mean).abs());
     }
     Ok(estimate(outer, inner, abs, spread, half))
@@ -180,85 +240,54 @@ enum Infinite {
     Both,
 }
 
-/// The 15-point rule on the part `a` to `b` of `(0, 1]`, onto which the infinite interval from
-/// `bound` is mapped (`dqk15i`).
-fn kronrod15(
-    f: &mut dyn FnMut(f64) -> Result<f64>,
-    bound: f64,
-    way: Infinite,
-    a: f64,
-    b: f64,
-) -> Result<Estimate> {
-    const X: [f64; 7] = [
-        0.991455371120812639206854697526329,
-        0.949107912342758524526189684047851,
-        0.864864423359769072789712788640926,
-        0.741531185599394439863864773280788,
-        0.58608723546769113029414483825873,
-        0.405845151377397166906606412076961,
-        0.207784955007898467600689403773245,
-    ];
-    const W: [f64; 8] = [
-        0.022935322010529224963732008058970,
-        0.063092092629978553290700663189204,
-        0.104790010322250183839876322541518,
-        0.140653259715525918745189590510238,
-        0.16900472663926790282658342659855,
-        0.190350578064785409913256402421014,
-        0.204432940075298892414161999234649,
-        0.209482141084727828012999174891714,
-    ];
-    /// Of the points with an odd index, and of the middle.
-    const INNER: [f64; 4] = [
-        0.129484966168869693270611432679082,
-        0.27970539148927666790146777142378,
-        0.381830050505118944950369775488975,
-        0.417959183673469387755102040816327,
-    ];
+/// `f` on `(0, 1]`, onto which the infinite interval from `bound` is mapped.
+fn mapped(f: &mut dyn FnMut(f64) -> Result<f64>, bound: f64, way: Infinite, t: f64) -> Result<f64> {
     let sign = if way == Infinite::Down { -1.0 } else { 1.0 };
-    let mut at = |t: f64| {
-        let x = bound + sign * (1.0 - t) / t;
-        let mut y = f(x)?;
-        if way == Infinite::Both {
-            y += f(-x)?;
-        }
-        Ok::<f64, numers::Error>(y / t / t)
-    };
+    let x = bound + sign * (1.0 - t) / t;
+    let mut y = f(x)?;
+    if way == Infinite::Both {
+        y += f(-x)?;
+    }
+    Ok(y / t / t)
+}
+
+/// The 15-point rule (`dqk15i`, `dqk15w`).
+pub(super) fn kronrod15(f: &mut dyn FnMut(f64) -> Result<f64>, a: f64, b: f64) -> Result<Estimate> {
     let (centre, half) = (0.5 * (a + b), 0.5 * (b - a));
-    let middle = at(centre)?;
-    let (mut inner, mut outer) = (INNER[3] * middle, W[7] * middle);
+    let middle = f(centre)?;
+    let (mut inner, mut outer) = (INNER15[3] * middle, W15[7] * middle);
     let mut abs = outer.abs();
     let mut values = [(0.0, 0.0); 7];
     for j in 0..7 {
-        let d = half * X[j];
-        let (y1, y2) = (at(centre - d)?, at(centre + d)?);
+        let d = half * X15[j];
+        let (y1, y2) = (f(centre - d)?, f(centre + d)?);
         values[j] = (y1, y2);
         if j % 2 == 1 {
-            inner += INNER[j / 2] * (y1 + y2);
+            inner += INNER15[j / 2] * (y1 + y2);
         }
-        outer += W[j] * (y1 + y2);
-        abs += W[j] * (y1.abs() + y2.abs());
+        outer += W15[j] * (y1 + y2);
+        abs += W15[j] * (y1.abs() + y2.abs());
     }
     let mean = outer * 0.5;
-    let mut spread = W[7] * (middle - mean).abs();
-    for (w, (y1, y2)) in W.iter().zip(values) {
+    let mut spread = W15[7] * (middle - mean).abs();
+    for (w, (y1, y2)) in W15.iter().zip(values) {
         spread += w * ((y1 - mean).abs() + (y2 - mean).abs());
     }
     Ok(estimate(outer, inner, abs, spread, half))
 }
 
 /// Wynn's epsilon algorithm, which finds the limit of a sequence from its first members (`dqelg`).
-struct Extrapolation {
+pub(super) struct Extrapolation {
     /// How many elements of the table count.
-    n: usize,
+    pub n: usize,
     /// The last diagonals of the epsilon table, from index 1 on.
-    table: [f64; 53],
+    pub table: [f64; 53],
     last: [f64; 3],
     calls: usize,
 }
 
 impl Extrapolation {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Extrapolation {
             n: 0,
             table: [0.0; 53],
@@ -267,13 +296,13 @@ impl Extrapolation {
         }
     }
 
-    fn push(&mut self, x: f64) {
+    pub fn push(&mut self, x: f64) {
         self.n += 1;
         self.table[self.n] = x;
     }
 
     /// The limit and its error.
-    fn limit(&mut self) -> (f64, f64) {
+    pub fn limit(&mut self) -> (f64, f64) {
         const MOST: usize = 50;
         self.calls += 1;
         let t = &mut self.table;
@@ -345,24 +374,51 @@ impl Extrapolation {
 }
 
 /// The intervals, sorted by error as far as needed.
-struct Intervals {
-    all: Subdivision,
+pub(super) struct Intervals {
+    pub all: Subdivision,
     limit: usize,
     /// The interval to halve next, which is `order[rank]`.
-    worst: usize,
+    pub worst: usize,
     rank: usize,
 }
 
 impl Intervals {
-    fn push(&mut self, a: f64, b: f64, value: f64, error: f64) {
+    pub fn new(limit: usize) -> Self {
+        Intervals {
+            all: Subdivision::default(),
+            limit,
+            worst: 0,
+            rank: 0,
+        }
+    }
+
+    pub fn push(&mut self, a: f64, b: f64, value: f64, error: f64) {
         self.all.a.push(a);
         self.all.b.push(b);
         self.all.values.push(value);
         self.all.errors.push(error);
     }
 
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.all.a.len()
+    }
+
+    /// Replaces interval `i` by its parts: the one with the larger error stays in its place.
+    pub fn divide(
+        &mut self,
+        i: usize,
+        (a, middle, b): (f64, f64, f64),
+        e1: &Estimate,
+        e2: &Estimate,
+    ) {
+        let (kept, new) = if e2.error > e1.error {
+            ((middle, b, e2), (a, middle, e1))
+        } else {
+            ((a, middle, e1), (middle, b, e2))
+        };
+        (self.all.a[i], self.all.b[i]) = (kept.0, kept.1);
+        (self.all.values[i], self.all.errors[i]) = (kept.2.value, kept.2.error);
+        self.push(new.0, new.1, new.2.value, new.2.error);
     }
 
     fn select(&mut self) {
@@ -384,7 +440,7 @@ impl Intervals {
     }
 
     /// Keeps the order after the worst interval was halved and the other half pushed (`dqpsrt`).
-    fn sort(&mut self) {
+    pub fn sort(&mut self) {
         let last = self.len();
         let bound = self.sorted();
         let (order, errors) = (&mut self.all.order, &self.all.errors);
@@ -427,7 +483,7 @@ impl Intervals {
 }
 
 /// The first error that keeps the integration from going on, with QUADPACK's numbers.
-fn status(ier: u8) -> QuadStatus {
+pub(super) fn status(ier: u8) -> QuadStatus {
     match if ier > 2 { ier - 1 } else { ier } {
         0 => QuadStatus::Converged,
         1 => QuadStatus::Limit,
@@ -458,6 +514,7 @@ pub fn quad(f: NumberFn<'_>, a: f64, b: f64, options: &QuadOptions) -> Result<Qu
             neval: 0,
             status: QuadStatus::Converged,
             intervals: Subdivision::default(),
+            cycles: Vec::new(),
         });
     }
     if options.epsabs <= 0.0 && options.epsrel < (50.0 * EPS).max(5e-29) {
@@ -498,13 +555,26 @@ pub fn quad(f: NumberFn<'_>, a: f64, b: f64, options: &QuadOptions) -> Result<Qu
                 )));
             }
             let ends = [&[a], &points[..], &[b]].concat();
-            adapt(&mut |a, b| kronrod21(&mut f, a, b), &ends, true, options)?
+            adapt(
+                &mut |a, b| kronrod21(&mut f, a, b),
+                &ends,
+                true,
+                None,
+                options,
+            )?
         }
-        (None, None) => adapt(&mut |a, b| kronrod21(&mut f, a, b), &[a, b], false, options)?,
+        (None, None) => adapt(
+            &mut |a, b| kronrod21(&mut f, a, b),
+            &[a, b],
+            false,
+            None,
+            options,
+        )?,
         (None, Some((bound, way))) => adapt(
-            &mut |a, b| kronrod15(&mut f, bound, way, a, b),
+            &mut |a, b| kronrod15(&mut |t| mapped(&mut f, bound, way, t), a, b),
             &[0.0, 1.0],
             false,
+            None,
             options,
         )?,
     };
@@ -514,11 +584,13 @@ pub fn quad(f: NumberFn<'_>, a: f64, b: f64, options: &QuadOptions) -> Result<Qu
 
 /// Halves the interval with the largest error until the sum of errors is small enough, and
 /// extrapolates from the sums for shorter and shorter intervals. `ends` are the bounds of the first
-/// intervals, by how often they were halved if `levels`, else by their length.
-fn adapt(
+/// intervals, by how often they were halved if `levels`, else by their length. `frequency` is that of
+/// a sine or cosine in the function: there is no extrapolation before intervals are short for it.
+pub(super) fn adapt(
     rule: &mut dyn FnMut(f64, f64) -> Result<Estimate>,
     ends: &[f64],
     levels: bool,
+    frequency: Option<f64>,
     options: &QuadOptions,
 ) -> Result<Quad> {
     let QuadOptions {
@@ -528,12 +600,7 @@ fn adapt(
         ..
     } = *options;
     let first = ends.len() - 1;
-    let mut s = Intervals {
-        all: Subdivision::default(),
-        limit,
-        worst: 0,
-        rank: 0,
-    };
+    let mut s = Intervals::new(limit);
     let (mut result, mut abserr, mut abs) = (0.0, 0.0, 0.0);
     let mut spread = 0.0;
     for w in ends.windows(2) {
@@ -575,20 +642,26 @@ fn adapt(
             neval: 0,
             status: status(ier),
             intervals: s.all,
+            cycles: Vec::new(),
         })
     };
-    let done = abserr <= errbnd && (levels || abserr != spread);
+    let done = abserr <= errbnd && (levels || frequency.is_some() || abserr != spread);
     if ier != 0 || done || abserr == 0.0 {
         return finish(result, abserr, ier, s);
     }
 
     let mut wynn = Extrapolation::new();
-    wynn.push(result);
+    let length = (ends[first] - ends[0]).abs();
+    let short = |length: f64| frequency.is_none_or(|w| length * w <= 2.0);
+    if short(0.5 * length) {
+        wynn.push(result);
+    }
+    let mut ready = short(0.25 * length);
     s.select();
     let mut area = result;
     let positive = size >= (1.0 - 50.0 * EPS) * abs;
     abserr = HUGE;
-    let mut small = (ends[first] - ends[0]).abs() * 0.375;
+    let mut small = length * if ready { 0.375 } else { 0.75 };
     let mut level = 1;
     let (mut large, mut wanted) = (errsum, errbnd);
     let (mut extrapolating, mut give_up) = (false, false);
@@ -619,15 +692,7 @@ fn adapt(
                 roundoff3 += 1;
             }
         }
-        // The larger error stays in the place of the interval.
-        let (kept, new) = if e2.error > e1.error {
-            ((middle, b2, &e2), (a1, middle, &e1))
-        } else {
-            ((a1, middle, &e1), (middle, b2, &e2))
-        };
-        (s.all.a[i], s.all.b[i]) = (kept.0, kept.1);
-        (s.all.values[i], s.all.errors[i]) = (kept.2.value, kept.2.error);
-        s.push(new.0, new.1, new.2.value, new.2.error);
+        s.divide(i, (a1, middle, b2), &e1, &e2);
         let depth = if levels {
             s.all.levels[i] += 1;
             let depth = s.all.levels[i];
@@ -657,12 +722,23 @@ fn adapt(
         if ier != 0 {
             break;
         }
-        if last == 2 && !levels {
+        if last == 2 && !levels && ready {
             (large, wanted) = (errsum, errbnd);
             wynn.push(area);
             continue;
         }
         if give_up {
+            continue;
+        }
+        if !ready {
+            let width = s.width();
+            if width <= small {
+                small *= 0.5;
+                if short(0.25 * width) {
+                    ready = true;
+                    (large, wanted) = (errsum, errbnd);
+                }
+            }
             continue;
         }
         large -= error;
@@ -697,7 +773,7 @@ fn adapt(
             }
         }
         wynn.push(area);
-        if !levels || wynn.n > 2 {
+        if (!levels && frequency.is_none()) || wynn.n > 2 {
             let (limit, error) = wynn.limit();
             misses += 1;
             if misses > 5 && abserr < 1e-3 * errsum {

@@ -251,7 +251,11 @@ pub fn solve_ivp<'a>(
     let sol = if inside.is_empty() {
         None
     } else {
-        Some(OdeSolution::new(ends, inside, method == Method::Bdf)?)
+        Some(OdeSolution::new(
+            ends,
+            inside,
+            matches!(method, Method::Bdf | Method::Lsoda),
+        )?)
     };
     let rows =
         |found: Vec<Array>| -> Result<Array> { beside(&found, n, complex)?.permute(&[1, 0]) };
