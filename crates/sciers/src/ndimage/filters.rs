@@ -168,19 +168,19 @@ pub fn correlate1d(
         let (c, last) = (w.len() / 2, w.len() - 1);
         if sign != 0.0 {
             let mut t = take(c).map(|x| x * w[c]);
-            for j in 0..c {
+            for (j, &w) in w[..c].iter().enumerate() {
                 let (x, y) = (take(j), take(last - j));
                 for k in 0..N {
-                    t[k] += (x[k] + sign * y[k]) * w[j];
+                    t[k] += (x[k] + sign * y[k]) * w;
                 }
             }
             t
         } else {
             let mut t = take(last).map(|x| x * w[last]);
-            for j in 0..last {
+            for (j, &w) in w[..last].iter().enumerate() {
                 let x = take(j);
                 for k in 0..N {
-                    t[k] += x[k] * w[j];
+                    t[k] += x[k] * w;
                 }
             }
             t

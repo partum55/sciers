@@ -104,7 +104,7 @@ pub fn group_delay(b: &Array, a: &Array, w: &Array) -> Result<GroupDelay> {
     let reversed: Vec<c64> = a.iter().rev().map(|a| a.conj()).collect();
     let c = product(&b, &reversed);
     let (mut delay, mut singular, mut near_singular) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, w) in lend::<f64>(w, w.shape())?.into_iter().enumerate() {
+    for (i, w) in lend::<f64>(w, w.shape())?.iter().enumerate() {
         let z = c64::new(0.0, -w).exp();
         let (mut num, mut den) = (c64::new(0.0, 0.0), c64::new(0.0, 0.0));
         for (j, &c) in c.iter().enumerate().rev() {

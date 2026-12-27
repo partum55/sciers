@@ -147,7 +147,7 @@ fn compressed_norm1(a: &Compressed, mu: Complex<f64>, transposed: bool) -> Resul
 
 fn compressed_trace(a: &Compressed) -> Result<Complex<f64>> {
     let d = a.diagonal(0)?;
-    let sum: faer::c64 = lend::<faer::c64>(&d, &[d.len()])?.into_iter().sum();
+    let sum: faer::c64 = lend::<faer::c64>(&d, &[d.len()])?.iter().sum();
     Ok(Complex {
         re: sum.re,
         im: sum.im,

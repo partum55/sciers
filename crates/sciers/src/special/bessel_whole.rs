@@ -268,7 +268,7 @@ pub fn j1(x: f64) -> f64 {
         waves(true, a).0
     } else {
         let z = x * x;
-        let zeros = (z - 14.681_970_642_123_893) * (z - 49.218_456_321_694_604);
+        let zeros = (z - 14.681_970_642_123_893) * (z - 49.218_456_321_694_6);
         // The smallest numbers last, as they have fewer digits.
         poly(&J1_RP, z) / poly(&J1_RQ, z) * zeros * a
     };

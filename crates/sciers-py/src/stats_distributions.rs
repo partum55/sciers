@@ -82,7 +82,7 @@ impl Located {
         let (Some((loc, _)), Some((scale, _))) = (number(loc)?, number(scale)?) else {
             return Ok(None);
         };
-        if !(scale > 0.0) || loc.is_nan() {
+        if scale <= 0.0 || scale.is_nan() || loc.is_nan() {
             return Ok(None);
         }
         let f = distributions::Located {
