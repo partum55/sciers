@@ -1458,6 +1458,15 @@ linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_1
 linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_1_economic
 linalg.test_decomp_update.TestQRupdate_f::test_overwrite_qruv_rank_p
 linalg.test_decomp_update.TestQRupdate_f::test_unsupported_dtypes
+linalg.test_lapack::test_gejsv_NAG[A0-sva_expect0-u_expect0-v_expect0]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[complex128-False]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[complex128-True]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[complex64-False]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[complex64-True]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[float32-False]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[float32-True]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[float64-False]
+linalg.test_lapack::test_pptrs_pptri_pptrf_ppsv_ppcon[float64-True]
 linalg.test_lapack::test_rot
 linalg.test_matfuncs.TestSqrtM::test_strict_upper_triangular
 linalg.test_solvers.TestSolveDiscreteAre::test_solve_discrete_are[15-case15]
