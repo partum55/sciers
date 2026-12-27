@@ -268,21 +268,22 @@ def best_type(arrays=(), dtype=None):
     return prefix, DTYPES[prefix], fortran
 
 
-def routines(names, families, core, module_name, quick=lambda name: None):
+def routines(names, families, core, module_name, quick):
     """All routines by name: first those with 32-bit integer arrays, then those with 64-bit ones.
 
     ``names`` are triples of name, family and letter, and ``families`` a module. The function of a family may be another one
-    for complex numbers, whose name ends in ``_complex``. ``quick(name)`` may give a function of the tuple of arguments
-    that is tried first.
+    for complex numbers, whose name ends in ``_complex``. ``quick(name, narrow)``, for 32-bit integers if ``narrow``, may
+    give what has a ``call`` for the tuple of arguments that is tried first.
     """
-    names = [(*name, quick(name[0])) for name in names]
+    names = list(names)
 
     def function(family, letter):
         found = getattr(families, family)
         return found if letter in "sd" else getattr(families, f"{family}_complex", found)
 
-    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints), fast)
-                  for name, family, letter, fast in names}
+    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints),
+                                getattr(quick(name, ints == "int32"), "call", None))
+                  for name, family, letter in names}
                  for module, ints in ((module_name, "int32"), (f"{module_name}_64", "int64")))
 
 

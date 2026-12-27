@@ -47,6 +47,9 @@ mod schur;
 mod svd;
 mod sym;
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
 use numers::{Array, Complex, DType, Error, Result};
 
 use super::Trans;
@@ -105,23 +108,122 @@ pub fn call(
     scalars: &[Complex<f64>],
     arrays: &[Option<&Array>],
 ) -> Result<Vec<Value>> {
-    let found = name.split_at_checked(1).and_then(|(letter, family)| {
-        let (family, _) =
-            families().find(|&(f, letters)| f == family && letters.contains(letter))?;
-        Some((letter, family))
-    });
-    let (letter, family) =
-        found.ok_or_else(|| Error::Value(format!("LAPACK has no function {name:?}")))?;
-    let args = Args {
-        ints,
-        scalars,
-        arrays,
-    };
-    match letter {
-        "s" => run::<f32>(family, &args),
-        "d" => run::<f64>(family, &args),
-        "c" => run::<Complex<f32>>(family, &args),
-        _ => run::<Complex<f64>>(family, &args),
+    let routine = Routine::named(name)
+        .ok_or_else(|| Error::Value(format!("LAPACK has no function {name:?}")))?;
+    routine.call(ints, scalars, arrays)
+}
+
+/// What [`Routine::plain`] knows: the family, the kinds of its arrays, and `ints` for the defaults of SciPy.
+///
+/// The arrays are `m`, any matrix, `s`, a square one of `n` rows, `p`, `n` pivots, and `b`, `n` rows of right-hand sides.
+const PLAIN: [(&str, &str, &[i64]); 12] = [
+    ("getrf", "m", &[]),
+    ("getrs", "spb", &[0]),
+    ("getri", "sp", &[]),
+    ("gesv", "sb", &[]),
+    ("potrf", "s", &[0, 1]),
+    ("potri", "s", &[0]),
+    ("potrs", "sb", &[0]),
+    ("posv", "sb", &[0]),
+    ("trtri", "s", &[0, 0]),
+    ("trtrs", "sb", &[0, 0, 0]),
+    ("sytrf", "s", &[0]),
+    ("syev", "s", &[1, 0]),
+];
+
+/// A function of LAPACK that is found once and called often.
+#[derive(Clone, Copy, Debug)]
+pub struct Routine {
+    family: &'static str,
+    dtype: DType,
+    plain: Option<(&'static str, &'static [i64])>,
+}
+
+impl Routine {
+    /// The function of this name.
+    pub fn named(name: &str) -> Option<Self> {
+        static ALL: LazyLock<HashMap<String, Routine>> = LazyLock::new(|| {
+            let routine = |(name, family, letter)| {
+                let dtype = match letter {
+                    's' => DType::F32,
+                    'd' => DType::F64,
+                    'c' => DType::C64,
+                    _ => DType::C128,
+                };
+                let plain = PLAIN.iter().find(|p| p.0 == family).map(|p| (p.1, p.2));
+                (
+                    name,
+                    Routine {
+                        family,
+                        dtype,
+                        plain,
+                    },
+                )
+            };
+            names().map(routine).collect()
+        });
+        ALL.get(name).copied()
+    }
+
+    /// Whether [`plain`](Self::plain) ever gives a result.
+    pub fn is_plain(&self) -> bool {
+        self.plain.is_some()
+    }
+
+    /// [`call`] of this function.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn call(
+        self,
+        ints: &[i64],
+        scalars: &[Complex<f64>],
+        arrays: &[Option<&Array>],
+    ) -> Result<Vec<Value>> {
+        let args = Args {
+            ints,
+            scalars,
+            arrays,
+        };
+        match self.dtype {
+            DType::F32 => run::<f32>(self.family, &args),
+            DType::F64 => run::<f64>(self.family, &args),
+            DType::C64 => run::<Complex<f32>>(self.family, &args),
+            _ => run::<Complex<f64>>(self.family, &args),
+        }
+    }
+
+    /// The function of its arrays with the defaults of SciPy for all other arguments. `None` if they are empty, not of its
+    /// type or not of sizes that go together, or if this does not know the family.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn plain(self, arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
+        let Some((kinds, ints)) = self.plain.filter(|p| p.0.len() == arrays.len()) else {
+            return Ok(None);
+        };
+        let n = arrays[0].shape().first().copied().unwrap_or(0);
+        let fits = kinds.bytes().zip(arrays).all(|(kind, a)| {
+            let whole = matches!(a.dtype(), DType::I32 | DType::I64);
+            let typed = if kind == b'p' {
+                whole
+            } else {
+                a.dtype() == self.dtype
+            };
+            typed
+                && !a.is_empty()
+                && match (kind, a.shape()) {
+                    (b'm', [_, _]) => true,
+                    (b's', &[m, k]) => m == k,
+                    (b'p', &[m]) | (b'b', &[m] | &[m, _]) => m == n,
+                    _ => false,
+                }
+        });
+        if !fits {
+            return Ok(None);
+        }
+        let arrays: Vec<_> = arrays.iter().copied().map(Some).collect();
+        self.call(ints, &[], &arrays).map(Some)
     }
 }
 
