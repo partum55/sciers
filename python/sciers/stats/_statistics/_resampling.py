@@ -1,6 +1,5 @@
 """The bootstrap, permutation and Monte Carlo tests, and the objects that ask a test for them."""
 
-import inspect
 import itertools
 import math
 import warnings
@@ -12,6 +11,7 @@ import numers as _nm
 
 from ... import special
 from ..._rng import default_rng, is_numpy_generator
+from ..._signature import signature as _signature
 from . import _axis
 from ._order import quantile
 from ._result import ConfidenceInterval, DegenerateDataWarning
@@ -58,7 +58,7 @@ def _integers(rng, low, high, size):
 
 
 def _has_axis(function):
-    return "axis" in inspect.signature(function).parameters
+    return "axis" in _signature(function).parameters
 
 
 def _broadcast_arrays(arrays, axis):
@@ -360,7 +360,7 @@ class PowerResult:
 def _takes(function):
     """``function`` given only those of the keywords that it has."""
     try:
-        keys = set(inspect.signature(function).parameters)
+        keys = set(_signature(function).parameters)
     except ValueError:
         keys = {"size"}
 

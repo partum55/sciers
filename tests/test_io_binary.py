@@ -326,3 +326,17 @@ def test_netcdf_variable_that_is_never_written():
     f.createVariable("v", "f8", ("x",))
     f.flush()
     assert not so.netcdf_file(io.BytesIO(f.fp.getvalue())).variables["v"][:].any()
+
+
+@pytest.mark.parametrize("dtype", ["i2", "i4", "i8", "f4", "f8"])
+def test_mapped_samples_can_be_written(tmp_path, dtype):
+    """Also where the header leaves them unaligned; the file stays as it is."""
+    path = tmp_path / "a.wav"
+    so.wavfile.write(path, 8000, nm.arange(100).astype(dtype))
+    before = path.read_bytes()
+    x = so.wavfile.read(path, mmap=True)[1]
+    x[0] = 7
+    assert x[:3].tolist() == [7, 1, 2]
+    assert np.asarray(x).flags.writeable
+    del x
+    assert path.read_bytes() == before

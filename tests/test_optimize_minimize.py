@@ -1,5 +1,6 @@
 """The methods of ``minimize`` with trust regions, and Hessian update strategies, against SciPy."""
 
+import sys
 import warnings
 
 import numers as nm
@@ -201,3 +202,16 @@ def test_trust_region_from_nan_is_no_success(method):
     with pytest.raises(ValueError, match="infs or NaNs"):
         so.minimize(lambda x: float((np.asarray(x) ** 2).sum()), [np.nan, 1.0], method=method,
                    jac=lambda x: 2 * np.asarray(x), hess=lambda x: 2 * np.eye(2))
+
+
+def test_annotations_without_a_value():
+    """Names that only a type checker sees: Python 3.14 looks them up when it is asked for the signature."""
+    if sys.version_info < (3, 14):
+        pytest.skip("they are looked up when the function is defined")
+    space = {}
+    exec(  # noqa: S102
+         "def f(x: Missing, *a: Missing) -> Missing: return ((x - 1) ** 2).sum()\n"
+         "def callback(xk: Missing) -> Missing: pass\n"
+         "def line(x: Missing, a: Missing) -> Missing: return a * x", space)
+    assert so.minimize(space["f"], [0.0, 0.0], method="Nelder-Mead", callback=space["callback"]).success
+    assert so.curve_fit(space["line"], [1.0, 2, 3], [2.0, 4, 6])[0][0] == pytest.approx(2)

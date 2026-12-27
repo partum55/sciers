@@ -121,6 +121,8 @@ def _samples(f, order, size, form, mmap):
         start = f.tell()
         # Fields of structs can be anywhere in a file, other elements only where they are aligned.
         data = _nm.memmap(f, dtype=[("", dtype)], mode="c", offset=start, shape=(size // width,))["f0"]
+        if not isinstance(data, _nm.memmap):
+            data = _nm.array(data)  # samples that are not aligned: NumPy would see them as read-only
         f.seek(start + size)
     elif dtype is None:
         # The bytes are the highest of a wider integer, so that the loudest sound is that of the wider integer.

@@ -14,6 +14,7 @@ from numers import inf
 from ... import special
 from ..._elementwise import float_dtype
 from ..._rng import default_rng
+from ..._signature import signature as _signature
 from ...integrate import nsum
 from ...integrate import tanhsinh as _tanhsinh
 from ...optimize import elementwise
@@ -170,7 +171,7 @@ class _RealInterval(_Interval):
         if callable(endpoint):
             if endpoint.__doc__ is not None:
                 return endpoint.__doc__
-            params = inspect.signature(endpoint).parameters.values()
+            params = _signature(endpoint).parameters.values()
             params = [p.name for p in params if p.kind == inspect.Parameter.KEYWORD_ONLY]
             return f"{funcname}({','.join(params)})"
         return self.symbols.get(endpoint, f"{endpoint}")

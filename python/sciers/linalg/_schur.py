@@ -3,12 +3,12 @@
 Functions of matrices take stacks of them too, and broadcast the leading axes, where SciPy's do.
 """
 
-import inspect as _inspect
 import warnings as _warnings
 
 import numers as _nm
 
 from .._sciers import _schur as _rs
+from .._signature import signature as _signature
 from . import _base
 from ._structured import _finite, _over_batch
 
@@ -60,7 +60,7 @@ def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
 def _arguments(f):
     """How many of the two arguments of a selection function for real Schur forms ``f`` takes."""
     try:
-        parameters = _inspect.signature(f).parameters.values()
+        parameters = _signature(f).parameters.values()
     except (TypeError, ValueError):
         return 2
     if any(p.kind == p.VAR_POSITIONAL for p in parameters):

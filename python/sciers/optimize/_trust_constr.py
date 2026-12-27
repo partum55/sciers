@@ -6,6 +6,7 @@ import warnings as _warnings
 import numers as _nm
 
 from .._sciers import _optimize
+from .._signature import signature as _signature
 from ..sparse import csr_array as _csr_array
 from ..sparse import issparse as _issparse
 from ..sparse.linalg import LinearOperator as _LinearOperator
@@ -142,10 +143,9 @@ def _passed(con, n):
 
 def _wrapped(callback):
     """Whether to stop after the iteration with this state, as the user's callback says."""
-    from inspect import signature
 
     try:
-        intermediate = set(signature(callback).parameters) == {"intermediate_result"}
+        intermediate = set(_signature(callback).parameters) == {"intermediate_result"}
     except (TypeError, ValueError):
         intermediate = False
 

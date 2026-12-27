@@ -1,9 +1,9 @@
 """Older names that SciPy keeps: ``Rbf``, and ``interp2d`` that only tells what to use instead."""
 
-import inspect as _inspect
 
 import numers as _nm
 
+from .._signature import signature as _signature
 from ..linalg import lu_factor as _lu_factor
 from ..linalg import lu_solve as _lu_solve
 from ..linalg import solve as _solve
@@ -70,7 +70,7 @@ class Rbf:
         if not callable(f):
             raise ValueError("function must be a callable or a name")  # noqa: TRY004
         try:
-            count = len(_inspect.signature(f).parameters)
+            count = len(_signature(f).parameters)
         except (TypeError, ValueError) as e:
             raise ValueError("Cannot determine number of arguments to function") from e
         if count not in (1, 2):

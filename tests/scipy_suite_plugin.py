@@ -37,6 +37,7 @@ import scipy.spatial
 import scipy.special
 import scipy.stats
 import scipy.stats.sampling  # which the processes of workers do not import on their own
+from sciers._signature import signature
 from scipy._lib._array_api import xp_capabilities_table
 from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 
@@ -121,7 +122,7 @@ def into(x):
     # The attributes of events.
     f.__dict__.update(getattr(x, "__dict__", {}))
     try:
-        f.__signature__ = inspect.signature(x)
+        f.__signature__ = signature(x)
     except (TypeError, ValueError):
         pass
     return f

@@ -26,6 +26,11 @@ All notable changes to this project will be documented in this file.
 - `integrate.solve_ivp` raises a `TypeError` for complex values of `fun` with a real `y0`; before, it dropped the imaginary
   part.
 
+### Fixed
+
+- On Python 3.14, functions given to `optimize`, `stats` and others may have annotations whose names are not defined when
+  the program runs, such as those imported under `TYPE_CHECKING`.
+
 ## [0.4.0] - 2026-12-26
 
 - `stats`: `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram` and subclasses of users, all 21
