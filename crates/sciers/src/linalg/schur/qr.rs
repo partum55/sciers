@@ -10,7 +10,11 @@
 //! ponytail: one bulge at a time on one thread; chains of bulges and aggressive early deflation if
 //! large matrices are to be faster.
 
-use faer::{Mat, c64};
+use faer::{Mat, MatMut, MatRef, Par, c64};
+use rayon::prelude::*;
+
+use crate::linalg::blas::simd;
+use crate::par;
 
 /// The first row of the block that ends at row `i` and has no negligible element below its
 /// diagonal. The negligible one above it is zeroed.
@@ -187,10 +191,61 @@ pub(super) fn real(h: &mut Mat<f64>, z: &mut Mat<f64>) -> bool {
     true
 }
 
+/// How many rotations of `z` wait to be applied together.
+const ROTATIONS: usize = 1 << 14;
+
+fn slice(col: MatMut<'_, c64>) -> &mut [c64] {
+    let col = col.col_mut(0).try_as_col_major_mut();
+    col.expect("contiguous columns").as_slice_mut()
+}
+
+/// `(a, b) = (a*cs + b*conj(sn), b*cs - a*sn)`
+#[inline(always)]
+fn rotate(a: &mut [c64], b: &mut [c64], cs: f64, sn: c64) {
+    // By parts, in which the compiler finds vectors.
+    for (a, b) in a.iter_mut().zip(b) {
+        let (u, v) = (*a, *b);
+        a.re = u.re * cs + (v.re * sn.re + v.im * sn.im);
+        a.im = u.im * cs + (v.im * sn.re - v.re * sn.im);
+        b.re = v.re * cs - (u.re * sn.re - u.im * sn.im);
+        b.im = v.im * cs - (u.re * sn.im + u.im * sn.re);
+    }
+}
+
+/// Applies rotations of the columns `k` and `k + 1` to `z`, one after another. Its rows do not depend on each other, so
+/// some that fit into the cache go through all of them at a time.
+fn rotate_all(z: &mut Mat<c64>, rotations: &[(usize, f64, c64)]) {
+    const ROWS: usize = 32;
+    let (m, n) = (z.nrows(), z.ncols());
+    let run = |mut part: MatMut<'_, c64>| {
+        let rows = part.nrows();
+        let mut x: Vec<c64> = Vec::with_capacity(rows * n);
+        (0..n).for_each(|j| x.extend(part.as_ref().col(j).iter()));
+        simd(
+            #[inline(always)]
+            || {
+                for &(k, cs, sn) in rotations {
+                    let (a, b) = x[k * rows..(k + 2) * rows].split_at_mut(rows);
+                    rotate(a, b, cs, sn);
+                }
+            },
+        );
+        part.copy_from(MatRef::from_column_major_slice(&x, rows, n));
+    };
+    let order = (m * rotations.len()).isqrt() / 4;
+    par::with(order, |par| match par {
+        Par::Seq => (0..m)
+            .step_by(ROWS)
+            .for_each(|i| run(z.as_mut().subrows_mut(i, ROWS.min(m - i)))),
+        _ => z.as_mut().par_row_chunks_mut(ROWS).for_each(run),
+    });
+}
+
 pub(super) fn complex(h: &mut Mat<c64>, z: &mut Mat<c64>) -> bool {
     let n = h.nrows();
     let (mut end, mut left, mut since) = (n, 60 * n, 0);
     let zero = c64::new(0.0, 0.0);
+    let mut waiting = Vec::with_capacity(ROTATIONS + n);
     while end > 0 {
         let l = start(h, end - 1, |x: c64| x.re.abs() + x.im.abs(), zero);
         if l + 1 >= end {
@@ -260,14 +315,20 @@ pub(super) fn complex(h: &mut Mat<c64>, z: &mut Mat<c64>) -> bool {
                 col[0] = u * cs + sn * v;
                 col[1] = v * cs - sn.conj() * u;
             }
-            for (m, rows) in [(&mut *h, (k + 3).min(end)), (&mut *z, n)] {
-                rotate_columns(m, k, rows, |a, b| {
-                    let (u, v) = (*a, *b);
-                    *a = u * cs + v * sn.conj();
-                    *b = v * cs - u * sn;
-                });
-            }
+            let (a, b) = h.as_mut().subcols_mut(k, 2).split_at_col_mut(1);
+            let (a, b) = (slice(a), slice(b));
+            let rows = (k + 3).min(end);
+            simd(
+                #[inline(always)]
+                || rotate(&mut a[..rows], &mut b[..rows], cs, sn),
+            );
+            waiting.push((k, cs, sn));
+        }
+        if waiting.len() >= ROTATIONS {
+            rotate_all(z, &waiting);
+            waiting.clear();
         }
     }
+    rotate_all(z, &waiting);
     true
 }

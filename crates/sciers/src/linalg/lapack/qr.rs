@@ -6,11 +6,16 @@
 
 use std::ops::Range;
 
+use faer::linalg::matmul::matmul_with_conj;
+use faer::{Accum, Conj, Mat as Faer, MatMut, MatRef};
+
 use super::lu::{diagonal, first_zero};
 use super::mat::{larfg, mul, part, reflect_left, reflect_right, solve, turn};
-use super::svd::svd;
+use super::svd::{svd, to_faer};
 use super::*;
-use crate::linalg::blas;
+use crate::field::Field;
+use crate::linalg::blas::{self, with_op};
+use crate::par;
 
 /// The number of reflectors that are applied together.
 const BLOCK: usize = 32;
@@ -35,15 +40,37 @@ fn triangle_of<T: Element>(v: &Mat<T>, tau: &[T]) -> Mat<T> {
 }
 
 /// `c = p @ c`, or `c @ p` if `right`, for `p = 1 - v @ op(t) @ v^H`.
-fn apply_block<T: Element>(v: &Mat<T>, t: &Mat<T>, adjoint: bool, right: bool, c: &mut Mat<T>) {
-    let op = if adjoint { Trans::Adjoint } else { Trans::No };
-    if right {
-        let w = mul(&mul(c, Trans::No, v, Trans::No), Trans::No, t, op);
-        c.minus(0, 0, (&w, Trans::No), (v, Trans::Adjoint));
-    } else {
-        let w = mul(t, op, &mul(v, Trans::Adjoint, c, Trans::No), Trans::No);
-        c.minus(0, 0, (v, Trans::No), (&w, Trans::No));
+///
+/// On the numbers of faer, so that those who apply many blocks to one `c` convert it only once.
+fn apply_block<T: Element>(
+    v: MatRef<'_, T::Faer>,
+    t: &Mat<T>,
+    adjoint: bool,
+    right: bool,
+    mut c: MatMut<'_, T::Faer>,
+) {
+    let (m, n, k) = (c.nrows(), c.ncols(), t.n);
+    if m == 0 || n == 0 || k == 0 {
+        return;
     }
+    let one = <T::Faer as Field>::one();
+    let t = to_faer(t);
+    let (t, conj) = with_op(if adjoint { Trans::Adjoint } else { Trans::No }, t.as_ref());
+    let (yes, no) = (Conj::Yes, Conj::No);
+    let new = Accum::Replace;
+    par::with((m * n).isqrt(), |par| {
+        if right {
+            let (mut w, mut x) = (Faer::zeros(m, k), Faer::zeros(m, k));
+            matmul_with_conj(&mut w, new, c.as_ref(), no, v, no, one, par);
+            matmul_with_conj(&mut x, new, &w, no, t, conj, one, par);
+            matmul_with_conj(c, Accum::Add, &x, no, v.transpose(), yes, -one, par);
+        } else {
+            let (mut w, mut x) = (Faer::zeros(k, n), Faer::zeros(k, n));
+            matmul_with_conj(&mut w, new, v.transpose(), yes, c.as_mut(), no, one, par);
+            matmul_with_conj(&mut x, new, t, conj, &w, no, one, par);
+            matmul_with_conj(c, Accum::Add, v, no, &x, no, -one, par);
+        }
+    });
 }
 
 /// The product of reflectors, or its adjoint, times `c`, or `c` times it if `right`.
@@ -53,24 +80,27 @@ pub(super) fn apply<T: Element>(v: &Mat<T>, tau: &[T], adjoint: bool, right: boo
     if adjoint == right {
         starts.reverse();
     }
-    for j in starts {
-        let to = (j + BLOCK).min(k);
-        // Rows of the vectors that are zero in all of them have no part in it.
-        let used = |i: &usize| (j..to).any(|j| v[(*i, j)] != T::ZERO);
-        let first = (0..v.m).find(used).unwrap_or(0);
-        let last = (0..v.m).rev().find(used).map_or(0, |i| i + 1);
-        let block = v.sub(first..last, j..to);
-        let t = triangle_of(&block, &tau[j..to]);
-        if right {
-            let mut part = c.sub(0..c.m, first..last);
-            apply_block(&block, &t, adjoint, right, &mut part);
-            c.put(0, first, &part);
-        } else {
-            let mut part = c.sub(first..last, 0..c.n);
-            apply_block(&block, &t, adjoint, right, &mut part);
-            c.put(first, 0, &part);
+    let (m, n) = (c.m, c.n);
+    let fv = T::faer(&v.data);
+    let fv = MatRef::from_column_major_slice(&fv, v.m, v.n);
+    T::with_faer(&mut c.data, |c| {
+        let mut c = MatMut::from_column_major_slice_mut(c, m, n);
+        for j in starts {
+            let to = (j + BLOCK).min(k);
+            // Rows of the vectors that are zero in all of them have no part in it.
+            let used = |i: &usize| (j..to).any(|j| v[(*i, j)] != T::ZERO);
+            let first = (0..v.m).find(used).unwrap_or(0);
+            let last = (0..v.m).rev().find(used).map_or(0, |i| i + 1);
+            let t = triangle_of(&v.sub(first..last, j..to), &tau[j..to]);
+            let part = if right {
+                c.as_mut().subcols_mut(first, last - first)
+            } else {
+                c.as_mut().subrows_mut(first, last - first)
+            };
+            let block = fv.submatrix(first, j, last - first, to - j);
+            apply_block(block, &t, adjoint, right, part);
         }
-    }
+    });
 }
 
 /// The reflector that LAPACK has with `beta >= 0`, as [`larfg`] otherwise: `larfgp`.
@@ -132,9 +162,17 @@ pub(super) fn geqrf<T: Element>(a: &mut Mat<T>, positive: bool) -> Vec<T> {
         }
         if j1 < n {
             let v = a.sub(j0..m, j0..j1).triangle(true, true);
-            let mut rest = a.sub(j0..m, j1..n);
-            apply_block(&v, &triangle_of(&v, &tau[j0..j1]), true, false, &mut rest);
-            a.put(j0, j1, &rest);
+            let t = triangle_of(&v, &tau[j0..j1]);
+            T::with_faer(&mut a.data[j1 * m..], |rest| {
+                let rest = MatMut::from_column_major_slice_mut(rest, m, n - j1);
+                apply_block(
+                    to_faer(&v).as_ref(),
+                    &t,
+                    true,
+                    false,
+                    rest.subrows_mut(j0, m - j0),
+                );
+            });
         }
     }
     tau
@@ -143,19 +181,24 @@ pub(super) fn geqrf<T: Element>(a: &mut Mat<T>, positive: bool) -> Vec<T> {
 /// The first `n` columns of the product of the reflectors `v`, which begin on the diagonal.
 fn columns<T: Element>(v: &Mat<T>, tau: &[T], n: usize) -> Mat<T> {
     let mut q = Mat::eye(v.m, n);
-    for j in (0..tau.len()).step_by(BLOCK).rev() {
-        let to = (j + BLOCK).min(tau.len());
-        let block = v.sub(j..v.m, j..to);
-        let mut part = q.sub(j..v.m, j..n);
-        apply_block(
-            &block,
-            &triangle_of(&block, &tau[j..to]),
-            false,
-            false,
-            &mut part,
-        );
-        q.put(j, j, &part);
-    }
+    let fv = T::faer(&v.data);
+    let fv = MatRef::from_column_major_slice(&fv, v.m, v.n);
+    let rows = v.m;
+    T::with_faer(&mut q.data, |q| {
+        let mut q = MatMut::from_column_major_slice_mut(q, rows, n);
+        for j in (0..tau.len()).step_by(BLOCK).rev() {
+            let to = (j + BLOCK).min(tau.len());
+            let block = v.sub(j..v.m, j..to);
+            let t = triangle_of(&block, &tau[j..to]);
+            apply_block(
+                fv.submatrix(j, j, rows - j, to - j),
+                &t,
+                false,
+                false,
+                q.as_mut().submatrix_mut(j, j, rows - j, n - j),
+            );
+        }
+    });
     q
 }
 
@@ -596,11 +639,17 @@ fn apply_with<T: Element>(v: &Mat<T>, t: &Mat<T>, adjoint: bool, right: bool, c:
     if adjoint == right {
         starts.reverse();
     }
-    for j in starts {
-        let to = (j + t.m).min(v.n);
-        let t = t.sub(0..to - j, j..to).triangle(false, false);
-        apply_block(&v.sub(0..v.m, j..to), &t, adjoint, right, c);
-    }
+    let (m, n) = (c.m, c.n);
+    let fv = to_faer(v);
+    T::with_faer(&mut c.data, |c| {
+        let mut c = MatMut::from_column_major_slice_mut(c, m, n);
+        for j in starts {
+            let to = (j + t.m).min(v.n);
+            let t = t.sub(0..to - j, j..to).triangle(false, false);
+            let block = fv.as_ref().subcols(j, to - j);
+            apply_block(block, &t, adjoint, right, c.as_mut());
+        }
+    });
 }
 
 pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Out>> {

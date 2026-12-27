@@ -2,7 +2,7 @@
 //! full, packed and rectangular full packed storage.
 
 use super::lu::{condition, diagonal, first_zero, ratio, refine, refine_full, scale_rows, trtri};
-use super::mat::{largest, part, solve};
+use super::mat::{largest, mul_triangles, part, solve};
 use super::svd::{from_faer, to_faer};
 use super::*;
 use crate::linalg::blas::{self, Storage, Triangle};
@@ -82,12 +82,12 @@ fn potrs<T: Element>(c: &Mat<T>, lower: bool, b: &mut Mat<T>) {
 
 /// `u @ u^H` or `l^H @ l`, in place of the triangle.
 fn lauum<T: Element>(c: &mut Mat<T>, lower: bool) {
-    let t = c.triangle(lower, false);
-    let (zero, one) = (<T::Real as Element>::ZERO, <T::Real as Element>::ONE);
-    let mut x = Mat::new(c.n, c.n);
-    if c.n > 0 {
-        blas::herk(one, t.view(), lower, zero, &mut x.data, lower);
-    }
+    let (left, right) = match lower {
+        true => (Trans::Adjoint, Trans::No),
+        false => (Trans::No, Trans::Adjoint),
+    };
+    let mut x = mul_triangles((c, lower, left), (c, lower, right), lower);
+    (0..c.n).for_each(|i| x[(i, i)] = T::of(x[(i, i)].r()));
     c.put_triangle(&x, lower);
 }
 
@@ -503,6 +503,15 @@ fn unpack<T: Element>(ap: &[T], n: usize, lower: bool, form: Form) -> Result<Mat
 /// Writes the triangle into `ap`.
 fn pack<T: Element>(a: &Mat<T>, lower: bool, form: Form, ap: &mut [T]) {
     let n = a.n;
+    if matches!(form, Form::Packed) {
+        let mut rest = ap;
+        for j in 0..n {
+            let col = &a.col(j)[if lower { j..n } else { 0..j + 1 }];
+            let to = rest.split_off_mut(..col.len()).expect("a triangle");
+            to.copy_from_slice(col);
+        }
+        return;
+    }
     each(n, lower, |i, j| {
         let (at, conj) = place(form, n, lower, i, j);
         ap[at] = a[(i, j)].conj_if(conj);

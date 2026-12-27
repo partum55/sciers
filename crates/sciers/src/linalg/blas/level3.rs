@@ -39,7 +39,7 @@ pub struct Triangular {
 }
 
 /// `m` of faer's matrix with `op`, and whether to take conjugates.
-fn with_op<F>(op: Trans, m: MatRef<'_, F>) -> (MatRef<'_, F>, Conj) {
+pub(in crate::linalg) fn with_op<F>(op: Trans, m: MatRef<'_, F>) -> (MatRef<'_, F>, Conj) {
     match op {
         Trans::No => (m, Conj::No),
         Trans::Transpose => (m.transpose(), Conj::No),
@@ -269,7 +269,11 @@ fn rank_k<T: Element>(
     let whole = triangular::BlockStructure::Rectangular;
     let factor = |x: T| <T::Faer as Field>::parts(x.re().into(), x.im().into());
     // With AVX2 but not AVX-512, private-gemm-x86 0.1.22 also writes to the other triangle of complex numbers.
-    let before = c.to_vec();
+    let before = if T::DTYPE == numers::DType::C128 {
+        c.to_vec()
+    } else {
+        Vec::new()
+    };
     T::with_faer(c, |c| {
         let mut c = MatMut::from_column_major_slice_mut(c, n, n);
         threads([n, n, k], |par| {
@@ -299,7 +303,7 @@ fn rank_k<T: Element>(
             }
         });
     });
-    for j in 0..n {
+    for j in 0..before.len() / n {
         let other = if lower { 0..j } else { j + 1..n };
         c[j * n..][other.clone()].copy_from_slice(&before[j * n..][other]);
     }

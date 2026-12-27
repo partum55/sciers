@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
+### Changed
+
+- Calls on small arrays are faster, `linalg.solve` and `linalg.lu_factor` of order 3 two to three times: arrays pass
+  between sciers and numers without the buffer protocol. This needs numers 2.2 or newer; older ones work as before.
+- `fft`: cosine and sine transforms are up to 4 times as fast, those of type 4 up to 5 times. Those of `float32` and
+  `complex64` are computed in single precision, as in SciPy.
+- `linalg.lapack`: `sytrs`, `hetrs`, `sytri`, `hetri`, `sysv` and `hesv` work by blocks and are 4 to 8 times as fast at order
+  500. The QR, RQ and RZ factorizations and the products with their reflectors are about twice as fast, and the Schur form of
+  complex matrices 5 times, also in `linalg.schur`.
+- `ndimage.map_coordinates`, `affine_transform`, `zoom`, `shift` and `rotate` no longer copy a contiguous input that needs no
+  spline filter.
+
+### Fixed
+
+- `ndimage`: interpolation of booleans with `mode="grid-constant"` takes any `cval` that is not 0 for `True`, as SciPy does.
+
 ## [0.5.0] - 2026-12-27
 
 - `constants`, `fftpack` and `datasets`, `linalg.cdf2rdf` and `cluster.vq.py_vq`.

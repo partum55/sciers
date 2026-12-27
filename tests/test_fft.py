@@ -160,3 +160,17 @@ def test_errors(name, args, kwargs):
     with pytest.raises(theirs.type) as ours:
         getattr(so, name)(*args, **kwargs)
     assert str(ours.value) == str(theirs.value)
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 8, 9, 63, 64, 1000, 1009])
+@pytest.mark.parametrize("dtype, tol", [("f8", 1e-13), ("f4", 5e-6), ("c16", 1e-13), ("c8", 5e-6)])
+def test_cosine_and_sine_of_every_kind_of_length(n, dtype, tol):
+    rng = np.random.default_rng(n)
+    x = rng.standard_normal((3, n)) + (1j * rng.standard_normal((3, n)) if dtype[0] == "c" else 0)
+    x = x.astype(dtype)
+    for name in ["dct", "dst", "idct", "idst"]:
+        for kind in range(2 if n == 1 else 1, 5):
+            want = getattr(sp, name)(x, kind)
+            got = np.asarray(getattr(so, name)(x, kind))
+            assert got.dtype == want.dtype
+            np.testing.assert_allclose(got, want, rtol=0, atol=tol * abs(want).max())

@@ -694,6 +694,9 @@ fn rescale<W: Num>(m: &mut Mat<W>) -> Result<i32> {
 }
 
 fn unscale<W: Num>(m: &mut Mat<W>, e: i32) {
+    if e == 0 {
+        return;
+    }
     for j in 0..m.ncols() {
         for x in m.col_as_slice_mut(j) {
             *x = W::parts(pow2(x.re(), -e), pow2(x.im(), -e));
