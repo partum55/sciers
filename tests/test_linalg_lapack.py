@@ -938,3 +938,34 @@ def test_every_function_has_scipys_signature():
         got = [p for p in inspect.signature(getattr(ours, name)).parameters]
         want = [x.strip() for x in want.split(",") if x.strip()]
         assert got == ["select" + x.partition("select")[2] if "select" in x else x for x in want], name
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+@pytest.mark.parametrize("which", [0, 1])
+def test_pencils_that_are_not_finite(bad, which):
+    """They are not reordered, and come back as they were."""
+    pair = [np.triu(np.random.default_rng(i).normal(size=(4, 4))) * 1e9 for i in (0, 1)]
+    pair[which][0, 2] = bad
+    for code in "dz":
+        a, b, *rest = getattr(ours, code + "tgsen")([0, 1, 0, 1], *pair, np.eye(4), np.eye(4))
+        np.testing.assert_allclose(np.asarray(a), pair[0], rtol=1e-14)
+        np.testing.assert_allclose(np.asarray(b), pair[1], rtol=1e-14)
+        assert rest[-1] == 1
+
+
+@pytest.mark.parametrize("lower", [0, 1])
+def test_pivots_that_are_no_blocks(lower):
+    for ipiv in ([-1, 2, 3], [1, 2, -3], [1, -2, 3], [-1, -1, -1], [0, 1, 2], [1, 2, 9]):
+        with pytest.raises((ValueError, ours.error)):
+            ours.dsytrs(np.eye(3), ipiv, np.ones(3), lower=lower)
+        with pytest.raises((ValueError, ours.error)):
+            ours.zhetri(np.eye(3), ipiv, lower=lower)
+
+
+def test_long_factors_of_ptsvx():
+    """What is longer than needed is cut off."""
+    for n in (0, 1, 3):
+        d, e, b = np.full(n, 4.0), np.ones(max(n - 1, 0)), np.ones((n, 2))
+        df, ef, _ = ours.dpttrf(d, e) if n else (d, e, 0)
+        x = ours.dptsvx(d, e, b, fact="F", df=np.append(np.asarray(df), [0, 0]), ef=np.append(np.asarray(ef), [7, 7]))[0]
+        np.testing.assert_allclose(np.asarray(x), np.asarray(ours.dptsvx(d, e, b)[0]))

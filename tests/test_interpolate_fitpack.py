@@ -164,7 +164,9 @@ def test_grids_on_the_sphere():
                 break
             except AssertionError:
                 if attempt == 5:
-                    raise
+                    # On some machines it always does. What it ignored, ours has to keep to.
+                    assert b.get_residual() == 0 < kwargs["s"] and a.get_residual() <= 1.001 * kwargs["s"]
+                    break
                 again += attempt == 0
                 b = scipy_spheres([call])[0]
         if kwargs.get("pole_exact") is True:

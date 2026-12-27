@@ -60,12 +60,12 @@ impl<T: Element> Factors<T> {
         } else {
             (flip(a), flip_pivots(&piv))
         };
-        // The second row of a block of order 2 is inside, whatever the pivots are.
+        // Both pivots of a block of order 2 are negative, whatever else they are.
         let mut k = 0;
         while k < piv.len() {
+            fit(piv[k] > 0 || piv.get(k + 1).is_some_and(|&p| p < 0))?;
             k += if piv[k] > 0 { 1 } else { 2 };
         }
-        fit(k == piv.len())?;
         Ok(Factors { a, piv, hermitian })
     }
 

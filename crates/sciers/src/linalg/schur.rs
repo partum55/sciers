@@ -544,6 +544,12 @@ impl<W: Num> Pencil<W> {
 
     /// Calls `f` with elements near one, as [`swap`](Self::swap) needs them, which multiplies them with each other.
     pub fn near_one<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        // Before either changes: `rescale` keeps nothing of a matrix that it refuses.
+        for a in [Some(&self.s), self.t.as_ref()].into_iter().flatten() {
+            if !a.is_all_finite() {
+                return Err(not_finite());
+            }
+        }
         let es = rescale(&mut self.s)?;
         let et = self.t.as_mut().map(rescale).transpose()?;
         let out = f(self);

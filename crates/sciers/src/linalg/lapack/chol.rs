@@ -367,6 +367,8 @@ fn ptsvx<T: Element>(args: &Args<'_>) -> Result<Out> {
     if args.is(0, b'f')? {
         df = args.reals::<T>(3, n)?;
         ef = args.vec(4, e.len())?;
+        df.truncate(n);
+        ef.truncate(e.len());
     } else {
         info = pttrf(&mut df, &mut ef);
     }
