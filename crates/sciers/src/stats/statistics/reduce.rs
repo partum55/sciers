@@ -1,6 +1,7 @@
 //! A statistic of every slice of one or several arrays along some axes, with SciPy's rules for
 //! broadcasting and NaNs.
 
+use std::ops::Deref;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use numers::{Array, Error, Result, broadcast_shapes};
@@ -98,11 +99,42 @@ fn zeros(n: usize) -> Result<Vec<f64>> {
     Ok(v)
 }
 
+/// Numbers in order: those of an array where they are, or a copy.
+enum Values {
+    Held(Array),
+    Own(Vec<f64>),
+}
+
+impl Values {
+    /// Of `a`, broadcast to `shape`.
+    fn new(a: &Array, shape: &[usize]) -> Result<Self> {
+        if a.shape() == shape && a.as_slice::<f64>().is_some() {
+            return Ok(Values::Held(a.clone()));
+        }
+        // An error, and not the end of the process, if there is no memory.
+        Vec::<f64>::new()
+            .try_reserve_exact(product(shape)?)
+            .map_err(|_| too_large())?;
+        load::<f64>(a, shape).map(Values::Own)
+    }
+}
+
+impl Deref for Values {
+    type Target = [f64];
+
+    fn deref(&self) -> &[f64] {
+        match self {
+            Values::Held(a) => a.as_slice().expect("checked when it was made"),
+            Values::Own(v) => v,
+        }
+    }
+}
+
 /// A sample with the values of each slice next to each other.
 struct Lanes {
-    data: Vec<f64>,
+    data: Values,
     /// One for every value that is to be left out.
-    mask: Option<Vec<f64>>,
+    mask: Option<Values>,
     len: usize,
 }
 
@@ -125,7 +157,7 @@ fn gather(
     axes: &[usize],
     rest: &[usize],
     along: &[usize],
-) -> Result<Vec<f64>> {
+) -> Result<Values> {
     let mut shape = vec![1; ndim - a.ndim()];
     shape.extend_from_slice(a.shape());
     // Adding leading ones is a view of any array.
@@ -134,8 +166,7 @@ fn gather(
     let to: Vec<isize> = (ndim - axes.len()..ndim).map(|i| i as isize).collect();
     let a = a.moveaxis(&from, &to)?;
     let full: Vec<usize> = rest.iter().chain(along).copied().collect();
-    zeros(product(&full)?)?;
-    load::<f64>(&a, &full)
+    Values::new(&a, &full)
 }
 
 /// `statistic` of the slices of `samples` along `axes`, all of them if `None`. The samples are
@@ -165,12 +196,10 @@ pub fn reduce(
             }
             for (i, a) in samples.iter().enumerate() {
                 let shape = if i < paired { &shared[..] } else { a.shape() };
-                let len = product(shape)?;
-                zeros(len)?;
                 lanes.push(Lanes {
-                    data: load::<f64>(a, shape)?,
-                    mask: mask(i).map(|m| load::<f64>(m, shape)).transpose()?,
-                    len,
+                    data: Values::new(a, shape)?,
+                    mask: mask(i).map(|m| Values::new(m, shape)).transpose()?,
+                    len: product(shape)?,
                 });
             }
         }

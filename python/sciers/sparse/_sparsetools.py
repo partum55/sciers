@@ -98,11 +98,26 @@ def csr_dense(M, N, ap, aj, ax):
     return _s.to_dense(_m(M, N, ap, aj, ax))
 
 
+def _between(start, stop, ap, aj, ax):
+    """These rows alone, as the core looks at all of what it is given."""
+    ap = ap[start:stop + 1]
+    first, last = int(ap[0]), int(ap[-1])
+    return ap - first, aj[first:last], ax[first:last]
+
+
 def get_csr_submatrix(M, N, ap, aj, ax, ir0, ir1, ic0, ic1):
+    if 0 <= ir0 <= ir1 <= M:
+        ap, aj, ax = _between(ir0, ir1, ap, aj, ax)
+        M, ir0, ir1 = ir1 - ir0, 0, ir1 - ir0
     return _s.submatrix(_m(M, N, ap, aj, ax), ir0, ir1, ic0, ic1)
 
 
 def csr_row_index(n_rows, rows, ap, aj, ax, bj, bx):
+    if rows.size:
+        start, stop = int(rows.min()), int(rows.max()) + 1
+        if 0 <= start < stop < len(ap):
+            ap, aj, ax = _between(start, stop, ap, aj, ax)
+            rows = rows - start
     _, j, x = _s.select_rows(_rows(ap, aj, ax), rows)
     bj[:len(j)] = j
     bx[:len(x)] = x
