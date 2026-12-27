@@ -69,7 +69,11 @@ pub use numeric::{
 };
 pub use stable::{LevyStable, LevyStableS0, StudentizedRange};
 
-use crate::special::Function;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use numers::{Array, Result};
+
+use crate::special::{Function, MAX_ARGS, elements};
 
 /// What a continuous distribution is made of. The arguments are inside the support and the
 /// parameters are valid.
@@ -563,6 +567,146 @@ macro_rules! discrete {
     ($method:expr, $n:literal, $p:ident => $d:expr) => {
         methods!(Discrete, $method, $n, $p => $d; pmf logpmf cdf sf logcdf logsf ppf isf)
     };
+}
+
+/// What a method of a distribution gives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Density,
+    Lower,
+    Upper,
+    LowerQuantile,
+    UpperQuantile,
+}
+
+impl Kind {
+    /// That of the method, and whether it is the logarithm.
+    pub fn of(method: &str) -> Option<(Kind, bool)> {
+        let kind = match method.trim_start_matches("log") {
+            "pdf" | "pmf" => Kind::Density,
+            "cdf" => Kind::Lower,
+            "sf" => Kind::Upper,
+            "ppf" => Kind::LowerQuantile,
+            "isf" => Kind::UpperQuantile,
+            _ => return None,
+        };
+        Some((kind, method.starts_with("log")))
+    }
+}
+
+/// A method of a distribution of one variable at the elements of `x`, for fixed parameters: location
+/// and scale, and the ends of the support in the standard form. The scale of a discrete one is 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Located<'a> {
+    pub kind: Kind,
+    /// Whether the method gives a logarithm.
+    pub log: bool,
+    /// The function of the standard form, by [`function`].
+    pub f: Function,
+    pub discrete: bool,
+    pub shapes: &'a [f64],
+    pub loc: f64,
+    pub scale: f64,
+    pub support: (f64, f64),
+}
+
+impl Located<'_> {
+    /// The values, if the shape parameters are in their domain. `None` for a dtype that is not
+    /// taken, and where a finite argument leaves the range of floats on the way.
+    pub fn at(&self, x: &Array) -> Result<Option<Array>> {
+        let left = AtomicBool::new(false);
+        let y = {
+            let value = |x: f64| {
+                let (y, fits) = self.value(x);
+                if !fits {
+                    left.store(true, Ordering::Relaxed);
+                }
+                y
+            };
+            let shape = x.shape();
+            if let Some(x) = x.as_slice::<f64>() {
+                elements::<f64>(shape, |i| value(x[i]))?
+            } else if let Some(x) = x.as_slice::<f32>() {
+                elements::<f64>(shape, |i| value(f64::from(x[i])))?
+            } else if let Some(x) = x.as_slice::<i64>() {
+                // Larger ones are not all floats.
+                if x.iter().any(|x| x.unsigned_abs() >= 1 << 52) {
+                    return Ok(None);
+                }
+                elements::<f64>(shape, |i| value(x[i] as f64))?
+            } else {
+                return Ok(None);
+            }
+        };
+        Ok(match left.into_inner() {
+            true => None,
+            false => y.into_iter().next(),
+        })
+    }
+
+    /// The value at `x`, and whether nothing on the way to it left the range of floats.
+    pub fn value(&self, x: f64) -> (f64, bool) {
+        let (loc, scale, (a, b)) = (self.loc, self.scale, self.support);
+        let f = |x: f64| {
+            let mut v = [0.0; MAX_ARGS];
+            v[0] = x;
+            v[1..=self.shapes.len()].copy_from_slice(self.shapes);
+            self.f.number(&v[..=self.shapes.len()]).unwrap_or(f64::NAN)
+        };
+        if matches!(self.kind, Kind::LowerQuantile | Kind::UpperQuantile) {
+            let upper = self.kind == Kind::UpperQuantile;
+            let standard = if 0.0 < x && x < 1.0 {
+                f(x)
+            } else if x == f64::from(u8::from(upper)) {
+                if self.discrete { a - 1.0 } else { a }
+            } else if x == f64::from(u8::from(!upper)) {
+                b
+            } else {
+                return (f64::NAN, true);
+            };
+            let y = standard * scale + loc;
+            return (y, y.is_finite() || !standard.is_finite());
+        }
+        let z = if self.discrete {
+            x - loc
+        } else {
+            (x - loc) / scale
+        };
+        if z.is_nan() {
+            return (f64::NAN, x.is_nan());
+        }
+        if z.is_infinite() && x.is_finite() {
+            return (f64::NAN, false);
+        }
+        let (none, all) = if self.log {
+            (f64::NEG_INFINITY, 0.0)
+        } else {
+            (0.0, 1.0)
+        };
+        let density = self.kind == Kind::Density;
+        let inside = match (density, self.discrete) {
+            (true, false) => a <= z && z <= b,
+            (true, true) => a <= z && z <= b && z == z.floor(),
+            (false, false) => a < z && z < b,
+            (false, true) => a <= z && z < b && z.is_finite(),
+        };
+        if inside {
+            let y = f(z);
+            return match (density, self.discrete) {
+                (true, false) if self.log => (y - scale.ln(), true),
+                (true, false) => (y / scale, (y / scale).is_finite() || !y.is_finite()),
+                (_, true) if !self.log => (y.clamp(0.0, 1.0), true),
+                _ => (y, true),
+            };
+        }
+        // Outside of the support, or at an end of it.
+        let beyond = if self.kind == Kind::Upper {
+            z < b
+        } else {
+            z > a
+        };
+        (if !density && beyond { all } else { none }, true)
+    }
 }
 
 /// The method of a distribution by their names in `scipy.stats`, such as `("gamma", "cdf")`.

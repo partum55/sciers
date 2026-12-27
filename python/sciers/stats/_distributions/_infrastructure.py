@@ -22,6 +22,7 @@ __all__ = ["FitError", "rv_continuous", "rv_discrete"]
 
 _XMAX = 1.7976931348623157e308
 _LOGXMAX = 709.782712893384
+_NUMBERS = (int, float, _nm.float64)
 
 
 class FitError(RuntimeError):
@@ -394,6 +395,28 @@ class rv_generic:
         a, b = self._get_support(*args)
         with _nm.errstate(invalid="ignore"):
             return (a < x) & (x < b)
+
+    def _located(self, method, x, args, kwds):
+        """The values at ``x`` of the public method that ``method`` is the standard form of, from the core at once.
+
+        ``None`` unless ``method`` is that of the core, the parameters are numbers that are allowed, and ``x`` is a plain
+        array or a number.
+        """
+        located = getattr(getattr(self, method), "located", None)
+        cls = type(self)
+        if (located is None or self.badvalue == self.badvalue
+                or cls._support_mask is not rv_generic._support_mask
+                or cls._open_support_mask is not rv_generic._open_support_mask
+                or getattr(cls, "_nonzero", rv_discrete._nonzero) is not rv_discrete._nonzero):
+            return None
+        args, loc, scale = self._parse_args(*args, **kwds)
+        if any(type(a) not in _NUMBERS for a in args):
+            return None
+        shapes = tuple(map(_nm.asarray, args))
+        if not self._argcheck(*shapes):
+            return None
+        a, b = self._get_support(*shapes)
+        return located(x, args, loc, scale, (float(a), float(b)))
 
     def _rvs(self, *args, size=None, random_state=None):
         return self._ppf(random_state.uniform(size=size), *args)
@@ -821,6 +844,9 @@ class rv_continuous(rv_generic):
 
     def pdf(self, x, *args, **kwds):
         """The probability density at ``x``."""
+        found = self._located("_pdf", x, args, kwds)
+        if found is not None:
+            return found
         x, args, _, scale, dtype = self._prepared(x, args, kwds)
         cond0 = _nm.asarray(self._argcheck(*args) & (scale > 0))
         cond = _nm.asarray(cond0 & self._support_mask(x, *args) & (scale > 0))
@@ -834,6 +860,9 @@ class rv_continuous(rv_generic):
 
     def logpdf(self, x, *args, **kwds):
         """The logarithm of the density at ``x``."""
+        found = self._located("_logpdf", x, args, kwds)
+        if found is not None:
+            return found
         x, args, _, scale, dtype = self._prepared(x, args, kwds)
         cond0 = _nm.asarray(self._argcheck(*args) & (scale > 0))
         cond = _nm.asarray(cond0 & self._support_mask(x, *args) & (scale > 0))
@@ -847,6 +876,9 @@ class rv_continuous(rv_generic):
 
     def _cumulative(self, x, args, kwds, method, outside, below, above):
         """A distribution function: ``method`` inside the support, ``below`` and ``above`` outside of it."""
+        found = self._located(method, x, args, kwds)
+        if found is not None:
+            return found
         x, args, _, scale, dtype = self._prepared(x, args, kwds)
         a, b = self._get_support(*args)
         cond0 = _nm.asarray(self._argcheck(*args) & (scale > 0))
@@ -878,6 +910,9 @@ class rv_continuous(rv_generic):
         return self._cumulative(x, args, kwds, "_logsf", -_nm.inf, 0.0, None)
 
     def _inverse(self, q, args, kwds, method, upper):
+        found = self._located(method, q, args, kwds)
+        if found is not None:
+            return found
         args, loc, scale = self._parse_args(*args, **kwds)
         q, loc, scale = _nm.asarray(q), _nm.asarray(loc), _nm.asarray(scale)
         args = tuple(map(_nm.asarray, args))
@@ -1345,6 +1380,9 @@ class rv_discrete(rv_generic):
         return _nm.asarray(k - loc), args
 
     def _mass(self, k, args, kwds, method, outside, clip):
+        found = self._located(method, k, args, kwds)
+        if found is not None:
+            return found
         k, args = self._shifted(k, args, kwds)
         a, b = self._get_support(*args)
         cond0 = _nm.asarray(self._argcheck(*args))
@@ -1368,6 +1406,9 @@ class rv_discrete(rv_generic):
         return self._mass(k, args, kwds, "_logpmf", -_nm.inf, False)
 
     def _cumulative(self, k, args, kwds, method, outside, below, above, clip):
+        found = self._located(method, k, args, kwds)
+        if found is not None:
+            return found
         k, args = self._shifted(k, args, kwds)
         a, b = self._get_support(*args)
         cond0 = _nm.asarray(self._argcheck(*args))
@@ -1400,6 +1441,9 @@ class rv_discrete(rv_generic):
         return self._cumulative(k, args, kwds, "_logsf", -_nm.inf, 0.0, None, False)
 
     def _inverse(self, q, args, kwds, method, upper):
+        found = self._located(method, q, args, kwds)
+        if found is not None:
+            return found
         args, loc, _ = self._parse_args(*args, **kwds)
         q, loc = _nm.asarray(q), _nm.asarray(loc)
         args = tuple(map(_nm.asarray, args))

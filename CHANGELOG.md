@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `special`: calls on small arrays and numbers take 1 to 2 microseconds instead of 4 to 6, and large arrays are computed on several
+  threads. `j0`, `j1`, `y0`, `y1`, `i0`, `i1`, `k0`, `k1` and the scaled ones are 10 to 40 times as fast and have about half of the
+  error, `jv`, `yv`, `iv` and `kv` of small whole orders follow them. `erf`, `erfc`, `ndtr`, `log_ndtr`, `ndtri_exp`, `dawsn`,
+  `erfi`, `gamma`, `gammaln`, `digamma`, `zeta` and `sici` are 2 to 10 times as fast, `airy` and `airye` of real numbers 40 times
+  and to the last digits also far from 0, `pbdv` of orders 0 to 30, `hyp2f1`, `hyp1f1` and the inverses `betaincinv`, `fdtri` and
+  `stdtrit` 2 times and more. `softmax`, `log_softmax` and `logsumexp` use the vector instructions of numers.
+- `linalg.blas`: calls with plain arrays of the right type and no keywords cost a third of what they did.
+- `stats`: the methods of distributions with numbers as parameters give their values in one pass, 3 to 6 times as fast for
+  small arrays. Summary statistics no longer copy contiguous input.
+
 ## [0.5.1] - 2026-12-27
 
 ### Changed
