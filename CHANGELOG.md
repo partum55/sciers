@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 - `interpolate`: `LinearNDInterpolator`, `CloughTocher2DInterpolator`, `NearestNDInterpolator` and `griddata` in several
   dimensions; the splines of two variables, on rectangles and spheres; `make_splrep`, `make_splprep`, `generate_knots` and
   periodic smoothing splines; `AAA`, `FloaterHormannInterpolator`, `NdPPoly` and `Rbf`.
+- `linalg.blas` with all functions of BLAS that SciPy has, `linalg.get_blas_funcs` and `find_best_blas_type`; and
+  `linalg.interpolative`.
 
 ## [0.4.0] - 2026-12-26
 
