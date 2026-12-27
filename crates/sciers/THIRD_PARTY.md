@@ -723,7 +723,8 @@ SOFTWARE.
 `factorialk`, `multigammaln`, `errstate`, `geterr` and `seterr` follow those of `scipy/special`. All of these are under
 SciPy's licence above; xsf is under the same terms, copyright (c) 2024 SciPy.
 
-`special::ellipj` follows `ellpj.h` of xsf's Cephes, and `kolmogorov` switches between its two series where Cephes'
+`special::ellipj` follows `ellpj.h` of xsf's Cephes, `j0`, `j1`, `y0`, `y1`, `i0` and `i1` in
+`special/bessel_whole.rs` use the coefficients of its `j0.h`, `j1.h`, `i0.h` and `i1.h`, and `kolmogorov` switches between its two series where Cephes'
 `kolmogorov.h` does:
 
 Cephes Math Library Release 2.8: June, 2000. Copyright 1984, 1995, 2000 by Stephen L. Moshier. This software is derived
@@ -746,6 +747,13 @@ CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE 
 PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+
+The rational functions of `erf`, `erfc` and `erfcx` in `special/erf.rs` are those of FreeBSD's `s_erf.c`:
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is
+freely granted, provided that this notice is preserved.
 
 The Bessel and Airy functions of complex arguments, `special/amos.rs` and `amos_tables.rs`, are a translation of
 `xsf/amos/amos.h`, SciPy's C++ translation of D. E. Amos's package for Bessel functions of a complex argument (TOMS

@@ -48,11 +48,27 @@ fn d_right(v: f64, x: f64) -> f64 {
     u.signum() * ln.exp()
 }
 
+/// `D_n(x)` of a small integer `n >= 0` and its derivative, by the recurrence of the polynomials of
+/// Hermite, DLMF 12.7.2 and 12.8.1.
+fn hermite(n: f64, x: f64) -> (f64, f64) {
+    let (mut before, mut now) = (0.0, 1.0);
+    for k in 0..n as u32 {
+        (before, now) = (now, x * now - f64::from(k) * before);
+    }
+    // In halves, as the exponential leaves the range of numbers before the product.
+    let e = (-0.125 * x * x).exp();
+    let (below, value) = (before * e * e, now * e * e);
+    (value, n * below - 0.5 * x * value)
+}
+
 /// `scipy.special.pbdv`: `D_v(x)` and its derivative.
 pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     let nan = (f64::NAN, f64::NAN);
     if v.is_nan() || x.is_nan() || !(v.abs() <= ORDER) || x.is_infinite() {
         return nan;
+    }
+    if (0.0..=30.0).contains(&v) && v == v.floor() && x.abs() < 1e5 {
+        return hermite(v, x);
     }
     let right = |x: f64| {
         let value = d_right(v, x);

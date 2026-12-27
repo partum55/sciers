@@ -10,7 +10,12 @@ pub(super) const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 /// `sin(pi * x)`, exact in where its zeros are.
 pub(super) fn sin_pi(x: f64) -> f64 {
     let sign = if x.is_sign_negative() { -1.0 } else { 1.0 };
-    let r = x.abs() % 2.0;
+    let a = x.abs();
+    let r = if a < 1e15 {
+        a - 2.0 * ((0.5 * a) as i64 as f64)
+    } else {
+        a % 2.0
+    };
     sign * if r < 0.25 {
         (PI * r).sin()
     } else if r <= 0.75 {
@@ -26,7 +31,13 @@ pub(super) fn sin_pi(x: f64) -> f64 {
 
 /// `cos(pi * x)`, exact in where its zeros are.
 pub(super) fn cos_pi(x: f64) -> f64 {
-    sin_pi(x.abs() % 2.0 + 0.5)
+    let a = x.abs();
+    let r = if a < 1e15 {
+        a - 2.0 * ((0.5 * a) as i64 as f64)
+    } else {
+        a % 2.0
+    };
+    sin_pi(r + 0.5)
 }
 
 /// The sum of `c[k] * x^k`.
@@ -34,64 +45,61 @@ pub(super) fn poly(c: &[f64], x: f64) -> f64 {
     c.iter().rev().fold(0.0, |s, &c| s * x + c)
 }
 
-/// The rational function in the approximation of Lanczos for `g = 6.0246...`, as fitted for
-/// double precision by Godfrey, and by Maddock for Boost.
-fn lanczos_sum(x: f64) -> f64 {
-    const TOP: [f64; 13] = [
-        23531376880.41076,
-        42919803642.6491,
-        35711959237.35567,
-        17921034426.03721,
-        6039542586.352028,
-        1439720407.3117217,
-        248874557.86205417,
-        31426415.585400194,
-        2876370.6289353724,
-        186056.2653952235,
-        8071.672002365816,
-        210.82427775157936,
-        2.5066282746310002,
-    ];
-    const BOTTOM: [f64; 13] = [
-        0.0,
-        39916800.0,
-        120543840.0,
-        150917976.0,
-        105258076.0,
-        45995730.0,
-        13339535.0,
-        2637558.0,
-        357423.0,
-        32670.0,
-        1925.0,
-        66.0,
-        1.0,
-    ];
-    if x < 5.0 {
-        return poly(&TOP, x) / poly(&BOTTOM, x);
-    }
-    let y = 1.0 / x;
-    let flip = |c: &[f64; 13]| c.iter().fold(0.0, |s, &c| s * y + c);
-    flip(&TOP) / flip(&BOTTOM)
+/// Whether `x` is an integer.
+fn is_whole(x: f64) -> bool {
+    // Beyond 2^63 the conversion saturates, and all numbers are integers from 2^52 on.
+    x as i64 as f64 == x || x.abs() >= 4_503_599_627_370_496.0
 }
-const LANCZOS_G: f64 = 6.024_680_040_776_73;
+
+// These rational functions are fitted to values of mpmath by Remez's exchange, to relative errors
+// below `2^-54`, lowest power first: `gamma(2 + z)` for `0 <= z <= 1`, and
+// `x (gamma(x) exp(x) x^(1/2 - x) / sqrt(2 pi) - 1)` as a function of `1 / x` for `x >= 11`.
+#[rustfmt::skip]
+const GAMMA: ([f64; 7], [f64; 8]) = ([
+    1.0, 0.4942144727950632, 0.20744804302429024, 0.04763670878759304, 0.010421363649240019,
+    0.0011913487286492738, 0.00016011923620286664,
+], [
+    1.0, 0.07143013769659343, -0.23459183067401432, 0.035823729175308225, 0.011813967929341697,
+    -0.004456425048665052, 0.0005396073705038634, -2.3158338548513568e-05,
+]);
+#[rustfmt::skip]
+const STIRLING: [f64; 8] = [
+    0.08333333333333323, 0.0034722222223629545, -0.002681327193345756, -0.00022946916919341066,
+    0.0007839111125989315, 7.278717411298261e-05, -0.0006329074667870223, 0.00023453088002655875,
+];
 
 /// The gamma function for `x >= 0.5`.
 fn gamma_right(x: f64) -> f64 {
     if x > 171.7 {
         return f64::INFINITY;
     }
-    if x == x.floor() && x < 23.5 {
+    if x < 23.5 && is_whole(x) {
         // Products of integers that are exact.
         return (2..x as u64).map(|k| k as f64).product();
     }
-    let base = x + LANCZOS_G - 0.5;
-    // What was rounded off the base counts x times.
-    let lost = (base - x) - (LANCZOS_G - 0.5);
-    let fix = 1.0 - lost * (x - 0.5) / base + lost;
+    let gamma2 = |z: f64| poly(&GAMMA.0, z) / poly(&GAMMA.1, z);
+    if x < 1.0 {
+        return gamma2(x) / (x * (x + 1.0));
+    }
+    if x < 2.0 {
+        return gamma2(x - 1.0) / x;
+    }
+    if x < 11.0 {
+        let (mut x, mut product) = (x, 1.0);
+        while x >= 3.0 {
+            x -= 1.0;
+            product *= x;
+        }
+        return product * gamma2(x - 2.0);
+    }
+    let y = 1.0 / x;
+    let front = (2.0 * PI).sqrt() * (1.0 + y * poly(&STIRLING, y)) * (-x).exp();
+    if x < 143.0 {
+        return front * x.powf(x - 0.5);
+    }
     // In two steps, as the power alone overflows before the product does.
-    let half = base.powf(0.5 * (x - 0.5));
-    lanczos_sum(x) * half * (-base).exp() * half * fix
+    let half = x.powf(0.5 * x - 0.25);
+    front * half * half
 }
 
 /// The gamma function. NaN at negative integers, a signed infinity at 0.
@@ -108,15 +116,13 @@ pub fn gamma(x: f64) -> f64 {
     if x.abs() < 0.5 {
         return 1.0 / rgamma(x);
     }
-    // The reflection formula, in an order that does not overflow.
-    let s = sin_pi(x);
-    let g = gamma_right(1.0 - x);
-    if g.is_infinite() {
-        let g = gamma_right(1.0 - x - 20.0);
-        let rest: f64 = (1..=20).map(|k| 1.0 / (1.0 - x - k as f64)).product();
-        return PI / s / g * rest;
+    // The reflection formula, in an order that does not overflow and without rounding `1 - x`.
+    let (s, a) = (-x * sin_pi(x), -x);
+    if a > 171.0 {
+        let rest: f64 = (1..=20).map(|k| 1.0 / (a - k as f64)).product();
+        return PI / s / gamma_right(a - 20.0) * rest;
     }
-    PI / s / g
+    PI / s / gamma_right(a)
 }
 
 /// Taylor coefficients of `1 / gamma(1 + z)` at 0.
@@ -150,10 +156,19 @@ pub(super) const RGAMMA1: [f64; 27] = [
     1.1866922547516004e-18,
 ];
 
+/// The polynomial of least error for `1 / gamma(1 + z)`, `|z| <= 0.5`.
+#[rustfmt::skip]
+const RGAMMA: [f64; 15] = [
+    1.0, 0.5772156649015332, -0.6558780715202528, -0.04200263503413831, 0.16653861138219953,
+    -0.04219773455369007, -0.009621971524854207, 0.007218943211309306, -0.001165167640375476,
+    -0.0002152413261104447, 0.00012805070342148384, -2.0136706769092766e-05, -1.252510020158512e-06,
+    1.1381532273134731e-06, -2.006262097696113e-07,
+];
+
 /// The reciprocal of the gamma function, which has no poles.
 pub fn rgamma(x: f64) -> f64 {
     if x.abs() <= 0.5 {
-        return x * poly(&RGAMMA1, x);
+        return x * poly(&RGAMMA, x);
     }
     if x > 0.0 || x.is_nan() {
         return match x < 170.0 {
@@ -165,49 +180,39 @@ pub fn rgamma(x: f64) -> f64 {
     if x == x.floor() {
         return 0.0;
     }
-    sin_pi(x) / PI * gamma_right(1.0 - x)
+    sin_pi(x) / PI * gamma_right(-x) * -x
 }
 
-/// `(zeta(k) - 1) / k` for `k = 2, 3, ...`
-const ZETA_TAYLOR: [f64; 27] = [
-    0.3224670334241132,
-    0.0673523010531981,
-    0.020580808427784546,
-    0.007385551028673986,
-    0.0028905103307415234,
-    0.001192753911703261,
-    0.0005096695247430425,
-    0.00022315475845357939,
-    9.945751278180853e-05,
-    4.492623673813314e-05,
-    2.050721277567069e-05,
-    9.439488275268397e-06,
-    4.374866789907488e-06,
-    2.039215753801366e-06,
-    9.55141213040742e-07,
-    4.492469198764566e-07,
-    2.1207184805554665e-07,
-    1.0043224823968099e-07,
-    4.7698101693639804e-08,
-    2.2711094608943164e-08,
-    1.0838659214896955e-08,
-    5.183475041970047e-09,
-    2.4836745438024785e-09,
-    1.1921401405860912e-09,
-    5.731367241678862e-10,
-    2.7595228851242334e-10,
-    1.330476437424449e-10,
-];
+// Without the zeros at 1 and 2: `ln(gamma(1 + z)) / (z (z - 1))` for `0 <= z <= 0.5` and
+// `ln(gamma(2 + z)) / (z (z + 1))` for `|z| <= 0.5`.
+#[rustfmt::skip]
+const LN_GAMMA1: ([f64; 6], [f64; 6]) = ([
+    0.5772156649015329, 1.2196985807479617, 0.8699462161573188, 0.23902418592888008,
+    0.020457991673819897, 0.00014223839788378794,
+], [
+    1.0, 2.537959446267704, 2.316205292130637, 0.914281116959093, 0.14668220209912364,
+    0.006805028969120471,
+]);
+#[rustfmt::skip]
+const LN_GAMMA2: ([f64; 7], [f64; 7]) = ([
+    0.42278433509846713, 0.5848570752373842, 0.2998183174110442, 0.06957079377235913,
+    0.007063468182509003, 0.0002414024116114659, 6.589487430337482e-07,
+], [
+    1.0, 1.6206238501058936, 1.0157186366935742, 0.30849126092480744, 0.04635647071145972,
+    0.0030947514073510133, 6.454173860521946e-05,
+]);
 
 /// `ln(gamma(2 + z))` for `|z| <= 0.5`.
 fn ln_gamma2(z: f64) -> f64 {
-    z * ((1.0 - EULER) + z * poly(&ZETA_TAYLOR, -z))
+    z * (z + 1.0) * (poly(&LN_GAMMA2.0, z) / poly(&LN_GAMMA2.1, z))
 }
 
 /// `ln(gamma(1 + z))`, exact near 0.
 pub(super) fn ln_gamma1p(z: f64) -> f64 {
-    if z.abs() <= 0.5 {
+    if (-0.5..0.0).contains(&z) {
         ln_gamma2(z) - z.ln_1p()
+    } else if (0.0..=0.5).contains(&z) {
+        z * (z - 1.0) * (poly(&LN_GAMMA1.0, z) / poly(&LN_GAMMA1.1, z))
     } else {
         gammaln(1.0 + z)
     }
@@ -299,45 +304,16 @@ pub fn loggamma(x: f64) -> f64 {
     if x < 0.0 { f64::NAN } else { gammaln(x) }
 }
 
-/// Derivatives of the digamma function at its positive root, over their factorials.
-const DIGAMMA_POSITIVE: [f64; 35] = [
-    0.9676722454476212,
-    -0.4427631689835921,
-    0.258499760955651,
-    -0.16394270544240652,
-    0.10782405069126237,
-    -0.07219956125645471,
-    0.04880428816414311,
-    -0.03316112647484736,
-    0.022597648232218104,
-    -0.01542476590494896,
-    0.010538791616612175,
-    -0.007204534386356869,
-    0.004926781395729853,
-    -0.003369801655439328,
-    0.002305126326734928,
-    -0.0015769367714301972,
-    0.0010788252019162967,
-    -0.0007380709389960052,
-    0.000504953265834602,
-    -0.0003454680251063077,
-    0.00023635601564027053,
-    -0.00016170622091974803,
-    0.0001106337276874741,
-    -7.569179582195066e-05,
-    5.178575795222081e-05,
-    -3.5430070947659604e-05,
-    2.424006611860132e-05,
-    -1.6584242271854135e-05,
-    1.134638458466385e-05,
-    -7.762817668462094e-06,
-    5.3110609208898636e-06,
-    -3.6336507898010456e-06,
-    2.486022733129538e-06,
-    -1.7008538854332607e-06,
-    1.1636675363548843e-06,
-];
-/// The same at the first negative root.
+/// `digamma(r + z) / z` for its positive root `r` and `|z| <= 0.4`.
+#[rustfmt::skip]
+const DIGAMMA_POSITIVE: ([f64; 6], [f64; 6]) = ([
+    0.9676722454476212, 1.0663518376172347, 0.39115446241870744, 0.055191902599933465,
+    0.002443967794675048, 7.674560139988054e-06,
+], [
+    1.0, 1.5595311467290742, 0.8506575010185009, 0.19907152570184364, 0.019159846231965684,
+    0.0005525579034533512,
+]);
+/// Derivatives of the digamma function at its first negative root, over their factorials.
 const DIGAMMA_NEGATIVE: [f64; 20] = [
     8.939798558792134,
     -0.8093454625306507,
@@ -366,7 +342,8 @@ pub fn digamma(x: f64) -> f64 {
     // Roots, each as a sum of two numbers.
     let positive = (x - 1.4616321449683622) - 9.549995429965697e-17;
     if positive.abs() < 0.4 {
-        return positive * poly(&DIGAMMA_POSITIVE, positive);
+        let (p, q) = &DIGAMMA_POSITIVE;
+        return positive * (poly(p, positive) / poly(q, positive));
     }
     let negative = (x + 0.5040830082644554) + 8.15428206243813e-18;
     if negative.abs() < 0.08 {
@@ -530,13 +507,48 @@ pub fn riemann_zeta(s: f64) -> f64 {
     2.0 * sine * (2.0 * PI / t).sqrt() * stirling_error(t).exp() * half * half
 }
 
+// `(zeta(s) - 1) 2^s`, times `s - 1` in the first, up to 6, 20 and 60.
+#[rustfmt::skip]
+const ZETA_1: ([f64; 8], [f64; 8]) = ([
+    1.5000000000000109, 0.6500696607350381, 0.11979452901880469, 0.01201844861559462,
+    0.0007265233843898968, 3.0174038478482458e-05, 1.00101457449091e-06, 2.0255609156246378e-08,
+], [
+    1.0, 0.12760690446034798, 0.012965398186960658, 0.0007121130314825144, 3.486017996470329e-05,
+    8.795964067630899e-07, 2.3100486398246663e-08, -2.4398816293522888e-11,
+]);
+#[rustfmt::skip]
+const ZETA_6: ([f64; 9], [f64; 9]) = ([
+    -1.5000028086241175, -0.6389631573895924, -0.11334890646222341, -0.010739962815897619,
+    -0.0006244922608796394, -2.861319709539709e-05, -1.1831331443120837e-06,
+    -2.0573165840227955e-08, -7.45815275495499e-10,
+], [
+    1.0, -0.8797953620335478, -0.10927470408492274, -0.010240834228937162, -0.0006605582991979578,
+    -2.7459739899653775e-05, -1.2039170529130006e-06, -2.036636949573504e-08,
+    -7.467102044968754e-10,
+]);
+#[rustfmt::skip]
+const ZETA_20: ([f64; 10], [f64; 10]) = ([
+    0.8202330111533984, -0.4806319276740054, 0.08676021148304698, -0.012632487600181498,
+    0.0009808569648494928, -6.187323134829185e-05, 2.3880677318120712e-06, -7.274823383890501e-08,
+    1.223705715394501e-09, -1.4792895828304663e-11,
+], [
+    1.0, -0.5035380188728512, 0.08807998643016875, -0.012677589356144037, 0.000981863782241351,
+    -6.188844640331545e-05, 2.3882232776749602e-06, -7.274927041117729e-08, 1.2237097984210283e-09,
+    -1.4792903065786298e-11,
+]);
+
 /// `zeta(s) - 1` for `s > 1`.
 fn zetac_right(s: f64) -> f64 {
-    if s > 1100.0 {
-        0.0
+    let scaled = if s < 6.0 {
+        poly(&ZETA_1.0, s) / poly(&ZETA_1.1, s) / (s - 1.0)
+    } else if s < 20.0 {
+        poly(&ZETA_6.0, s) / poly(&ZETA_6.1, s)
+    } else if s < 60.0 {
+        poly(&ZETA_20.0, s) / poly(&ZETA_20.1, s)
     } else {
-        euler_maclaurin(s, 2.0)
-    }
+        1.0 + 1.5f64.powf(-s)
+    };
+    scaled * (-s).exp2()
 }
 
 /// The zeta function of Riemann minus 1, exact where that is small.

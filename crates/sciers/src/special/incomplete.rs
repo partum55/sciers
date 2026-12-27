@@ -307,6 +307,12 @@ impl Interval {
     }
 }
 
+/// A step of Newton's method this short, next to `x`, is the last that counts for the inverses of the
+/// distributions of parameters up to `a`: what it leaves is of the order of its square.
+fn last_step(a: f64) -> f64 {
+    if a < 1e6 { 1e-10 } else { 0.0 }
+}
+
 /// The `x` at which the lower function is `p` and the upper one `q = 1 - p`.
 fn gamma_inverse(a: f64, p: f64, q: f64) -> f64 {
     if a.is_infinite() {
@@ -344,7 +350,8 @@ fn gamma_inverse(a: f64, p: f64, q: f64) -> f64 {
         };
         let below = if p < q { lower < p } else { upper > q };
         let to = range.next(x, below, if step.is_nan() { f64::INFINITY } else { step });
-        let done = (to - x).abs() <= 4e-16 * x;
+        let done =
+            (to - x).abs() <= 4e-16 * x || (to == x + step && step.abs() <= last_step(a) * x);
         x = to;
         if done {
             break;
@@ -427,24 +434,25 @@ fn beta_series(a: f64, b: f64, x: f64) -> f64 {
     x.powf(a) * (1.0 / a + sum) / beta(a, b)
 }
 
-/// The incomplete beta function up to `x` and from there on, for `y = 1 - x`, all inside.
-fn beta_pair(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
+/// The incomplete beta function up to `x` and from there on, for `y = 1 - x`, all inside, and
+/// [`beta_prefix`].
+fn beta_pair(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
     let n = a + b + 2.0;
     if if x < y {
         x > (a + 1.0) / n
     } else {
         y < (b + 1.0) / n
     } {
-        let (q, p) = beta_pair_left(b, a, y, x);
-        return (p, q);
+        let (q, p, front) = beta_pair_left(b, a, y, x);
+        return (p, q, front);
     }
     beta_pair_left(a, b, x, y)
 }
 
-fn beta_pair_left(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
+fn beta_pair_left(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
     let front = beta_prefix(a, b, x, y);
     if front == 0.0 {
-        return (0.0, 1.0);
+        return (0.0, 1.0, 0.0);
     }
     // The continued fraction of the lower part, by Lentz's method, in the form of DiDonato and
     // Morris: the difference that is small for large parameters is taken once.
@@ -480,19 +488,19 @@ fn beta_pair_left(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
         }
     }
     if !done || f.is_nan() {
-        return (f64::NAN, f64::NAN); // parameters beyond about 1e10
+        return (f64::NAN, f64::NAN, front); // parameters beyond about 1e10
     }
     let p = (front / f).min(1.0);
     if p > 0.5 && a <= 1.0 && b < 1e5 {
         // Small though it is the part beyond the crossover.
         if b * x < 1.0 && x < 0.3 {
-            return (p, beta_rest(a, b, x));
+            return (p, beta_rest(a, b, x), front);
         }
         if x > 1e-3 {
-            return (p, beta_series(b, a, y));
+            return (p, beta_series(b, a, y), front);
         }
     }
-    (p, 1.0 - p)
+    (p, 1.0 - p, front)
 }
 
 /// The upper incomplete beta function for `a <= 1` and small `x`, from the logarithm of the power
@@ -545,7 +553,8 @@ pub(super) fn beta_split(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     if y == 0.0 {
         return one;
     }
-    beta_pair(a, b, x, y)
+    let (p, q, _) = beta_pair(a, b, x, y);
+    (p, q)
 }
 
 /// The regularized incomplete beta function.
@@ -578,7 +587,7 @@ fn beta_solve(a: f64, b: f64, p: f64, q: f64) -> (f64, f64) {
     } else {
         mean
     };
-    beta_solve_from(a, b, p, q, start, 0.0)
+    beta_solve_from(a, b, p, q, start, last_step(a + b))
 }
 
 /// [`beta_solve`] from a starting point. It also stops after a step of Newton's method shorter than
@@ -596,8 +605,8 @@ fn beta_solve_from(a: f64, b: f64, p: f64, q: f64, mut x: f64, close: f64) -> (f
         if y == 0.0 {
             break;
         }
-        let (lower, upper) = beta_pair(a, b, x, y);
-        let front = beta_prefix(a, b, x, y); // x (1 - x) times the slope
+        // `front` is x (1 - x) times the slope.
+        let (lower, upper, front) = beta_pair(a, b, x, y);
         let (step, below) = if p < q {
             let e = ((lower - p) / p).max(-0.999_999).ln_1p();
             let t = (-e * lower * y / front).clamp(-50.0, 50.0);

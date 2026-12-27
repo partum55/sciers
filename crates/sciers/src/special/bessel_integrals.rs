@@ -9,7 +9,8 @@ use std::sync::LazyLock;
 
 use faer::c64;
 
-use super::bessel::{j0, kve, y0};
+use super::bessel::kve;
+use super::bessel_whole::{j0, y0};
 use super::cbessel::{airy, hankel1e};
 use super::integrals::exp1;
 use super::orthogonal::{Family, gauss_points};

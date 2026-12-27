@@ -1,9 +1,11 @@
 //! Sums of exponentials along axes, without overflow.
 
 use faer::c64;
+use numers::ufunc::{self, Arg, Ufunc};
 use numers::{Array, Error, Result, normalize_axes};
 
 use crate::field::{load, store, with_field, work_dtype};
+use crate::stats::statistics::sum;
 
 /// `a` with the axes to reduce at the end and in one, the shape of the others, and the order of
 /// the axes. `None` reduces all.
@@ -28,6 +30,13 @@ fn real(arrays: &[&Array]) -> Result<numers::DType> {
     work_dtype(arrays)
 }
 
+/// `exp` of the numbers, by the vectorized loop of numers.
+fn exp(v: Vec<f64>) -> Result<Array> {
+    let n = v.len();
+    let v = Array::from_vec(v, &[n])?;
+    Ok(ufunc::call(Ufunc::Exp, &[Arg::Array(&v)], None)?.array)
+}
+
 /// `scipy.special.logsumexp`: `ln(sum(b * exp(a)))` over the axes, or over all of them, and the
 /// sign of the sum. The logarithm is that of its magnitude. Of complex numbers the sign is the phase of the sum,
 /// a complex number of magnitude 1.
@@ -50,11 +59,26 @@ pub fn logsumexp(a: &Array, axes: Option<&[isize]>, b: Option<&Array>) -> Result
     let av = load::<f64>(&a, a.shape())?;
     let bv = b.map(|b| load::<f64>(&b, b.shape())).transpose()?;
     let (mut out, mut signs) = (Vec::with_capacity(count), Vec::with_capacity(count));
-    for i in 0..count {
-        let lane = &av[i * size..][..size];
+    // `a` less the largest of its lane.
+    let mut tops = Vec::with_capacity(count);
+    let mut below = av;
+    for (i, lane) in below.chunks_exact_mut(size.max(1)).enumerate() {
+        let top = match &bv {
+            // Elements that do not count must not set the scale.
+            Some(b) => top(lane, |k| b[i * size + k] != 0.0),
+            None => top(lane, |_| true),
+        };
+        lane.iter_mut().for_each(|x| *x -= top);
+        tops.push(top);
+    }
+    tops.resize(count, f64::NEG_INFINITY);
+    let powers = exp(below)?;
+    let powers: &[f64] = powers.as_slice().expect("a new array of f64");
+    for (i, &top) in tops.iter().enumerate() {
+        let lane = &powers[i * size..][..size];
         let (y, sign) = match &bv {
-            Some(b) => lane_sum(lane, |k| b[i * size + k]),
-            None => lane_sum(lane, |_| 1.0),
+            Some(b) => lane_sum(top, lane, |k| b[i * size + k]),
+            None => lane_sum(top, lane, |_| 1.0),
         };
         out.push(y);
         signs.push(sign);
@@ -161,17 +185,26 @@ fn complex_lane_sum(a: &[c64], b: impl Fn(usize) -> c64) -> (f64, c64) {
     (ln + scale, phase)
 }
 
-fn lane_sum(a: &[f64], b: impl Fn(usize) -> f64) -> (f64, f64) {
-    // Elements that do not count must not set the scale.
-    let top = (0..a.len())
-        .filter(|&k| b(k) != 0.0)
-        .fold(f64::NEG_INFINITY, |m, k| {
-            if a[k].is_nan() || m.is_nan() {
-                f64::NAN
-            } else {
-                m.max(a[k])
-            }
-        });
+/// The largest of the `counted` elements, NaN if one of them is.
+fn top(a: &[f64], counted: impl Fn(usize) -> bool) -> f64 {
+    // Several at a time, which the compiler makes one instruction of.
+    let mut most = [f64::NEG_INFINITY; 8];
+    let mut nan = false;
+    for (j, part) in a.chunks(8).enumerate() {
+        for (k, &x) in part.iter().enumerate() {
+            let on = counted(8 * j + k);
+            nan |= on & x.is_nan();
+            most[k] = if on & (x > most[k]) { x } else { most[k] };
+        }
+    }
+    if nan {
+        return f64::NAN;
+    }
+    most.into_iter().fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// The logarithm of the magnitude of `sum(b * power) * exp(top)`, and the sign of the sum.
+fn lane_sum(top: f64, powers: &[f64], b: impl Fn(usize) -> f64) -> (f64, f64) {
     if top == f64::NEG_INFINITY {
         return (top, 0.0);
     }
@@ -180,15 +213,16 @@ fn lane_sum(a: &[f64], b: impl Fn(usize) -> f64) -> (f64, f64) {
     }
     // The largest elements apart, so that the logarithm of one of them is exact.
     let (mut large, mut small) = (0.0, 0.0);
-    for (k, &x) in a.iter().enumerate() {
+    for (k, &power) in powers.iter().enumerate() {
         let b = b(k);
         if b == 0.0 {
             continue;
         }
-        if x == top {
+        // An infinite `top` less itself is NaN.
+        if power == 1.0 || power.is_nan() {
             large += b;
         } else {
-            small += b * (x - top).exp();
+            small += b * power;
         }
     }
     if large == 0.0 {
@@ -229,18 +263,27 @@ fn scaled(x: &Array, axes: Option<&[isize]>, log: bool) -> Result<Array> {
     let size = a.len().checked_div(count).unwrap_or(0);
     let mut v = load::<f64>(&a, a.shape())?;
     for lane in v.chunks_mut(size.max(1)) {
-        let top = lane.iter().fold(
-            f64::NEG_INFINITY,
-            |m, &x| if x.is_nan() { x } else { m.max(x) },
-        );
-        let top = if top.is_finite() { top } else { 0.0 };
-        if log {
-            let ln = lane.iter().map(|x| (x - top).exp()).sum::<f64>().ln();
-            lane.iter_mut().for_each(|x| *x = (*x - top) - ln);
-        } else {
-            lane.iter_mut().for_each(|x| *x = (*x - top).exp());
-            let sum: f64 = lane.iter().sum();
-            lane.iter_mut().for_each(|x| *x /= sum);
+        let top = top(lane, |_| true);
+        let top = if top.is_infinite() { 0.0 } else { top };
+        lane.iter_mut().for_each(|x| *x -= top);
+    }
+    let powers = exp(if log {
+        v.clone()
+    } else {
+        std::mem::take(&mut v)
+    })?;
+    let powers: &[f64] = powers.as_slice().expect("a new array of f64");
+    let lanes = powers.chunks(size.max(1));
+    if log {
+        for (lane, powers) in v.chunks_mut(size.max(1)).zip(lanes) {
+            let ln = sum(powers).ln();
+            lane.iter_mut().for_each(|x| *x -= ln);
+        }
+    } else {
+        v.reserve_exact(powers.len());
+        for powers in lanes {
+            let sum = sum(powers);
+            v.extend(powers.iter().map(|x| x / sum));
         }
     }
     let out = with_field!(dtype, T => {
