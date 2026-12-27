@@ -12,7 +12,7 @@ use numers::{Array, Complex, DType, Error, Result, promote_types};
 
 use super::windows::{Window, get_window};
 use super::{axis_of, contiguous, from_rows, op, rows};
-use crate::field::{Field, load, with_field, work_dtype};
+use crate::field::{Field, lend, with_field, work_dtype};
 
 /// What [`upfirdn`] takes to lie beyond the ends of a signal.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,7 +163,11 @@ pub fn upfirdn(
         let len = upfirdn_len(h.len(), n, up, down);
         // Coefficients of each of the `up` phases.
         let per_phase = h.len().div_ceil(up);
-        let coefficient = |i: usize| h.get(i).copied().unwrap_or(T::zero());
+        // Those of a phase, for ascending samples.
+        let phases: Vec<T> = (0..up)
+            .flat_map(|phase| (0..per_phase).rev().map(move |k| phase + k * up))
+            .map(|i| h.get(i).copied().unwrap_or(T::zero()))
+            .collect();
         // Zeros need not be added.
         let zeros = extension == Extension::Constant(Complex { re: 0.0, im: 0.0 });
         let count: usize = shape[..shape.len() - 1].iter().product();
@@ -172,16 +176,23 @@ pub fn upfirdn(
             let x = &data[r * n..(r + 1) * n];
             for y in 0..len {
                 let t = y * down;
-                let (end, phase) = ((t / up) as isize, t % up);
+                let end = t / up + 1;
+                let h = &phases[t % up * per_phase..][..per_phase];
                 let mut sum = T::zero();
-                for k in (0..per_phase).rev() {
-                    let i = end - k as isize;
-                    let value = match usize::try_from(i).ok().and_then(|i| x.get(i)) {
-                        Some(&x) => x,
-                        None if zeros => continue,
-                        None => extend(x, i, extension),
-                    };
-                    sum += value * coefficient(phase + k * up);
+                if per_phase <= end && end <= n {
+                    for (&x, &h) in x[end - per_phase..end].iter().zip(h) {
+                        sum += x * h;
+                    }
+                } else {
+                    for (k, &h) in h.iter().enumerate() {
+                        let i = end as isize - per_phase as isize + k as isize;
+                        let value = match usize::try_from(i).ok().and_then(|i| x.get(i)) {
+                            Some(&x) => x,
+                            None if zeros => continue,
+                            None => extend(x, i, extension),
+                        };
+                        sum += value * h;
+                    }
                 }
                 out.push(sum);
             }
@@ -373,7 +384,7 @@ fn gcd(a: usize, b: usize) -> usize {
 /// `cutoff` relative to the Nyquist frequency and a gain of 1 at the frequency 0: what `firwin` of
 /// SciPy designs.
 pub fn low_pass(window: &Array, cutoff: f64) -> Result<Array> {
-    let window = load::<f64>(window, window.shape())?;
+    let window = lend::<f64>(window, window.shape())?;
     let mid = (window.len() as f64 - 1.0) / 2.0;
     let mut h: Vec<f64> = window
         .iter()

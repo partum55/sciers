@@ -211,6 +211,8 @@ def test_upfirdn(mode):
             close(so.upfirdn(h, x, up, down, mode=mode, cval=1.5), sp.upfirdn(h, x, up, down, mode=mode, cval=1.5),
                   tol)
         close(so.upfirdn(h, x.T, 2, 3, axis=0, mode=mode), sp.upfirdn(h, x.T, 2, 3, axis=0, mode=mode), tol)
+        long = random(200, dtype)
+        close(so.upfirdn(h, long, 3, 2, mode=mode), sp.upfirdn(h, long, 3, 2, mode=mode), tol)
 
 
 @pytest.mark.parametrize("dtype", [np.float64, np.float32, np.complex128, np.complex64, np.int32])

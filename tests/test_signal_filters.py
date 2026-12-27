@@ -346,3 +346,25 @@ def test_whittaker(order):
 def test_sosfilt_zi_of_sections_whose_a0_is_not_one():
     sos = np.asarray([[4.0, 5.0, 6.0, 2.0, 1.0, 0.5], [1.0, 2.0, 3.0, 4.0, 1.0, 1.0]])
     np.testing.assert_allclose(ks.sosfilt_zi(sos).tolist(), ss.sosfilt_zi(sos), rtol=1e-12)
+
+
+@pytest.mark.parametrize("taps", [1, 2, 7, 40])
+@pytest.mark.parametrize("n", [1, 6, 40, 1024, 3000])
+def test_lfilter_without_feedback(taps, n):
+    rng = np.random.default_rng(taps)
+    b, x, zi = rng.normal(size=taps), rng.normal(size=(2, n)), rng.normal(size=(2, taps - 1))
+    x[0, n // 3], x[1, n // 2] = np.nan, np.inf
+    for a in (2.0, [2.0, 0.0]):
+        # With more than one coefficient in `a` a NaN stays in the output.
+        np.testing.assert_allclose(np.asarray(ks.lfilter(b, a, x)), ss.lfilter(b, a, x), rtol=1e-11, atol=1e-13)
+    if taps > 1:
+        for ours, theirs in zip(ks.lfilter(b, 2.0, x, zi=zi), ss.lfilter(b, 2.0, x, zi=zi), strict=True):
+            np.testing.assert_allclose(np.asarray(ours), theirs, rtol=1e-11, atol=1e-13)
+
+
+def test_sepfir2d_with_filters_longer_than_the_image():
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(9, 14))
+    for rows, columns in [(1, 1), (3, 5), (13, 9)]:
+        h, v = rng.normal(size=rows), rng.normal(size=columns)
+        np.testing.assert_allclose(np.asarray(ks.sepfir2d(x, h, v)), ss.sepfir2d(x, h, v), rtol=1e-11, atol=1e-13)

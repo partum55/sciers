@@ -427,7 +427,7 @@ impl<'a> Spline<'a> {
         let n = self.shape[d];
         let mut x = x + self.padding as f64;
         let everywhere = matches!(mode, Mode::GridConstant | Mode::Nearest);
-        if !everywhere {
+        if !everywhere && !(0.0..=(n - 1) as f64).contains(&x) {
             x = map_coordinate(x, n, mode);
             if x <= -1.0 || x.is_nan() {
                 return None;
@@ -442,7 +442,12 @@ impl<'a> Spline<'a> {
         };
         let start = whole.saturating_sub(order as isize / 2);
         let mut around = Around::default();
+        let inside = start >= 0 && start < n.saturating_sub(order) as isize;
         for (l, offset) in around.offsets[..=order].iter_mut().enumerate() {
+            if inside {
+                *offset = (start as usize + l) * self.strides[d];
+                continue;
+            }
             let i = start.saturating_add(l as isize);
             let i = if (0..n as isize).contains(&i) {
                 i as usize
