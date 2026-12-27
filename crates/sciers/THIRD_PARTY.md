@@ -403,7 +403,7 @@ and `z*.f` where complex numbers need something else) in storage, pivots, scalin
 `gttrf`, `gtts2`, `gtcon`, `gtrfs`, `gtsvx` and `trcon`. In `chol.rs`: `potrf2`, `poequ`, `laqsy`, `posvx`, `pstf2`, `pbtf2`,
 `pttrf`, `ptcon`, `ptrfs` and `ptsvx`. In `sym.rs`: `sytf2`, `hetf2`, `sycon`, `sysvx`, `sytri`, `syconv`, `syequb`, `sytd2` and
 `latrd`. In `qr.rs`: `larfgp`, `laqp2`, `gerq2`, `ungr2`, `larz`, `latrz`, `geqrt2`, `tpqrt2`, `tprfb`, `gels`, `gelsy` and
-`gglse`. In `mat.rs`: `lacn2`. In `schur.rs`: `gebal`, `trsen` and `tgsen`. Eigenvalues, singular values, Schur forms and
+`gglse`. In `mat.rs`: `lacn2`. In `schur.rs`: `gebal`, `trsen` and `tgsen`; in `linalg::schur`, `laexc`. Eigenvalues, singular values, Schur forms and
 Sylvester equations come from faer and from the modules above. The signatures, defaults and checks of
 `python/sciers/linalg/_lapack_families.py` and `lapack.py` follow `scipy/linalg/flapack*.pyf.src` and `lapack.py`, under
 SciPy's license above.
