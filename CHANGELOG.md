@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
   periodic smoothing splines; `AAA`, `FloaterHormannInterpolator`, `NdPPoly` and `Rbf`.
 - `linalg.blas` with all functions of BLAS that SciPy has, `linalg.get_blas_funcs` and `find_best_blas_type`; and
   `linalg.interpolative`.
+- `integrate`: `odeint`, `ode` and `complex_ode` with all their integrators, `LSODA`, `solve_bvp`, `quad_vec`, `cubature`,
+  `lebedev_rule`, `weight=` of `quad`, and solver classes of your own in `solve_ivp`.
 
 ## [0.4.0] - 2026-12-26
 
