@@ -523,3 +523,13 @@ def test_tails_and_special_shapes():
 def test_von_mises_sample_of_huge_concentration(kappa):
     # The legacy sampler, as NumPy's, draws here without end.
     assert np.abs(np.array(st.vonmises.rvs(kappa, size=5, random_state=1))).max() < 1e-100
+
+
+@pytest.mark.parametrize("name, args", [("binom", (40, 0.3)), ("zipf", (2.5,)), ("hypergeom", (60, 20, 30))])
+def test_many_whole_numbers_as_one_at_a_time(name, args):
+    # More elements than values between the least and the greatest are looked up in a table.
+    k = np.random.default_rng(0).integers(-3, 50, 400).astype(float)
+    for arrays in [k, k + 2.0**53, np.append(k, [np.nan, 4.5]), np.append(k, [np.inf, 1e300]), np.full(20, 7.0)]:
+        for method in ["pmf", "logpmf", "cdf", "sf"]:
+            f = getattr(getattr(st, name), method)
+            np.testing.assert_array_equal(np.asarray(f(arrays, *args)), [float(f(x, *args)) for x in arrays])

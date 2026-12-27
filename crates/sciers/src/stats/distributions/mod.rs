@@ -624,16 +624,37 @@ impl Located<'_> {
                 y
             };
             let shape = x.shape();
+            // The value for `n` elements `x(i)`: from a table of those of all whole numbers between the least and the
+            // greatest, if a discrete distribution has more elements than these.
+            let of = |n: usize, x: &(dyn Fn(usize) -> f64 + Sync)| -> Result<Vec<Array>> {
+                let quantile = matches!(self.kind, Kind::LowerQuantile | Kind::UpperQuantile);
+                if self.discrete && !quantile && n > 16 {
+                    let (mut low, mut high, mut whole) = (f64::INFINITY, f64::NEG_INFINITY, true);
+                    for i in 0..n {
+                        let x = x(i);
+                        whole &= x == x.floor();
+                        (low, high) = (low.min(x), high.max(x));
+                    }
+                    if whole && low.abs() < 1e15 && high - low < n as f64 / 2.0 {
+                        let table: Vec<f64> = (0..=(high - low) as usize)
+                            .map(|k| value(low + k as f64))
+                            .collect();
+                        let y = (0..n).map(|i| table[(x(i) - low) as usize]).collect();
+                        return Ok(vec![Array::from_vec(y, shape)?]);
+                    }
+                }
+                elements::<f64>(shape, |i| value(x(i)))
+            };
             if let Some(x) = x.as_slice::<f64>() {
-                elements::<f64>(shape, |i| value(x[i]))?
+                of(x.len(), &|i| x[i])?
             } else if let Some(x) = x.as_slice::<f32>() {
-                elements::<f64>(shape, |i| value(f64::from(x[i])))?
+                of(x.len(), &|i| f64::from(x[i]))?
             } else if let Some(x) = x.as_slice::<i64>() {
                 // Larger ones are not all floats.
                 if x.iter().any(|x| x.unsigned_abs() >= 1 << 52) {
                     return Ok(None);
                 }
-                elements::<f64>(shape, |i| value(x[i] as f64))?
+                of(x.len(), &|i| x[i] as f64)?
             } else {
                 return Ok(None);
             }

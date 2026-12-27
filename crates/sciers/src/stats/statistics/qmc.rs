@@ -222,19 +222,27 @@ pub fn van_der_corput(base: u64, start: u64, permutations: Option<&[u64]>, out: 
         for (i, x) in chunk.iter_mut().enumerate() {
             let mut quotient = start.saturating_add((c * 1024 + i) as u64);
             let (mut place, mut sum) = (inverse, 0.0);
+            // The last digit; a division of 32 bits takes a third of the time.
+            let digit = |q: &mut u64| {
+                if let (Ok(small), Ok(base)) = (u32::try_from(*q), u32::try_from(base)) {
+                    *q = u64::from(small / base);
+                    return u64::from(small % base);
+                }
+                let last = *q % base;
+                *q /= base;
+                last
+            };
             match permutations {
                 None => {
                     while quotient > 0 {
-                        sum += (quotient % base) as f64 * place;
+                        sum += digit(&mut quotient) as f64 * place;
                         place *= inverse;
-                        quotient /= base;
                     }
                 }
                 Some(permutations) => {
                     for row in permutations.chunks_exact(base as usize) {
-                        sum += row[(quotient % base) as usize] as f64 * place;
+                        sum += row[digit(&mut quotient) as usize] as f64 * place;
                         place *= inverse;
-                        quotient /= base;
                     }
                 }
             }

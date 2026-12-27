@@ -149,7 +149,8 @@ ENDS = {
 @pytest.mark.parametrize("name", ENDS)
 def test_bessel_functions_at_the_ends_of_the_numbers(name):
     (values,), expected = ends_of(getattr(so, name)), np.array(ENDS[name], float)
-    np.testing.assert_allclose(values, expected, rtol=1e-13)
+    # One smallest number: half of it is a tie.
+    np.testing.assert_allclose(values, expected, rtol=1e-13, atol=5e-324)
     known = ~np.isnan(expected)
     np.testing.assert_array_equal(np.signbit(values[known]), np.signbit(expected[known]))
 

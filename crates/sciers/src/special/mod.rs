@@ -222,7 +222,7 @@ fn fill<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
     const FIRST: usize = 64;
     /// Nanoseconds that pay for waking the threads, also where others keep the processors busy, and
     /// for a task of one.
-    const LONG: f64 = 1e6;
+    const LONG: f64 = 2.5e5;
     const TASK: f64 = 5e4;
     let mut out = Vec::with_capacity(n);
     if n <= FIRST {

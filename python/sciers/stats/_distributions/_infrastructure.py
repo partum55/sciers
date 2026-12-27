@@ -405,7 +405,7 @@ class rv_generic:
         located = getattr(getattr(self, method), "located", None)
         cls = type(self)
         if (located is None or self.badvalue == self.badvalue
-                or cls._support_mask is not rv_generic._support_mask
+                or cls._support_mask is not rv_generic._support_mask and method in ("_pdf", "_logpdf")
                 or cls._open_support_mask is not rv_generic._open_support_mask
                 or getattr(cls, "_nonzero", rv_discrete._nonzero) is not rv_discrete._nonzero):
             return None
