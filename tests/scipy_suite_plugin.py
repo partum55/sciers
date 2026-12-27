@@ -37,11 +37,12 @@ import scipy.spatial
 import scipy.special
 import scipy.stats
 import scipy.stats.sampling  # which the processes of workers do not import on their own
+from sciers._signature import signature
 from scipy._lib._array_api import xp_capabilities_table
 from scipy.interpolate import _bsplines, _fitpack2, _fitpack_py, _rbfinterp
 
 # The same classes, so that tests for warnings and errors see their own.
-sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
+sciers.integrate._base.IntegrationWarning = sciers.integrate.IntegrationWarning = scipy.integrate.IntegrationWarning
 sciers.linalg._base.LinAlgWarning = sciers.linalg.LinAlgWarning = scipy.linalg.LinAlgWarning
 sciers.optimize._base.OptimizeWarning = sciers.optimize.OptimizeWarning = scipy.optimize.OptimizeWarning
 sciers.optimize._base.BracketError = sciers.optimize.BracketError = scipy.optimize._optimize.BracketError
@@ -121,7 +122,7 @@ def into(x):
     # The attributes of events.
     f.__dict__.update(getattr(x, "__dict__", {}))
     try:
-        f.__signature__ = inspect.signature(x)
+        f.__signature__ = signature(x)
     except (TypeError, ValueError):
         pass
     return f
@@ -156,7 +157,8 @@ def solver(ours):
 SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "signal", "signal.windows", "spatial",
            "spatial.distance", "spatial.transform", "cluster.hierarchy", "cluster.vq", "sparse", "sparse.linalg",
            "sparse.csgraph", "stats", "stats.contingency", "stats.mstats", "stats.qmc", "optimize.elementwise", "differentiate",
-           "stats.distributions")
+           "stats.distributions", "constants", "fftpack", "io", "io.arff", "io.matlab", "io.wavfile", "datasets",
+           "linalg.blas", "linalg.lapack", "linalg.interpolative")
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
@@ -165,7 +167,7 @@ for module in SWAPPED:
             new = swapped(getattr(ours, name), old)
             setattr(theirs, name, new)
             # Some tests take it from the private module that defines it.
-            private = scipy.special._ufuncs if isinstance(old, np.ufunc) else sys.modules.get(old.__module__)
+            private = scipy.special._ufuncs if isinstance(old, np.ufunc) else sys.modules.get(getattr(old, "__module__", None))
             if getattr(private, name, None) is old:
                 setattr(private, name, new)
 
@@ -1220,6 +1222,337 @@ def into(x, _into=into):
     y = _into(x)
     return Stepper(x, y) if y is not x and hasattr(x, "stepsize") else y
 
+
+# -- scipy.spatial, interpolate and integrate: the last functions -------------------------------------------------------
+# Lane A of the last batch adds its stand-ins here, above the next heading.
+
+sciers.spatial._qhull.QhullError = sciers.spatial.QhullError = scipy.spatial.QhullError
+for name in ("ConvexHull", "Delaunay", "Voronoi", "HalfspaceIntersection", "SphericalVoronoi"):
+    stand_in = proxied(getattr(sciers.spatial, name), getattr(scipy.spatial, name))
+    setattr(scipy.spatial, name, stand_in)
+    if name != "SphericalVoronoi":
+        setattr(scipy.spatial._qhull, name, stand_in)
+
+
+def shgo(func, *args, _theirs=scipy.optimize.shgo, **kwargs):
+    """As ``brute``: the function may go to other processes."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) not in (1, map) else func, *args, **kwargs)
+
+
+shgo.from_sciers = True
+scipy.optimize.shgo = scipy.optimize._shgo.shgo = shgo
+
+
+import scipy.interpolate._interpnd
+import scipy.interpolate._rbf
+
+# The private modules that tests take interpolators from, and what only those have.
+_interpnd = scipy.interpolate._interpnd
+sciers.interpolate._scattered.GradientEstimationWarning = _interpnd.GradientEstimationWarning
+_interpnd.estimate_gradients_2d_global = swapped(sciers.interpolate._scattered.estimate_gradients_2d_global,
+                                                 _interpnd.estimate_gradients_2d_global)
+for name in ("LinearNDInterpolator", "CloughTocher2DInterpolator"):
+    setattr(_interpnd, name, getattr(scipy.interpolate, name))
+scipy.interpolate._rbf.Rbf = scipy.interpolate.Rbf
+triangulations = {}
+
+
+def into(x, _into=into):
+    y = _into(x)
+    if isinstance(y, sciers.spatial.Delaunay) and y is not x:
+        triangulations[id(y)] = x
+    return y
+
+
+def out(x, _out=out):
+    """An interpolator gives back the very stand-in for a triangulation that it was made from, and sets of knots come one
+    after the other."""
+    if isinstance(x, types.GeneratorType):
+        return map(out, x)
+    return triangulations[id(x)] if id(x) in triangulations and triangulations[id(x)]._ours is x else _out(x)
+
+
+# integrate: the solvers of ordinary differential equations.
+sciers.integrate._ode.ODEintWarning = sciers.integrate.ODEintWarning = scipy.integrate.ODEintWarning
+for name in ("ode", "complex_ode"):
+    setattr(scipy.integrate, name, proxied(getattr(sciers.integrate, name), getattr(scipy.integrate, name)))
+wrapped = solver(sciers.integrate.LSODA)
+SOLVERS[wrapped] = sciers.integrate.LSODA
+scipy.integrate.LSODA = wrapped
+
+
+def quad_vec(func, *args, _theirs=scipy.integrate.quad_vec, **kwargs):
+    """As ``brute``: the function may go to other processes."""
+    return _theirs(Sent(func) if kwargs.get("workers", 1) not in (1, map) else func, *args, **kwargs)
+
+
+quad_vec.from_sciers = True
+xp_capabilities_table[quad_vec] = xp_capabilities_table[scipy.integrate.quad_vec]
+scipy.integrate.quad_vec = quad_vec
+
+
+def out(x, _out=out):
+    """The results of ``quad_vec`` and ``cubature`` are neither dicts nor tuples."""
+    if isinstance(x, (types.SimpleNamespace, sciers.integrate._vec.CubatureResult, sciers.integrate._vec.CubatureRegion)):
+        return type(x)(**{k: out(v) for k, v in vars(x).items()})
+    return _out(x)
+
+
+# -- scipy.constants, fftpack, io, datasets, linalg.blas, lapack and interpolative ---------------------------------------
+# Lane B of the last batch adds its stand-ins here, above the next heading.
+import sciers.constants
+import sciers.datasets
+import sciers.io
+import scipy.cluster.vq
+import scipy.constants
+import scipy.io
+
+# The numbers and the table too, and the same class of warnings.
+sciers.constants.ConstantWarning = scipy.constants.ConstantWarning
+for name in sciers.constants.__all__:
+    if not callable(value := getattr(sciers.constants, name)):
+        setattr(scipy.constants, name, value)
+# What fftpack only exports from NumPy was swapped in ``numpy.fft`` as well, where it should stay NumPy's.
+for name in ("fftfreq", "fftshift", "ifftshift"):
+    setattr(np.fft, name, getattr(np.fft._helper, name))
+# The tests call the function behind the deprecated one.
+theirs = sys.modules["scipy.cluster.vq._vq_impl"]
+theirs._py_vq = swapped(sciers.cluster.vq._py_vq, theirs._py_vq)
+# With ``pooch``, without which SciPy skips them, the tests of the data sets look for the files in its folder.
+if fetcher := sys.modules["scipy.datasets._fetchers"].data_fetcher:
+    fetcher.path = sciers.datasets._cache()
+
+# io: the same classes of errors, warnings and structs. They are looked up in all of its modules.
+OURS_IO = [m for name, m in sys.modules.items() if name.startswith("sciers.io")]
+THEIRS_IO = [m for name, m in sys.modules.items() if name.startswith("scipy.io")]
+for name, value in [(key, value) for m in OURS_IO for key, value in vars(m).items()]:
+    if inspect.isclass(value) and (issubclass(value, Exception) or name == "mat_struct"):
+        for theirs in THEIRS_IO:
+            if inspect.isclass(theirs := getattr(theirs, name, None)):
+                for m in OURS_IO:
+                    if getattr(m, name, None) is value:
+                        setattr(m, name, theirs)
+                break
+# Functions that the tests take from modules of their own, behind which there is a function of sciers.
+for m in (m for m in THEIRS_IO if m.__name__.startswith(("scipy.io._", "scipy.io.arff._"))):
+    for name, ours in ("mmread", sciers.io), ("mmwrite", sciers.io), ("mminfo", sciers.io), (
+            "read_header", sciers.io.arff):
+        if hasattr(m, name):
+            setattr(m, name, swapped(getattr(ours, name), getattr(m, name)))
+Objects = sciers.io._objects.ObjectArray
+MATLAB = {getattr(sciers.io.matlab, name): getattr(scipy.io.matlab, name)
+          for name in ("MatlabObject", "MatlabFunction", "MatlabOpaque")}
+
+
+made = {}
+
+
+def once(x):
+    """What ``out`` gives, the same object each time, as the tests of pointers compare them so."""
+    if id(x) not in made:
+        made[id(x)] = x, out(x)
+    return made[id(x)][1]
+
+
+def objects_out(x):
+    """An array of NumPy with the objects of one of sciers."""
+    def filled(items):
+        array = np.empty(len(items), object)
+        for i, item in enumerate(items):
+            array[i] = once(item)
+        return array
+
+    names = x.dtype.names
+    if names is None:
+        array = filled(list(x.ravel())).reshape(x.shape)
+    else:
+        columns = [filled(list(c)) if isinstance(c, Objects) else np.asarray(c) for c in (x[n].ravel() for n in names)]
+        # IDL's fields have a second name.
+        dtype = [((n.lower(), n) if x._attributes else n, c.dtype) for n, c in zip(names, columns, strict=True)]
+        array = np.empty(x.size, dtype)
+        for n, c in zip(names, columns, strict=True):
+            array[n] = c
+        array = array.reshape(x.shape)
+        if x._attributes:
+            array = array.view(np.recarray)
+    if type(x) in MATLAB:
+        array = array.view(MATLAB[type(x)])
+        if hasattr(x, "classname"):
+            array.classname = x.classname
+    return array
+
+
+def sin(x, _sin=sin):  # ``issparse`` of a struct
+    return x if isinstance(x, np.void) and x.dtype.hasobject else _sin(x)
+
+
+def objects_in(x):
+    """The other way round, for ``savemat``. Other functions get the arrays of the tests, as numers refuses them."""
+    if type(x) is dict:
+        return {k: objects_in(v) for k, v in x.items()}
+    if not isinstance(x, np.ndarray) or not x.dtype.hasobject:
+        return x
+
+    def filled(items):
+        return [objects_in(item) for item in items]
+
+    flat = np.asarray(x).ravel()
+    data = filled(flat) if x.dtype.names is None else {
+        n: filled(flat[n]) if flat[n].dtype == object else numers.asarray(flat[n]) for n in x.dtype.names}
+    array = Objects(data, x.shape)
+    if isinstance(x, scipy.io.matlab.MatlabObject):
+        return sciers.io.matlab.MatlabObject(array, x.classname)
+    return next((ours(array) for ours, theirs in MATLAB.items() if type(x) is theirs), array)
+
+
+def out(x, _out=out):
+    if isinstance(x, Objects):
+        return objects_out(x)
+    if type(x) is scipy.io.matlab.mat_struct:
+        for name in x._fieldnames:
+            setattr(x, name, out(getattr(x, name)))
+    if type(x) is sciers.io._idl._Names:
+        return scipy.io._idl.AttrDict({k: once(v) for k, v in x.items()})
+    return NetcdfVariable(x) if type(x) is sciers.io.netcdf_variable else _out(x)
+
+
+class File(Wrapped):
+    """A file of sciers, whose methods and attributes are those of SciPy's."""
+
+    def __init__(self, *args, **kwargs):
+        self.__dict__["_inner"] = self._kind(*map(into, args), **{k: into(v) for k, v in kwargs.items()})
+
+    def __getattr__(self, name):
+        # Tests put something into this one.
+        return self._inner._attributes if name == "_attributes" else super().__getattr__(name)
+
+    def __setattr__(self, name, value):
+        setattr(self._inner, name, into(value))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self._inner.close()
+
+
+class FortranFile(File):
+    _kind = sciers.io.FortranFile
+
+
+class NetcdfFile(File):
+    _kind = sciers.io.netcdf_file
+
+
+class NetcdfVariable(File):
+    def __init__(self, inner):
+        self.__dict__["_inner"] = inner
+
+    def __getitem__(self, index):
+        return out(self._inner[index])
+
+    def __setitem__(self, index, value):
+        self._inner[index] = into(value)
+
+
+scipy.io.FortranFile, scipy.io.netcdf_file = FortranFile, NetcdfFile
+scipy.io.arff.MetaData = sciers.io.arff.MetaData
+
+
+def filling(function, key, at):
+    """``function``, which puts its result into the dictionary that it is given, and not into a copy."""
+    @functools.wraps(function)
+    def f(*args, **kwargs):
+        found, given = function(*args, **kwargs), args[at] if len(args) > at else kwargs.get(key)
+        if given is None:
+            return found
+        given.update(found)
+        return given
+
+    return f
+
+
+class MatFile5Reader:
+    """The class behind ``loadmat``, which many tests use for the variables only."""
+
+    def __init__(self, mat_stream, **options):
+        self.__dict__.update(_stream=mat_stream, _options=options)
+
+    def get_variables(self, variable_names=None):
+        return scipy.io.loadmat(self._stream, spmatrix=False, variable_names=variable_names, **self._options)
+
+    def __setattr__(self, name, value):
+        if name == "mat_stream" or "_private" in vars(self):
+            assert self.mat_stream
+            setattr(self._private, name, value)
+        if name == "mat_stream":
+            self.__dict__["_stream"] = value
+        else:
+            self._options[name] = value
+
+    def __getattr__(self, name):  # what is private there is SciPy's
+        if "_private" not in vars(self):
+            self.__dict__["_private"] = SCIPY_READER(self._stream, **self._options)
+        return getattr(self._private, name)
+
+
+SCIPY_READER = scipy.io.matlab._mio5.MatFile5Reader
+scipy.io.matlab._mio5.MatFile5Reader = MatFile5Reader
+@functools.wraps(sciers.io.savemat)
+def savemat(file_name, mdict, *args, **kwargs):
+    return sciers.io.savemat(file_name, objects_in(mdict), *args, **kwargs)
+
+
+savemat = swapped(savemat, scipy.io.savemat)
+scipy.io.readsav = filling(scipy.io.readsav, "idict", 1)
+for m in (scipy.io, scipy.io.matlab, sys.modules["scipy.io.matlab._mio"]):
+    m.loadmat, m.savemat = filling(m.loadmat, "mdict", 1), savemat
+
+
+
+class Routine:
+    """A function of BLAS or LAPACK. Unlike a function, it is no method when a test keeps it in a class."""
+
+    def __init__(self, ours):
+        self._ours, self.from_sciers = ours, True
+
+    def __call__(self, *args, **kwargs):
+        return out(self._ours(*map(into, args), **{k: into(v) for k, v in kwargs.items()}))
+
+    def __getattr__(self, name):
+        x = getattr(self._ours, name)
+        return np.dtype(x.str) if isinstance(x, numers.dtype) else x
+
+
+ROUTINES = {}
+
+
+def out(x, _out=out):
+    if isinstance(x, sciers.linalg._f2py.Routine):
+        return ROUTINES.setdefault(x, Routine(x))
+    return _out(x)
+
+
+def library(name, ours):
+    """New modules in place of ``scipy.linalg.<name>`` and the two behind it. SciPy's own code keeps the old ones, whose
+    functions write to the arrays that it gives them."""
+    old = getattr(scipy.linalg, name)
+    modules = {}
+    for suffix, table in zip(("", "_64"), ours._ROUTINES, strict=True):
+        key = f"_f{name}{suffix}"
+        modules[key] = types.ModuleType(f"scipy.linalg.{key}")
+        vars(modules[key]).update({f: out(routine) for f, routine in table.items()})
+        setattr(modules[key], f"_{key}_error", ours.error)
+    new = types.ModuleType(old.__name__, old.__doc__)
+    vars(new).update({k: v for k, v in vars(old).items() if not k.startswith("__")}, **modules)
+    vars(new).update({k: v for k, v in vars(modules[f"_f{name}"]).items() if not k.startswith("_")})
+    for key, module in {name: new, **modules}.items():
+        sys.modules[f"scipy.linalg.{key}"] = module
+        setattr(scipy.linalg, key, module)
+
+
+library("blas", sciers.linalg.blas)
+library("lapack", sciers.linalg.lapack)
 
 # -- scipy.stats: distributions ----------------------------------------------------------------------------------------
 # The distributions lane adds its stand-ins here, above the next heading.

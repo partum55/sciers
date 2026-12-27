@@ -3,7 +3,7 @@ from typing import Any, Literal, Self
 
 from numers import Array
 
-from .sparse import csr_array
+from ..sparse import csr_array
 
 type _ArrayLike = Any
 type _Extrapolate = bool | Literal["periodic"]
@@ -13,7 +13,7 @@ type _Method = Literal["linear", "nearest", "slinear", "cubic", "quintic", "pchi
 __all__ = ["Akima1DInterpolator", "BPoly", "BSpline", "BarycentricInterpolator", "CubicHermiteSpline", "CubicSpline",
            "InterpolatedUnivariateSpline", "KroghInterpolator", "LSQUnivariateSpline", "NdBSpline", "PPoly",
            "PchipInterpolator", "RBFInterpolator", "RegularGridInterpolator", "UnivariateSpline",
-           "barycentric_interpolate", "griddata", "insert", "interp1d", "interpn", "krogh_interpolate",
+           "barycentric_interpolate", "insert", "interp1d", "interpn", "krogh_interpolate",
            "make_interp_spline", "make_lsq_spline", "make_smoothing_spline", "pchip_interpolate", "spalde",
            "splantider", "splder", "splev", "splint", "splprep", "splrep", "sproot"]
 
@@ -187,9 +187,6 @@ class NdBSpline:
     def derivative(self, nu: Sequence[int]) -> NdBSpline: ...
     @classmethod
     def design_matrix(cls, xvals: _ArrayLike, t: Sequence[_ArrayLike], k: int | Sequence[int], extrapolate: bool = True) -> csr_array: ...
-
-def griddata(points: _ArrayLike, values: _ArrayLike, xi: _ArrayLike, method: str = "linear", fill_value: float = ...,
-             rescale: bool = False) -> Array: ...
 
 class RBFInterpolator:
     y: Array

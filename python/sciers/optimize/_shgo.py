@@ -1,4 +1,4 @@
-"""``shgo``, the simplicial homology global optimization of ``scipy.optimize``, sampling by the vertices of the box."""
+"""``shgo``, the simplicial homology global optimization of ``scipy.optimize``."""
 
 import math as _math
 import multiprocessing as _multiprocessing
@@ -45,6 +45,16 @@ def _count(limit):
     return max(_math.ceil(limit), 0)
 
 
+def _sampler(method, d):
+    """The function of the number and the dimension of points that samples the unit cube by ``method``."""
+    if callable(method):
+        return method
+    from ..stats import qmc
+
+    engine = qmc.Sobol(d=d, scramble=False, seed=0) if method == "sobol" else qmc.Halton(d=d, scramble=True, seed=0)
+    return lambda n, d: engine.random(n)
+
+
 def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None, minimizer_kwargs=None, options=None,
          sampling_method="simplicial", *, workers=1):
     """The local and the global minima of ``func`` within ``bounds``, by simplicial homology global optimization
@@ -52,7 +62,11 @@ def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None,
 
     The box is covered by a complex of simplices that is refined in each of ``iters`` iterations, and ``minimize``
     with ``minimizer_kwargs`` starts from each vertex that is below all its neighbours. ``x`` and ``fun`` are the
-    least minimum, ``xl`` and ``funl`` all of them. Only ``sampling_method='simplicial'`` is implemented.
+    least minimum, ``xl`` and ``funl`` all of them.
+
+    The vertices are corners and centers of the box and its parts (``sampling_method='simplicial'``) or a Delaunay
+    triangulation of ``n`` more points in each iteration: a ``'sobol'`` or ``'halton'`` sequence, or what your own function
+    of the number and the dimension of the points gives in the unit cube.
     """
     if isinstance(bounds, _base.Bounds):
         lb, ub = _nm.broadcast_arrays(_nm.atleast_1d(bounds.lb), _nm.atleast_1d(bounds.ub))
@@ -64,9 +78,6 @@ def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None,
     limits = list(zip(lower, upper, strict=True))
     if isinstance(sampling_method, str) and sampling_method not in ("halton", "sobol", "simplicial"):
         raise ValueError("Unknown sampling_method specified. Valid methods: halton, sobol, simplicial")
-    if sampling_method != "simplicial":
-        raise NotImplementedError("shgo: only sampling_method='simplicial' is implemented; 'sobol', 'halton' and points "
-                                  "of your own need scipy.spatial.Delaunay")
     kwargs = dict(minimizer_kwargs or {})
     options = None if options is None else dict(options)
     if options is not None and options.get("jac") is True:
@@ -102,12 +113,15 @@ def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None,
 
     if o.get("symmetry"):
         raise NotImplementedError("shgo: the option 'symmetry' is not implemented")
-    if n is None and iters is None:
+    simplicial = isinstance(sampling_method, str) and sampling_method == "simplicial"
+    if simplicial and (n == 100 or (n is None and iters is None)):
         n = 2**d + 1
+    elif not simplicial and n is None:
+        n = 100
+    if isinstance(sampling_method, str) and sampling_method == "sobol":
+        n = 2 ** _math.ceil(_math.log2(n))
     if iters is None:
         iters = 1
-    if n == 100:
-        n = 2**d + 1
     if any(o.get(name) is not None for name in ("maxiter", "maxfev", "maxev", "minhgrd", "f_min")):
         iters = None
     f_min, f_tol = o.get("f_min"), o.get("f_tol", 1e-4)
@@ -127,9 +141,19 @@ def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None,
         pool = _multiprocessing.Pool(None if int(workers) == -1 else int(workers))
         mapper = pool.map
 
+    def holds(x):
+        return not any((_nm.asarray(g(x)) < 0.0).any() for g in inequalities)
+
+    draw = None if simplicial else _sampler(sampling_method, d)
+
+    def sample(count, found):
+        points = _nm.asarray(draw(count, d), dtype=_nm.float64)
+        points = [[x * (hi - lo) + lo for x, (lo, hi) in zip(p, limits, strict=True)] for p in points.tolist()] + found
+        return points if o.get("infty_constraints", True) else [p for p in points if holds(_nm.asarray(p))]
+
     def values(points):
         points = [points[i] for i in range(len(points))]
-        feasible = [not any((_nm.asarray(g(x)) < 0.0).any() for g in inequalities) for x in points]
+        feasible = [holds(x) for x in points]
         found = iter(mapper(objective, [x.copy() for x, ok in zip(points, feasible, strict=True) if ok]))
         return [float(next(found)) if ok else None for ok in feasible]
 
@@ -151,7 +175,7 @@ def shgo(func, bounds, args=(), constraints=None, n=100, iters=1, callback=None,
             _count(o.get("maxev")), None if o.get("maxtime") is None else float(o["maxtime"]),
             None if f_min is None else float(f_min), float(f_tol),
             None if growth is None else _math.floor(growth), bool(o.get("minimize_every_iter", True)),
-            max(int(o.get("local_iter") or 0), 0))
+            max(int(o.get("local_iter") or 0), 0), None if simplicial else sample)
     finally:
         if pool is not None:
             pool.close()

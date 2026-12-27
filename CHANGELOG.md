@@ -4,6 +4,33 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+- `constants`, `fftpack` and `datasets`, `linalg.cdf2rdf` and `cluster.vq.py_vq`.
+- `spatial`: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots, with exact
+  signs instead of Qhull; `sampling_method` of `optimize.shgo` and `optimization="lloyd"` of `stats.qmc`.
+- `io` with `io.matlab`, `io.wavfile` and `io.arff`: MAT-files, Matrix Market, WAV, NetCDF 3, IDL, ARFF, Harwell-Boeing and
+  Fortran files. Cells and structs of MATLAB and IDL come in an array class of its own, as numers has no objects.
+- `interpolate`: `LinearNDInterpolator`, `CloughTocher2DInterpolator`, `NearestNDInterpolator` and `griddata` in several
+  dimensions; the splines of two variables, on rectangles and spheres; `make_splrep`, `make_splprep`, `generate_knots` and
+  periodic smoothing splines; `AAA`, `FloaterHormannInterpolator`, `NdPPoly` and `Rbf`.
+- `linalg.blas` with all functions of BLAS that SciPy has, `linalg.get_blas_funcs` and `find_best_blas_type`; and
+  `linalg.interpolative`.
+- `integrate`: `odeint`, `ode` and `complex_ode` with all their integrators, `LSODA`, `solve_bvp`, `quad_vec`, `cubature`,
+  `lebedev_rule`, `weight=` of `quad`, and solver classes of your own in `solve_ivp`.
+- `linalg.lapack` with all 623 functions of LAPACK that SciPy has, and `linalg.get_lapack_funcs`. With it sciers has every
+  public function of SciPy 1.18 that is not deprecated.
+
+### Changed
+
+- `integrate.solve_ivp` raises a `TypeError` for complex values of `fun` with a real `y0`; before, it dropped the imaginary
+  part.
+
+### Fixed
+
+- On Python 3.14, functions given to `optimize`, `stats` and others may have annotations whose names are not defined when
+  the program runs, such as those imported under `TYPE_CHECKING`.
+
 ## [0.4.0] - 2026-12-26
 
 - `stats`: `rv_continuous`, `rv_discrete`, frozen distributions, `rv_histogram` and subclasses of users, all 21

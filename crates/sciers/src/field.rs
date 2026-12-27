@@ -19,7 +19,7 @@ type Eig<T> = (
 );
 
 /// `f32`, `f64` and faer's complex numbers of them.
-pub(crate) trait Field:
+pub trait Field:
     ComplexField
     + Copy
     + PartialEq

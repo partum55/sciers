@@ -302,6 +302,9 @@ pub(super) fn jacobian<T: Field>(
             counts.njev += 1;
             sparse(&jac(t, &store(y.to_vec(), &[n])?)?, n)
         }
+        Jacobian::BandFunction(..) | Jacobian::BandDifferences(_) => Err(value(
+            "a Jacobian with a band is only for the solvers Lsoda and Vode.",
+        )),
         Jacobian::Differences | Jacobian::SparseDifferences(_) => {
             counts.njev += 1;
             if state.sparsity.is_none()

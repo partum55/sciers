@@ -16,6 +16,7 @@ import numers as _nm
 from ... import integrate as _integrate
 from ... import optimize as _optimize
 from ... import special as _sc
+from ..._signature import signature as _signature
 
 __all__ = ["FitError", "rv_continuous", "rv_discrete"]
 
@@ -123,7 +124,7 @@ def _sum_finite(x):
 
 def _argspec(method):
     """The names of the positional parameters of a bound method, and what else it takes."""
-    parameters = _inspect.signature(method).parameters.values()
+    parameters = _signature(method).parameters.values()
     kinds = {kind: [p for p in parameters if p.kind is kind] for kind in _inspect._ParameterKind}
     positional = kinds[_inspect.Parameter.POSITIONAL_ONLY] + kinds[_inspect.Parameter.POSITIONAL_OR_KEYWORD]
     keyword_only = [p.name for p in kinds[_inspect.Parameter.KEYWORD_ONLY]]

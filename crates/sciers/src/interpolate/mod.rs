@@ -23,9 +23,15 @@ mod cubic;
 mod global;
 mod grid;
 mod lookup;
+mod ndppoly;
 mod ppoly;
+mod rational;
 mod rbf;
+mod ring;
+mod scattered;
 mod smoothing;
+mod sphere;
+mod surface;
 
 pub use bernstein::{from_derivatives, raise_degree};
 pub use bspline::{
@@ -35,9 +41,17 @@ pub use cubic::{Boundary, akima, cubic_spline, hermite, pchip};
 pub use global::{Barycentric, Krogh};
 pub use grid::{GridMethod, NdSpline, grid_interpolate, grid_spline};
 pub use lookup::{Lookup, lookup};
+pub use ndppoly::NdPPoly;
 pub use ppoly::{Basis, PPoly};
+pub use rational::{Aaa, Rational, aaa, floater_hormann};
 pub use rbf::{Kernel, Rbf, RbfOptions, monomials};
-pub use smoothing::{FitStatus, SmoothFit, smooth_fit, smoothing_spline};
+pub use scattered::{Scattered, estimate_gradients};
+pub use smoothing::{
+    FitStart, FitStatus, SmoothFit, SmoothOptions, fit_with_knots, knot_sets, smooth_fit,
+    smoothing_spline,
+};
+pub use sphere::{Pole, sphere_fit, sphere_grid_fit};
+pub use surface::{Points, Surface, SurfaceFit, SurfaceKnots, grid_fit, surface_fit};
 
 use numers::{Array, Error, Result};
 
@@ -100,6 +114,15 @@ fn vector(a: &Array, name: &str) -> Result<Vec<f64>> {
         1 => reals(a),
         _ => Err(value(format!("`{name}` must be 1-dimensional."))),
     }
+}
+
+/// `n * width` zeros, or an error if there is no memory for them.
+fn zeros<T: Field>(n: usize, width: usize) -> Result<Vec<T>> {
+    let (mut out, size) = (Vec::new(), n.saturating_mul(width));
+    out.try_reserve_exact(size)
+        .map_err(|_| Error::Memory(format!("Unable to allocate {size} numbers")))?;
+    out.resize(size, T::zero());
+    Ok(out)
 }
 
 /// Values in rows, one for each point, whatever axes a row had.

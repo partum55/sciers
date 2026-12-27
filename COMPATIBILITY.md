@@ -3,9 +3,9 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 67,191
-that SciPy itself passes, sciers passes 55,316; 6,943 pass but also call functions that only SciPy has, 1,571 need what is
-listed as not implemented below, and 3,361 fail for known differences, most of them dtypes that numers does not have
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 85,586
+that SciPy itself passes, sciers passes 73,957; 7,013 pass but also call functions that only SciPy has, 1,119 need what is
+listed as not implemented below, and 3,497 fail for known differences, most of them dtypes that numers does not have
 (`longdouble`, objects, swapped byte order), that `overwrite_*` changes nothing, or that the functions of `special` are
 not NumPy ufuncs. `tests/scipy_suite_known.txt` lists them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
@@ -55,9 +55,8 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 - **Error messages** say the same but are not always word for word SciPy's, and `rcond` in `LinAlgWarning` is an estimate
   that can differ from LAPACK's. For diagonal matrices it is right, where SciPy 1.18 reports its reciprocal.
 
-### Not yet implemented
-
-The `blas` and `lapack` modules.
+For the functions of BLAS and LAPACK by their names, and for `interpolative`, see [`linalg.blas`](#linalgblas),
+[`linalg.lapack`](#linalglapack) and [`linalg.interpolative`](#linalginterpolative).
 
 ### Structured matrices and the updates of factorizations
 
@@ -101,14 +100,14 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 
 | SciPy | Rust (`sciers::linalg`) | Python (`sciers.linalg`) |
 | --- | --- | --- |
-| `hessenberg`, `schur`, `rsf2csf`, `qz`, `ordqz` | the same names | yes |
+| `hessenberg`, `schur`, `rsf2csf`, `cdf2rdf`, `qz`, `ordqz` | the same names | yes |
 | `eig`, `eigvals` with `b` | `eig_generalized` | yes |
 | `solve_sylvester`, `solve_continuous_lyapunov`, `solve_lyapunov`, `solve_discrete_lyapunov` | the same names, but for `solve_lyapunov` | yes |
 | `solve_continuous_are`, `solve_discrete_are` | the same names | yes |
 | `sqrtm`, `logm`, `funm`, `signm`, `fractional_matrix_power` | the same names | yes |
 | `cosm`, `sinm`, `tanm`, `coshm`, `sinhm`, `tanhm`, `expm_frechet`, `expm_cond` | the same names | yes |
 
-The Python functions take stacks where SciPy's do. The Rust functions take one matrix.
+The Python functions take stacks where SciPy's do. The Rust functions take one matrix, but for `cdf2rdf`.
 
 #### Differences
 
@@ -133,6 +132,97 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 - **`eig` and `svd` agree with LAPACK to rounding, not to the last digit**, so where SciPy's own tests ask for exactly
   equal arrays or a few units in the last place (`eigs` and `eigsh` with `k` near `n`, one test of `svds`), they fail.
 
+## `linalg.blas`
+
+All 150 functions of SciPy's 59 families, by their names, with SciPy's signatures, defaults and checks.
+
+| SciPy | Rust (`sciers::linalg::blas`) | Python (`sciers.linalg.blas`) |
+| --- | --- | --- |
+| the functions on vectors, such as `daxpy`, `zdotc`, `drotmg`, `idamax` | `axpy`, `dot`, `dotc`, `nrm2`, `asum`, `iamax`, `scal`, `scal_real`, `rot`, `rotg`, `rotm`, `rotmg` | yes |
+| of a matrix and vectors, such as `dgemv`, `zhbmv`, `dtpsv` | `gemv`, `gbmv`, `ger`, `gerc`; `symv`, `hemv`, `syr`, `her`, `syr2`, `her2`, `trmv`, `trsv` of a `Triangle` that is full, banded or packed | yes |
+| of matrices, such as `dgemm`, `zherk`, `strsm` | `gemm`, `symm`, `hemm`, `syrk`, `herk`, `syr2k`, `her2k`, `trmm`, `trsm` | yes |
+| all of them by name | `call`, `names` | `get_blas_funcs`, `find_best_blas_type` |
+
+### Differences
+
+- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored, and `axpy`, `swap`, `copy` and `scal`, which
+  write to their arguments in SciPy without being asked, only give their results. The tests of `syr`, `her`, `syr2`, `her2`,
+  `trmm` and `rot` in SciPy's suite that look for the result in the argument fail for this reason.
+- **`error` is a public class.** It is raised where SciPy raises `_fblas.error`, for the same conditions, and its messages
+  name the condition, the argument and the value as SciPy's do. SciPy's class has no public name.
+- **Arguments that the library refuses are an `error`** too: `trans=1` of `herk` and `her2k`, `trans=2` of `syrk` and
+  `syr2k` of complex matrices, matrices whose sizes do not fit each other in `syr2k` and `her2k`, and `gbmv` with fewer rows
+  than `kl + ku + 1`. There SciPy's OpenBLAS prints a message and the result is not computed.
+- **Functions for 64-bit sizes are always there.** `ilp64` only chooses the `int_dtype` and `module_name` that the function
+  objects have; every function takes arrays of any size. SciPy raises `RuntimeError` for `ilp64=True` if it was built without them.
+- **NaNs and infinities** in the matrices of `gemm`, `symm`, `trmm` and the like reach the result also where the other factor
+  is 0, as they do in OpenBLAS for some sizes. `beta=0` and `alpha=0` do not read what they multiply, and triangles that are
+  not used are never read.
+- **Empty vectors in `ger`** are taken; SciPy's reads outside of them.
+- **Lists with complex numbers for a real function** give a `ComplexWarning`, as arrays do, not a `TypeError`. `longdouble`,
+  strings and `None` are a `TypeError`.
+- **A call takes some 6 to 12 microseconds** more than SciPy's 0.1 to 1, as arrays are converted to those of `numers`, so
+  work on small arrays is better written with array operations.
+
+## `linalg.lapack`
+
+All 623 functions of SciPy's 196 families, by their names, with SciPy's signatures, defaults, checks and order of results.
+
+| SciPy | Rust (`sciers::linalg::lapack`) | Python (`sciers.linalg.lapack`) |
+| --- | --- | --- |
+| linear equations: `getrf`, `getrs`, `getri`, `gesv`, `gecon`, `potrf`, `sytrf`, `hetrf`, `trtrs`, the band, packed, tridiagonal and rectangular full packed kinds, and the expert drivers such as `gesvx` | by name | yes |
+| orthogonal factorizations and least squares: `geqrf`, `geqp3`, `ormqr`, `tzrzf`, `tpqrt`, `gels`, `gelsd`, `gglse` | by name | yes |
+| eigenvalues and singular values: `syevr`, `sygvd`, `stemr`, `geev`, `gges`, `trsen`, `tgsen`, `gesdd`, `gejsv`, `orcsd` | by name | yes |
+| what these are made of: `larf`, `lartg`, `lasd4`, `laswp`, `lange`, `lamch`, `ilaver` | by name | yes |
+| all of them by name | `call`, `names` | `get_lapack_funcs` |
+
+### Differences
+
+- **What other functions read is LAPACK's**: triangles, reflectors with their `tau`, pivots counted from 0 or 1 as in SciPy,
+  the storage of bands and packed matrices, signs of the diagonal of `r`, and `info`. Factors of `sciers` can be given to
+  functions of SciPy and the other way round.
+- **What LAPACK leaves open can differ**: signs and phases of eigenvectors and singular vectors, the order of the eigenvalues
+  of `geev`, `gees` and `gges`, the parts of arrays that LAPACK uses as work space, and `work` itself, of which only the size
+  in the first element is given. One of SciPy's tests of `gejsv` expects a sign, and fails.
+- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored. Some functions of SciPy change an argument
+  without being asked, such as `ap` of `ppsv`; SciPy's test of `ppcon` needs that, and fails.
+- **Many drivers are one.** `syev`, `syevd`, `syevr` and `syevx` compute the same, and so do `gesdd` and `gesvd`, and `gelss`
+  and `gelsd`. All eigenvalues are computed also where some are asked for. `gejsv` has the accuracy of the others: tiny
+  singular values are not accurate relative to themselves, and `workout` and `iworkout` have the ranks and scales of that way.
+  Band matrices with more than one off-diagonal are solved as full ones.
+- **`abstol` changes nothing**, and `ifail` is always 0.
+- **Estimates of condition** are those of LAPACK in most functions. `dif` of `tgsyl` and `tgsen` is closer to the smallest
+  singular value than LAPACK's, and the second one that `ctgsen` and `ztgsen` give for `ijob` 3 and 5 is right where LAPACK
+  mixes up two matrices.
+- **`scale` of `trsyl` and `tgsyl` is always 1**, as they do not scale against overflow.
+- **NaNs give NaNs or an `info`**, not a hang or a crash: `gesdd` gives -4 for them, `gesvd`, `geev`, `gees` and the drivers
+  for symmetric matrices a positive one. Condition numbers of matrices with NaNs can be 0.
+- **Matrices of order 0** are taken by more functions than in SciPy, whose LAPACK refuses some of them with `info`.
+- **Work arrays do not exist.** `lwork` and the like are only checked, and `*_lwork` functions give the sizes that the
+  reference has as the best ones, which can differ from those of an optimized library.
+- **`larfg` with a negative increment** scales the vector; LAPACK leaves it as it is.
+
+## `linalg.interpolative`
+
+| SciPy | Rust (`sciers::linalg::interpolative`) | Python (`sciers.linalg.interpolative`) |
+| --- | --- | --- |
+| `interp_decomp` | `interp_decomp`, for operators with `row_space`, for random sampling with `sketch` and `estimate_rank` | yes |
+| `reconstruct_interp_matrix`, `id_to_svd`, `estimate_spectral_norm` | `interp_matrix`, `id_to_svd`, `estimate_spectral_norm` | yes |
+| `reconstruct_matrix_from_id`, `reconstruct_skel_matrix`, `svd`, `estimate_rank`, `estimate_spectral_norm_diff` | made of the above | yes |
+
+For the same seed the random numbers are SciPy's.
+
+### Differences
+
+- **Real matrices of two rows and complex ones of one row** work with random sampling to a precision. SciPy raises
+  `IndexError` and `ValueError` for them.
+- **A rank above `min(A.shape)`** is a `ValueError` in `interp_decomp` as in `svd`, for operators too, and so are empty
+  matrices and an `idx` that is no permutation.
+- **`proj` of a matrix whose rank is lower than asked for** is finite.
+- **Matrices of very large or small numbers** are scaled. SciPy finds a wrong rank where the squares of their elements
+  overflow or underflow.
+- **Of columns that are equally far from the others**, another one can come first in `idx`, as rounding decides.
+
 ## `optimize`
 
 | SciPy | Rust (`sciers::optimize`) | Python (`sciers.optimize`) |
@@ -152,7 +242,7 @@ The Python functions take stacks where SciPy's do. The Rust functions take one m
 | `differential_evolution`, `dual_annealing`, `basinhopping`, `brute` | the same; `brute` without its `finish` | yes |
 | `fmin`, `fmin_powell`, `fmin_bfgs`, `fmin_cg`, `fmin_ncg`, `fmin_l_bfgs_b`, `fmin_slsqp`, `fminbound`, `brent`, `golden` | the methods of `minimize` and `minimize_scalar` above | yes |
 | `direct` | the same | yes |
-| `shgo` | `shgo` with the `Shgo` trait, `sampling_method='simplicial'` only | yes |
+| `shgo` | `shgo` with the `Shgo` trait, which samples the points for `ShgoOptions::sampled` | yes |
 | `line_search` | `line_search_wolfe` | yes |
 | `rosen_hess`, `rosen_hess_prod`, `show_options` | no | yes |
 | `root`: `broyden1`, `broyden2`, `anderson`, `linearmixing`, `diagbroyden`, `excitingmixing`, `krylov`, and the functions of those names, `newton_krylov`; `BroydenFirst`, `KrylovJacobian`, `InverseJacobian` | `nonlin_solve` with `Broyden` or `Krylov`, or your own `Jacobian` | yes |
@@ -309,6 +399,9 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
   Its `nfev` counts all evaluations (SciPy's is out of date where the last iteration found no new minimizer).
   `success` is false where every minimum is NaN. Without a limit of iterations, points or time it stops after 100000
   points, where SciPy goes on until memory ends. More than 16 variables need `n` below `2^d`.
+  With `'sobol'`, many of the points lie on common spheres: the triangulation, and so the starting points of the local
+  searches, may then be other ones than in SciPy. One test of SciPy, whose constraint has a Jacobian of twice its size,
+  ends in another point for that.
 - **`show_options` lists the names of the options**, not their descriptions.
 - **`fmin_ncg(retall=True)` gives each point**; SciPy 1.18 gives the last one as often as there were points.
 
@@ -316,20 +409,23 @@ Global optimizers. A seed gives the random numbers of SciPy, and so its run, but
 
 `tr_options={'show': True}`; a function of your own as the `method` of `newton_krylov`, and `inner_callback` and other
 arguments of its inner method; the complex step (`'cs'`) for the Hessian of a constraint of `'trust-constr'`; `callback=` of `linprog`, and
-`x0=` with `method='revised simplex'`; the `sampling_method` of `shgo` other than `'simplicial'` (`'sobol'` and `'halton'` need `scipy.spatial.Delaunay`) and its
-option `symmetry`.
+`x0=` with `method='revised simplex'`; the option `symmetry` of `shgo`.
 
 ## `integrate`
 
 | SciPy | Rust (`sciers::integrate`) | Python (`sciers.integrate`) |
 | --- | --- | --- |
 | `trapezoid`, `cumulative_trapezoid`, `simpson`, `cumulative_simpson`, `romb`, `newton_cotes`, `fixed_quad` | the same | yes |
-| `quad` (without `weight=`) | `quad` | yes |
+| `quad` | `quad`, with `weight=` `quad_weight` | yes |
 | `dblquad`, `tplquad`, `nquad` | nest `quad` | yes |
-| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity` | `solve_ivp` | yes |
+| `solve_ivp`: `RK23`, `RK45`, `DOP853`, `Radau`, `BDF`, `LSODA`, their classes and `OdeSolution`, with sparse Jacobians and `jac_sparsity`; classes of your own | `solve_ivp`, `OdeSolver` | yes |
+| `odeint` | `odeint`, `Lsoda` | yes |
+| `ode`, `complex_ode` with `vode`, `zvode`, `lsoda`, `dopri5`, `dop853` | `Vode`, `Lsoda`, `dopri` | yes |
+| `solve_bvp` | `solve_bvp` | yes |
+| `quad_vec`, `cubature`, `lebedev_rule` | the same | yes |
 | `tanhsinh`, `nsum` | `tanhsinh`, `nsum` | yes |
 
-`quad` and the solvers take the steps that SciPy takes, but for rounding.
+`quad` and the solvers take the steps that SciPy takes, but for rounding. `lsoda` and `vode` take about as many.
 
 ### Differences
 
@@ -342,9 +438,31 @@ option `symmetry`.
   so a `fun` that is not vectorized can be called another number of times (`nfev` does not count these calls). Sparse
   matrices are those of `sciers.sparse`, factorized by its `splu`.
 
+- **`vode` with a Newton iteration** needs as many steps as `zvode`. That of SciPy 1.18.1 needs up to hundreds of times as
+  many calls on stiff problems, and fails on some with an `nsteps` that is enough for `zvode`.
+- **`jac` of `ode`** gets the arguments of `set_jac_params`; SciPy gives it those of `set_f_params` in `vode` and `lsoda`.
+- **`integrate` to the current `t`** changes nothing; `dopri5` and `dop853` of SciPy call this an error.
+- **`min_step` and `hmin`** hold for `lsoda`, `odeint` and `LSODA`; SciPy does not pass them on. `tcrit` also holds if `t`
+  decreases, and `first_step` takes the sign of the direction.
+- **A NaN from the function** ends `lsoda`, `odeint` and `LSODA` with an error; SciPy calls it success. The rows of
+  `odeint` that were not reached are NaN, where SciPy leaves what was in the memory.
+- **`LSODA` ends** if 100 steps in a row are too short to change `t`; SciPy goes on for ever.
+- **Tolerances with one value per element** also work for `dopri5` and `dop853`, and functions with a wrong number of
+  values are an error there.
+- **`dop853` of `ode`** shortens the step after one that failed by as much as the error asks for, as the Fortran code
+  does. SciPy 1.18.1 always shortens it by the full `dfactor`, so its number of calls and its error differ.
+- **Complex values of a function of real `y`** are a `TypeError` in all solvers. SciPy's `RK45`, `RK23`, `DOP853`, `Radau`,
+  `BDF` and `solve_bvp` drop the imaginary part with a warning.
+- **`quad_vec` with `points`** uses them also if `b < a`.
+- **`cubature` from minus infinity to a number** is right: SciPy 1.18.1 integrates `f(-x)`. The imaginary part of complex
+  values stays, and an integral that is NaN or infinite has the status `"not_converged"`.
+- **`quad` with `weight=`** adds up in another order than QUADPACK, so results differ in the last bits: one test of SciPy's
+  Mathieu functions wants an integral of `8.6e-7` of a function around 1 to 10 digits, which is less than rounding.
+- **`quad` with `weight="cos"`, frequency 0** and an infinite limit starts at the other limit; QUADPACK starts at 0.
+
 ### Not yet implemented
 
-`weight=` and `LowLevelCallable` in `quad`; `LSODA` and solver classes of your own in `solve_ivp`; `odeint`, `ode`, `solve_bvp`, `quad_vec`, `cubature` and `lebedev_rule`.
+`LowLevelCallable` in `quad`; objects as the `rule` of `cubature`, whose classes are private in SciPy.
 
 ## `differentiate`, and the elementwise solvers
 
@@ -368,6 +486,13 @@ have not stopped. They take SciPy's steps, and give its statuses and counts of e
 | `UnivariateSpline`, `InterpolatedUnivariateSpline`, `LSQUnivariateSpline` | by `BSpline` and `smooth_fit` | yes |
 | `interp1d`, `KroghInterpolator`, `BarycentricInterpolator` and their functions | yes | yes |
 | `RegularGridInterpolator`, `interpn`, `RBFInterpolator` | yes | yes |
+| `make_splrep`, `make_splprep`, `generate_knots` | `fit_with_knots`, `knot_sets` | yes |
+| `griddata`, `LinearNDInterpolator`, `CloughTocher2DInterpolator`, `NearestNDInterpolator` | `Scattered`, `estimate_gradients` | yes |
+| `SmoothBivariateSpline`, `LSQBivariateSpline`, `RectBivariateSpline`, `BivariateSpline`, `bisplrep`, `bisplev` | `surface_fit`, `grid_fit`, `Surface` | yes |
+| `SmoothSphereBivariateSpline`, `LSQSphereBivariateSpline`, `RectSphereBivariateSpline` | `sphere_fit`, `sphere_grid_fit`, `Surface` | yes |
+| `AAA`, `FloaterHormannInterpolator` | `aaa`, `floater_hormann`, `Rational` | yes |
+| `NdPPoly` | `NdPPoly` | yes |
+| `Rbf`; `interp2d`, which only raises `NotImplementedError` as in SciPy | no | yes |
 
 ### Differences
 
@@ -379,12 +504,23 @@ have not stopped. They take SciPy's steps, and give its statuses and counts of e
 - **`BSpline.integrate`** works for complex coefficients, and without extrapolation the spline is 0 outside its knots.
 - **`BarycentricInterpolator.add_xi`** is right for an even number of old points, where SciPy 1.18 mixes up signs.
 - **`RegularGridInterpolator`** of integers with descending points does not cut off fractions.
-
-### Not yet implemented
-
-`griddata` and the interpolators of scattered points in several dimensions; periodic `splrep` and `splprep` with `s > 0`
-or given knots; `task=1`; `method="splinef2d"`; `make_splrep`, `make_splprep`, `generate_knots`, `NdPPoly`, `AAA`,
-`FloaterHormannInterpolator`, `Rbf` and the splines of two variables.
+- **`LinearNDInterpolator` and `CloughTocher2DInterpolator`** find points on the edge of the hull inside. SciPy gives NaN for
+  some of them, and its tests expect that.
+- **`task=1`** of `splrep`, `splprep` and `bisplrep` goes on from the knots of the last call. SciPy 1.18 raises
+  `UnboundLocalError` for the first two and an error about its workspace for `bisplrep`. After `task=-1`, or with other
+  numbers of points or degrees, it starts anew. `bisplrep` with `task=-1` works; SciPy 1.18 raises an error or crashes for it.
+- **`bisplrep`** has no limit from integers of 32 bits, so there is no `OverflowError` for many points, which a test of SciPy's
+  expects.
+- **`make_splrep` and `generate_knots`** with `bc_type="periodic"` that stop at `nest` knots still repeat at the ends. SciPy's
+  last set of knots there does not, and its spline jumps.
+- **`RectSphereBivariateSpline`** with `pole_continuity` and `s > 0` is what SciPy finds in memory that is all zeros. SciPy 1.18
+  reads some that it has not set, and gives other splines or NaN from call to call.
+- **Data that a fit cannot use** (NaN, infinities, weights of 0 for a surface, points outside `bbox`) raise `ValueError` for
+  all splines of two variables. SciPy's `SmoothBivariateSpline` and `LSQBivariateSpline` warn and hold numbers without a
+  sense.
+- **`RectBivariateSpline`** with an odd degree changes only the knots along the axis that has as many as there can be; FITPACK
+  then overwrites those of the other axis too.
+- **`AAA`** takes a column of zeros in its matrix as such, where SciPy divides by its norm.
 
 ## `special`
 
@@ -571,6 +707,8 @@ lines of Python on top of these.
   labels, give a list.
 - Of several equal smallest or largest elements of a region, `minimum_position` and the like give the first smallest
   and the last largest. SciPy's choice among them follows its unstable sort.
+- `map_coordinates` and the other interpolations first copy the whole input as `float64`. SciPy reads only the elements that
+  it needs when `order` is 0 or 1, which matters for a few points of a very large array.
 - Filters compute in `float64`, so `int64` and `uint64` values beyond 2^53 are rounded. SciPy's rank filters of one
   axis keep them exact.
 - For infinite coordinates, and ones beyond what an integer holds, SciPy's results come out of conversions that C
@@ -712,6 +850,10 @@ systems, in Rust.
 | `procrustes`, `geometric_slerp` | yes | yes |
 | `transform.Rotation`, `RigidTransform`: every method, one or an array of them of any shape | yes (`transform`) | yes |
 | `transform.Slerp`, `transform.RotationSpline` | yes | yes |
+| `ConvexHull`, `HalfspaceIntersection` | yes | yes |
+| `Delaunay`, `Voronoi`, also of the furthest site | yes; `Delaunay::voronoi` | yes |
+| `SphericalVoronoi` | yes | yes |
+| `QhullError`, `convex_hull_plot_2d`, `delaunay_plot_2d`, `voronoi_plot_2d` | no | yes |
 
 Named metrics, and the queries for many points, run on several threads. The kd-tree gives the distances, the tree and the
 pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it gives in SciPy.
@@ -736,9 +878,162 @@ pairs that SciPy's does. A seed of `Rotation.random` gives the rotations that it
 - **A group of order above 2\*\*24** is a `ValueError`.
 - **There is one implementation of rotations**, so none of the private backends of SciPy's.
 
+#### Hulls, triangulations and diagrams
+
+They are not a port of Qhull. The signs of all determinants are exact, so most of what Qhull does about rounding is not
+needed, and results differ from SciPy's where the input is degenerate:
+
+- **The order** of facets, simplices, ridges, Voronoi vertices and regions, and of the vertices within them, is not
+  Qhull's. For points in general position the sets are the same.
+- **Points on one sphere**, such as grids, are split into simplices by another rule, which only depends on the order of
+  the points and not on whether they were added in steps. All simplices are proper: `Delaunay` never
+  gives one of volume 0, and every point but copies of others is a vertex, where Qhull may leave some out as `coplanar`.
+- **`Qz` and `Qbb` are not needed** for points on one circle: `Delaunay` works without. Points whose coordinates along
+  one axis are 1e-300 times those along another are not refused as flat.
+- **`Voronoi` has all ridges.** Qhull leaves out those to infinity with fewer vertices than dimensions, so in three
+  dimensions and more some neighbours at the border are missing in SciPy.
+- **`vertex_to_simplex` of a copy of a point** is a simplex of that point; SciPy 1.18 gives the number of a vertex there.
+- **`coplanar` of `ConvexHull`** names one facet that the point is on, which may be another one.
+- **`furthest_site=True`** has the points that are no vertices in a region without vertices.
+- **`QhullError`** has messages of its own, and the attributes of a closed object stay usable.
+- **Of `qhull_options`**, `QJ`, `Qc`, `Qt`, `Qz`, `Qu`, `QGn` and `QG-n` are followed, and those about rounding and printing
+  (`Qbb`, `Qx`, `Qs`, `Qv`, `Qw`, `Q0` ... `Q15`, `Pp`) change nothing. Others raise `NotImplementedError`. `QJ` moves the
+  points by random numbers of its own. `Delaunay` and `ConvexHull` give simplices with and without `Qt`, which
+  `Voronoi` does not take.
+- **At most 16 dimensions** for hulls and 15 for triangulations; more raise `NotImplementedError`.
+- **SciPy's tests that fail** (in `tests/scipy_suite_known.txt`) compare the order of facets, vertices and regions or, with
+  `QJ`, the split of points on one circle; ask that fewer than 23 of 18,855 simplices are too flat for `transform`, of which
+  the exact triangulation has 31; and pass an object to `find_simplex`, which is a `TypeError` here and an `IndexError`
+  in SciPy.
+- **Coordinates that range over hundreds of decades** (1e-300 next to 1e300) need long exact integers: a triangulation of 1000
+  such points in three dimensions takes seconds. Regular grids in four and five dimensions, where nearly every sign is an
+  exact 0, take 2 to 10 times as long as with Qhull.
+
+## `constants`
+
+All public names, with SciPy's values.
+
+| SciPy | Rust (`sciers::constants`) | Python (`sciers.constants`) |
+| --- | --- | --- |
+| the mathematical and physical constants, prefixes and units | the same as `f64` in capitals and in full (`SPEED_OF_LIGHT` for `c`); `NAMED` has them by SciPy's names | yes |
+| `physical_constants`, `value`, `unit`, `precision` | `physical_constant(name)`, `physical_constants()` | yes |
+| `find`, `ConstantWarning` | | yes |
+| `convert_temperature`, `lambda2nu`, `nu2lambda` | arithmetic with `ZERO_CELSIUS`, `DEGREE_FAHRENHEIT` and `SPEED_OF_LIGHT` | yes |
+
+The table is that of CODATA 2022 as NIST publishes it (<https://physics.nist.gov/cuu/Constants/>), with the constants of the
+editions since 2002 that it no longer has, for which `value`, `unit` and `precision` give a `ConstantWarning`.
+
+### Differences
+
+- **`"natural unit of momentum"` and `"natural unit of momentum in MeV/c"`** have their values of 2022. SciPy 1.18 gives
+  those of 2014.
+- **Conversions give `numers` arrays or scalars.** Subclasses of `numpy.ndarray` are not kept.
+
+## `fftpack`
+
+All 31 public names, with SciPy's signatures, over [`fft`](#fft), whose differences hold here too.
+
+| SciPy | Rust (`sciers::fftpack`) | Python (`sciers.fftpack`) |
+| --- | --- | --- |
+| `rfft`, `irfft`, `rfftfreq`, in FFTPACK's order of real numbers | the same names | yes |
+| `diff`, `tilbert`, `itilbert`, `hilbert`, `ihilbert`, `cs_diff`, `sc_diff`, `ss_diff`, `cc_diff`, `shift` | the same names | yes |
+| the other transforms, frequencies and lengths | use `sciers::fft` | yes |
+
+### Differences
+
+- **`shift` of an even number of points** multiplies the term of the highest frequency by `cos(n / 2 * a)`, as
+  `y(u) = x(u + a)` asks for at the samples. SciPy multiplies it by `cos(n / 2 * a) + sin(n / 2 * a)`.
+- **`cs_diff`, `sc_diff`, `ss_diff` and `cc_diff` are right where `sinh` and `cosh` overflow** but their ratio does not.
+  SciPy gives NaN.
+- **`diff` of an order so high that a coefficient overflows** gives NaN; SciPy raises `OverflowError`. `ss_diff` with
+  `b=0` gives NaN or infinities, where SciPy can raise `ZeroDivisionError`; `period=0` is a `ValueError`.
+- **An unknown type of `idct`, `idst`, `idctn` and `idstn`** is a `ValueError`, not a `KeyError`.
+- **The operators take lists of integers**, which SciPy 1.18 refuses with NumPy 2.
+
 ### Not yet implemented
 
-Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi`, `QhullError` and their plots.
+`fftpack.convolve`, the kernels behind the operators.
+
+## `datasets`
+
+All of SciPy's: `ascent`, `face`, `electrocardiogram`, `download_all`, `clear_cache`. They are in Python only.
+
+### Differences
+
+- **`pooch` is not needed.** `urllib` downloads the files when a function is called, from the same places as SciPy, and
+  only those with the right SHA-256 are used, also from the cache.
+- **The cache is the folder `sciers-data`**, not `scipy-data`, of the user's cache folder.
+- **`clear_cache` deletes the files that sciers wrote**, not the folder and what else is in it.
+- **`face(gray=...)`** takes anything true for true; SciPy only `True`. The colour image can be written to.
+
+## `io`
+
+All of `scipy.io`, `io.matlab`, `io.wavfile` and `io.arff` (the names in SciPy's `__all__`, without the deprecated
+modules `harwell_boeing`, `idl`, `mmio`, `netcdf` and `arff.arffread`).
+
+| SciPy | Rust (`sciers::io`) | Python (`sciers.io`) |
+| --- | --- | --- |
+| `mminfo`, `mmread`, `mmwrite` | `matrix_market`: the same names for paths, `Header::read`, `read` and `write` for bytes | yes, also files, `.gz` and `.bz2` |
+| `loadmat`, `savemat`, `whosmat`, and all of `io.matlab` | | yes, formats 4, 5 and 7 |
+| `netcdf_file`, `netcdf_variable` | | yes, NetCDF 3 (classic and 64-bit offsets) |
+| `wavfile.read`, `wavfile.write` | | yes |
+| `readsav` | | yes |
+| `arff.loadarff` | | yes |
+| `hb_read`, `hb_write` | | yes, without `hb_info` |
+| `FortranFile` and its errors | | yes |
+
+Files are taken for hostile: sizes in them are checked against the bytes that are there before memory is taken, and
+pointers, cells and structures cannot make a reader loop. Such a file is an ordinary exception.
+
+### Differences
+
+- **Arrays of objects are `sciers.io._objects.ObjectArray`.** numers has no dtype `object`, so MATLAB's cells and structs, and
+  IDL's pointers and structures with strings, come in a small class of their own. It has the shape, indexing, assignment,
+  iteration, fields, `ravel`, `reshape`, `item` and `tolist` of NumPy's arrays, and its `dtype == object`, but no arithmetic,
+  and `numpy.asarray` makes no such array of it. `savemat` takes it, nested lists, dicts and NumPy's own arrays.
+- **Names that the format gives to methods stay methods.** A NetCDF attribute called `close` or `data` is only in
+  `_attributes`; it does not replace the method.
+- **`spmatrix`** has `None` for its default and warns as SciPy does, but the message is sciers' own.
+
+MAT-files:
+
+- **Format 4 of `savemat`** writes arrays of `bytes` so that they can be read again, and `""`, which SciPy refuses.
+- **`whosmat` lists opaque objects**, for which SciPy raises `TypeError`.
+- **Arrays that take no bytes in the file**, such as structs without fields, may have about a million elements in all.
+- **`verify_compressed_data_integrity=False`** and the other options have SciPy's meaning. `long double` is not there, as in
+  all of sciers.
+
+Matrix Market:
+
+- **Dense matrices without rows** are written and read. SciPy hangs or ends the process.
+- **Files of symmetric dense matrices** that are too short, too long or not square are a `ValueError`, as is a symmetry of
+  a matrix that is not square. SciPy reads such files, and writes them.
+- **Exponents with `d`** (`1d3`) are read; SciPy gives 1.0.
+- **A sparse matrix without entries** keeps its field in the file. SciPy writes `real`.
+- **`float16` and `bool`** are written as `real` and `integer`.
+- **The last digit** of a number can differ where two shortest texts give the same number. Some messages name a line where
+  SciPy's do not.
+
+NetCDF:
+
+- **A scalar next to variables with records** is written where it belongs. SciPy writes it over the records.
+- **`assignValue`** works for scalars. Records that nobody wrote are zeros; SciPy repeats those of the last write.
+- **A file that cannot be read is not written over**, and a memory map cannot be written through `assignValue`.
+
+Others:
+
+- **`hb_write` leaves a column between numbers.** SciPy joins negative numbers of `float32`, which nothing can read then.
+  Unsigned integers are written too.
+- **`loadarff`** reads quoted values with spaces. Rows with too few values are a `ValueError` and a header without data a
+  `ParseArffError`, not an `IndexError` and a `StopIteration`.
+- **`readsav`** gives `None` for a pointer that only points to itself, where SciPy never returns.
+- **`wavfile.read`** raises `ValueError` for headers with no channels or no bytes for a sample.
+
+### Not yet implemented
+
+`hb_info` of `hb_write`. As in SciPy, these are a `NotImplementedError` or a `ValueError`: MAT-files of version 7.3 (HDF5),
+MATLAB functions in `savemat`, NetCDF 4, string and relational attributes of ARFF, Harwell-Boeing matrices that are symmetric,
+complex or not assembled, and IDL's system variables and compiled routines.
 
 ## `cluster`
 
@@ -750,7 +1045,7 @@ Qhull: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalV
 | `fcluster`, `fclusterdata`, `leaders`, `cut_tree`, `leaves_list`, `inconsistent`, `cophenet`, `maxdists`, `maxinconsts`, `maxRstat` | |
 | `is_valid_linkage`, `is_valid_im`, `is_monotonic`, `is_isomorphic`, `correspond`, `num_obs_linkage`, `from_mlab_linkage`, `to_mlab_linkage` | |
 | `ClusterNode`, `to_tree`, `DisjointSet`, `dendrogram`, `set_link_color_palette` | in Python; `dendrogram` plots with matplotlib, which `no_plot=True` does not need |
-| `vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
+| `vq`, `py_vq`, `kmeans`, `kmeans2`, `whiten`, `ClusterError` | |
 
 `kmeans` and `kmeans2` take generators of `numers.random` or of NumPy. The streams of the two are the same, so a seed
 gives the clusters that it gives in SciPy. `seed=` is taken as `rng=` is, as an older name with SciPy's meaning.
@@ -771,7 +1066,7 @@ Differences from SciPy:
   values and slower for very many features.
 - `cut_tree` fills every column asked for. SciPy leaves the column of one cluster per observation zero unless it is the
   first.
-- `py_vq`, which SciPy deprecates, is not there.
+- `py_vq` warns that it is deprecated, as SciPy's does; it computes in double precision, as `vq` does not for `float32`.
 
 ## `sparse`
 
@@ -957,6 +1252,8 @@ Differences from SciPy:
 - Exact p-values that SciPy cannot reach are given: one-sided and large `ks_2samp`, where SciPy warns and takes the
   asymptotic value, and `kendalltau` of long samples, where SciPy rounds a denormal to 0. Some tests of SciPy expect
   its values there.
+- `optimization="lloyd"` takes the regions of the points from their Voronoi diagram. SciPy's options `Qz QJ` give it a
+  diagram with one more point near the middle, which moves the points around it, so its samples are other ones.
 - `binomtest` does not raise the `OverflowError` that SciPy raises for a probability near the smallest number.
 - `anderson_ksamp` of data with NaN is NaN.
 - `anderson` of data of extreme scale, and `shapiro` of a constant sample, do not lose what SciPy loses; `anderson`
@@ -994,7 +1291,6 @@ The distributions and multivariate functions differ from SciPy's in the last dig
 
 Not yet implemented:
 
-- `optimization="lloyd"` of the `qmc` engines, which needs Qhull.
 - Complex data, but in `binned_statistic*`.
 - `gaussian_kde.integrate_box` in two or more dimensions.
 - `longdouble`, which numers does not have.

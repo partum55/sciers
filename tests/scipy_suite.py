@@ -27,24 +27,18 @@ import xml.etree.ElementTree as ET
 
 import scipy
 
-MODULES = [
-    "integrate/_ivp/test_ivp", "integrate/test_quadpack", "integrate/test_quadrature", "integrate/test_tanhsinh", "interpolate/test_bsplines",
-    "interpolate/test_fitpack", "interpolate/test_fitpack2", "interpolate/test_interpolate",
-    "interpolate/test_ndgriddata", "interpolate/test_polyint", "interpolate/test_rbfinterp", "interpolate/test_rgi",
-    "linalg/test_basic", "linalg/test_batch", "linalg/test_cythonized_array_utils", "linalg/test_decomp",
-    "linalg/test_decomp_cholesky", "linalg/test_decomp_cossin", "linalg/test_decomp_ldl", "linalg/test_decomp_lu",
-    "linalg/test_decomp_polar", "linalg/test_decomp_update", "linalg/test_matfuncs", "linalg/test_matmul_toeplitz",
-    "linalg/test_procrustes", "linalg/test_sketches", "linalg/test_solve_toeplitz", "linalg/test_solvers",
-    "linalg/test_special_matrices",
-]
 HERE = pathlib.Path(__file__).parent
 KNOWN = HERE / "scipy_suite_known.txt"
+# Only about SciPy itself: the private tables of its Runge-Kutta classes, and its warnings about types it will refuse.
+LEFT_OUT = {"integrate/_ivp/test_rk", "linalg/test_deprecations"}
 
 
-def new_modules():
+def all_modules():
     """Every test file of the modules below that sciers has something of, such as ``spatial/transform/test_slerp``."""
     root, found = pathlib.Path(scipy.__file__).parent, []
-    for package, parts in {"optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
+    for package, parts in {"integrate": [], "interpolate": [], "linalg": ["blas", "interpolative", "lapack"], "constants": [], "fftpack": [],
+                           "io": ["arff", "matlab", "wavfile"],
+                           "datasets": [], "optimize": [], "special": [], "fft": [], "ndimage": [], "signal": ["windows"],
                            "spatial": ["distance", "transform"], "cluster": ["hierarchy", "vq"],
                            "sparse": ["linalg", "csgraph"], "stats": [], "differentiate": []}.items():
         names = [package, *(f"{package}.{p}" for p in parts)]
@@ -52,7 +46,7 @@ def new_modules():
         if any(callable(getattr(m, key)) for m in ours for key in m.__all__):
             found += sorted(f"{f.parent.parent.relative_to(root).as_posix()}/{f.stem}"
                             for f in (root / package).rglob("tests/test_*.py"))
-    return found
+    return [m for m in found if m not in LEFT_OUT]
 
 
 def split(first, second):
@@ -105,7 +99,9 @@ def run_part(module, swap, folder, part=0, select=None):
 
 
 SUBMODULES = ["optimize.elementwise", "cluster.hierarchy", "cluster.vq", "sparse.linalg", "sparse.csgraph", "spatial.distance",
-              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc", "stats.sampling", "stats.distributions"]
+              "spatial.transform", "stats.contingency", "stats.mstats", "stats.qmc", "stats.sampling", "stats.distributions",
+              "io.arff", "io.matlab", "io.wavfile", "linalg.blas", "linalg.interpolative",
+              "linalg.lapack"]
 HEAD = """# Progress
 
 How much of SciPy {version} works on sciers, written by `python tests/scipy_suite.py --progress`.
@@ -195,7 +191,7 @@ def main():
     if "--progress" in args:
         return progress()
     write = "--write-known" in args
-    modules = [a for a in args if not a.startswith("--")] or [*MODULES, *new_modules()]
+    modules = [a for a in args if not a.startswith("--")] or all_modules()
     known = {line for line in KNOWN.read_text().splitlines() if line and not line.startswith("#")}
     table, broken, lacking = [], {}, collections.Counter()
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:

@@ -86,3 +86,19 @@ fn functions() {
     let (_, derivative) = linalg::expm_frechet(&zero, &a, false).unwrap();
     close(&derivative, &values(&a), 1e-14);
 }
+
+#[test]
+fn real_form_of_complex_eigenvalues() {
+    let x = matrix(3, &[1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 0.0, -5.0, 4.0]);
+    let e = linalg::eig(&x, false, true).unwrap();
+    let (wr, vr) = linalg::cdf2rdf(&e.w, e.vr.as_ref().unwrap()).unwrap();
+    assert_eq!((wr.dtype(), vr.dtype()), (DType::F64, DType::F64));
+    let product = |a: &Array, b: &Array| {
+        let (a, b) = (values(a), values(b));
+        (0..9)
+            .map(|i| (0..3).map(|k| a[i / 3 * 3 + k] * b[k * 3 + i % 3]).sum())
+            .collect::<Vec<f64>>()
+    };
+    let left = Array::from_vec(product(&x, &vr), &[3, 3]).unwrap();
+    close(&left, &product(&vr, &wr), 1e-12);
+}

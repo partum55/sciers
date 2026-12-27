@@ -1,15 +1,25 @@
 //! `sciers._sciers`: the Python face of the `sciers` core. There is no `unsafe` code.
 #![forbid(unsafe_code)]
 
+mod blas;
 mod bridge;
 mod caller;
 mod cluster;
+mod constants;
 mod csgraph;
 mod elementwise;
 mod error;
 mod fft;
+mod fftpack;
 mod integrate;
+mod integrate_bvp;
+mod integrate_ode;
+mod integrate_vec;
 mod interpolate;
+mod interpolate_more;
+mod interpolative;
+mod io;
+mod lapack;
 mod linalg;
 mod ndimage;
 mod optimize;
@@ -25,6 +35,7 @@ mod sparse_direct;
 mod sparse_eigen;
 mod sparse_iterative;
 mod spatial;
+mod spatial_hull;
 mod special;
 mod stats_distributions;
 mod stats_distributions_sampling;
@@ -44,16 +55,27 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-beta.", "b")
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
+    m.add("_blas", blas::module(m.py())?)?;
+    m.add("_lapack", lapack::module(m.py())?)?;
+    m.add("_interpolative", interpolative::module(m.py())?)?;
     m.add("_cluster", cluster::module(m.py())?)?;
+    m.add("_constants", constants::module(m.py())?)?;
     m.add("_elementwise", elementwise::module(m.py())?)?;
     m.add("_fft", fft::module(m.py())?)?;
+    m.add("_fftpack", fftpack::module(m.py())?)?;
     m.add("_integrate", integrate::module(m.py())?)?;
+    m.add("_integrate_ode", integrate_ode::module(m.py())?)?;
+    m.add("_integrate_bvp", integrate_bvp::module(m.py())?)?;
+    m.add("_integrate_vec", integrate_vec::module(m.py())?)?;
     m.add("_interpolate", interpolate::module(m.py())?)?;
+    m.add("_interpolate_more", interpolate_more::module(m.py())?)?;
+    m.add("_io", io::module(m.py())?)?;
     m.add("_linalg", linalg::module(m.py())?)?;
     m.add("_ndimage", ndimage::module(m.py())?)?;
     m.add("_optimize", optimize::module(m.py())?)?;
     m.add("_signal", signal::module(m.py())?)?;
     m.add("_spatial", spatial::module(m.py())?)?;
+    m.add("_hull", spatial_hull::module(m.py())?)?;
     m.add("_special", special::module(m.py())?)?;
     m.add("_stats_distributions", stats_distributions::module(m.py())?)?;
     m.add(

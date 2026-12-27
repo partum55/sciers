@@ -1,11 +1,11 @@
 """``minimize(method='cobyla')``, ``'cobyqa'`` and ``fmin_cobyla``: the constraints for the core and the results."""
 
-import inspect as _inspect
 import math as _math
 
 import numers as _nm
 
 from .._sciers import _optimize
+from .._signature import signature as _signature
 from ._base import (
     Bounds,
     LinearConstraint,
@@ -160,7 +160,7 @@ def _wrapped(callback, whole):
     """``callback`` as the core calls it, which stops when it gives ``True``."""
     if callback is None:
         return None
-    result = set(_inspect.signature(callback).parameters) == {"intermediate_result"}
+    result = set(_signature(callback).parameters) == {"intermediate_result"}
 
     def call(x, fun, nfev, nit, maxcv):
         x = whole(x.copy())

@@ -4,7 +4,6 @@ Functions to optimize are called with ``numers.Array`` (or ``float``, where ther
 ``numers.Array``.
 """
 
-import inspect as _inspect
 import math as _math
 import warnings as _warnings
 from collections import namedtuple as _namedtuple
@@ -15,6 +14,7 @@ import numers as _nm
 from .. import linalg as _la
 from .._rng import default_rng
 from .._sciers import _optimize
+from .._signature import signature as _signature
 from ..sparse import csr_array as _csr_array
 from ..sparse import issparse as _issparse
 from ..sparse.linalg import LinearOperator as _LinearOperator
@@ -251,7 +251,7 @@ class _Stop:
     def __init__(self, f, name="fun"):
         self.f, self.name, self.stopped, self.nit = f, name, False, 0
         try:
-            self.keyword = set(_inspect.signature(f).parameters) == {"intermediate_result"}
+            self.keyword = set(_signature(f).parameters) == {"intermediate_result"}
         except (TypeError, ValueError):
             self.keyword = False
 
@@ -1502,7 +1502,7 @@ def curve_fit(f, xdata, ydata, p0=None, sigma=None, absolute_sigma=False, check_
     """
     if p0 is None:
         n = sum(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in
-                _inspect.signature(f).parameters.values()) - 1
+                _signature(f).parameters.values()) - 1
         if n < 1:
             raise ValueError("Unable to determine number of fit parameters.")
     else:

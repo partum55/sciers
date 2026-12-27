@@ -20,9 +20,12 @@
 //! # Ok::<(), sciers::Error>(())
 //! ```
 
+pub mod blas;
 pub(crate) mod decomp;
 mod expm;
 pub(crate) mod factor;
+pub mod interpolative;
+pub mod lapack;
 mod schur;
 mod structured;
 

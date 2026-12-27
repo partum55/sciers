@@ -3,17 +3,17 @@
 Functions of matrices take stacks of them too, and broadcast the leading axes, where SciPy's do.
 """
 
-import inspect as _inspect
 import warnings as _warnings
 
 import numers as _nm
 
 from .._sciers import _schur as _rs
+from .._signature import signature as _signature
 from . import _base
 from ._structured import _finite, _over_batch
 
-__all__ = ["coshm", "cosm", "expm_cond", "expm_frechet", "fractional_matrix_power", "funm", "hessenberg", "logm",
-           "ordqz", "qz", "rsf2csf", "schur", "signm", "sinhm", "sinm", "solve_continuous_are",
+__all__ = ["cdf2rdf", "coshm", "cosm", "expm_cond", "expm_frechet", "fractional_matrix_power", "funm", "hessenberg",
+           "logm", "ordqz", "qz", "rsf2csf", "schur", "signm", "sinhm", "sinm", "solve_continuous_are",
            "solve_continuous_lyapunov", "solve_discrete_are", "solve_discrete_lyapunov", "solve_lyapunov",
            "solve_sylvester", "sqrtm", "tanhm", "tanm"]
 
@@ -60,7 +60,7 @@ def hessenberg(a, calc_q=False, overwrite_a=False, check_finite=True):
 def _arguments(f):
     """How many of the two arguments of a selection function for real Schur forms ``f`` takes."""
     try:
-        parameters = _inspect.signature(f).parameters.values()
+        parameters = _signature(f).parameters.values()
     except (TypeError, ValueError):
         return 2
     if any(p.kind == p.VAR_POSITIONAL for p in parameters):
@@ -123,6 +123,26 @@ def rsf2csf(T, Z, check_finite=True):
     if T.shape[0] != Z.shape[0]:
         raise ValueError(f"Input array shapes must match: Z: {Z.shape} vs. T: {T.shape}")
     return tuple(_rs.rsf2csf(T, Z))
+
+
+def cdf2rdf(w, v):
+    """Complex eigenvalues ``w`` and eigenvectors ``v`` of a real matrix ``x`` as real ``(wr, vr)``.
+
+    ``x @ vr = vr @ wr`` with 2 by 2 blocks on the diagonal of ``wr`` for the conjugate pairs. Pairs may not be
+    interleaved. Stacks of ``w`` and ``v`` are taken too.
+    """
+    w, v = _array(w), _array(v)
+    if w.ndim < 1:
+        raise ValueError("expected w to be at least 1D")
+    if v.ndim < 2:
+        raise ValueError("expected v to be at least 2D")
+    if v.ndim != w.ndim + 1:
+        raise ValueError("expected eigenvectors array to have exactly one dimension more than eigenvalues array")
+    if v.shape[-2] != v.shape[-1]:
+        raise ValueError("expected v to be a square matrix or stacked square matrices: v.shape[-2] = v.shape[-1]")
+    if v.shape[-1] != w.shape[-1]:
+        raise ValueError("expected the same number of eigenvalues as eigenvectors")
+    return tuple(_rs.cdf2rdf(w, v))
 
 
 def _pencil(A, B, output, check_finite):

@@ -114,6 +114,179 @@ These parts of `scipy/spatial` have authors of their own, and are under the same
   Distributed under the same BSD license as SciPy.
 - `procrustes` follows `_procrustes.py`, written by Justin Kucynski and ported from scikit-bio by Yoshiki Vazquez-Baeza.
 
+## spatial: hulls, triangulations and Voronoi diagrams
+
+`spatial/polytope.rs`, `spatial/exact.rs`, `spatial/hull.rs` and `spatial/delaunay.rs` hold no code of Qhull. They are
+written from C. B. Barber, D. P. Dobkin and H. T. Huhdanpaa, The Quickhull algorithm for convex hulls (ACM Transactions on
+Mathematical Software 22, 1996). `python/sciers/spatial/_qhull.py` follows the interface of `scipy/spatial/_qhull.pyx`
+(Copyright (C) Pauli Virtanen, 2010), and `_plotutils.py` that of `scipy/spatial/_plotutils.py`, under SciPy's licence.
+
+`spatial/spherical.rs` and `python/sciers/spatial/_spherical_voronoi.py` follow `scipy/spatial/_spherical_voronoi.py`:
+Copyright (C) Tyler Reddy, Ross Hemsley, Edd Edmondson, Nikolai Nowaczyk, Joe Pitt-Francis, 2015. Distributed under the
+same BSD license as SciPy.
+
+`optimization="lloyd"` of `stats.qmc` follows `scipy/stats/_qmc.py`, which is based on
+<https://github.com/stefanv/lloyd>:
+
+```
+MIT License
+
+Copyright (c) 2021-04-21 Stéfan van der Walt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## interpolate: scattered points, FITPACK and rational functions
+
+`interpolate/scattered.rs` follows `scipy/interpolate/_interpnd.pyx` (Pauli Virtanen, 2010), `_scattered.py` and `_legacy.py`
+have the arguments of `_ndgriddata.py` and `_rbf.py`, and `ndppoly.rs` those of `NdPPoly` in `_interpolate.py`, under SciPy's
+licence above.
+
+`interpolate/{smoothing,surface,sphere}.rs` follow `curfit`, `percur`, `parcur`, `clocur`, `surfit`, `regrid`, `sphere` and
+`spgrid` of FITPACK by P. Dierckx, as SciPy carries it in `scipy/interpolate/src/dfitpack.c`, a translation to C that has no
+notice of its own and that SciPy distributes under its licence above. `_curves.py` and `knot_sets` follow
+`scipy/interpolate/_fitpack_repro.py`, and `_surfaces.py` the classes of `_fitpack2.py` and `_fitpack_impl.py`.
+
+`interpolate/rational.rs` and `_rational.py` follow `scipy/interpolate/_bary_rational.py`, under the notice below.
+
+```
+Copyright (c) 2017, The Chancellor, Masters and Scholars of the University
+of Oxford, and the Chebfun Developers. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the University of Oxford nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+`python/sciers/interpolate/_legacy.py` follows `scipy/interpolate/_rbf.py`, under the notice below.
+
+```
+Copyright (c) 2006-2007, Robert Hetland <hetland@tamu.edu>
+Copyright (c) 2007, John Travers <jtravs@gmail.com>
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+       copyright notice, this list of conditions and the following
+       disclaimer in the documentation and/or other materials provided
+       with the distribution.
+
+    * Neither the name of Robert Hetland nor the names of any
+       contributors may be used to endorse or promote products derived
+       from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## integrate: differential equations, Lebedev rules and weights
+
+`ivp/lsoda.rs` follows LSODA of ODEPACK (L. R. Petzold and A. C. Hindmarsh, Lawrence Livermore National Laboratory), and
+`ivp/vode.rs` DVODE and ZVODE (P. N. Brown, A. C. Hindmarsh and G. D. Byrne), all in the public domain, as SciPy's
+translations in `scipy/integrate/src` (`lsoda.c`, `vode.c`, `zvode.c`) have them; these are under SciPy's licence above.
+`weight.rs` follows `dqawoe`, `dqawfe`, `dqawse` and `dqawce` of QUADPACK, in the public domain. `bvp.rs`, `quad_vec.rs` and
+`cubature.rs` follow `_bvp.py`, `_quad_vec.py`, `_cubature.py` and `_rules` of `scipy/integrate`, under SciPy's licence.
+
+`ivp/dopri.rs` follows DOPRI5 and DOP853 of E. Hairer and G. Wanner (Solving Ordinary Differential Equations I, 2nd
+edition, Springer, 1993) as SciPy's translation `dop.c` has them, which is under this licence:
+
+Copyright (C) 2025 SciPy developers
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    a. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+    b. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    c. Names of the SciPy Developers may not be used to endorse or promote
+       products derived from this software without specific prior written
+       permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS
+BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+THE POSSIBILITY OF SUCH DAMAGE.
+
+The table of `lebedev.rs` is that of `getLebedevSphere` by Robert Parrish, for the rules of V. I. Lebedev and D. N. Laikov
+(A quadrature formula for the sphere of the 131st algebraic order of accuracy, Doklady Mathematics 59 (3), 1999):
+
+Copyright (c) 2010, Robert Parrish
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the distribution
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 ## cluster
 
 These parts of `scipy/cluster` have authors of their own.
@@ -274,6 +447,84 @@ Alan Miller, released into the public domain.
 
 The factorizations, the eigenproblems of banded and tridiagonal matrices, the updates of QR factorizations and `matrix_balance` are
 written from the books and papers that their modules name, not from LAPACK's or SciPy's code.
+
+## linalg: BLAS, LAPACK and interpolative decompositions
+
+`linalg::blas` has the functions, arguments and semantics of the reference BLAS. `rotg`, `rotmg` and `rotm` follow its
+`drotg.f90` and `zrotg.f90` (by Edward Anderson, Lockheed Martin), `drotmg.f` and `drotm.f`, from version 3.12.1 of LAPACK,
+with the notice below; the others are written from the definitions. The signatures, defaults and checks of
+`python/sciers/linalg/_blas_families.py`, `_f2py.py` and `blas.py` follow `scipy/linalg/fblas*.pyf.src` and `blas.py`, under
+SciPy's license above.
+
+`linalg::interpolative` follows `scipy/linalg/_decomp_interpolative.pyx` (Copyright (C) 2024 SciPy developers, under the
+three conditions and the disclaimer above): the pivoted QR decomposition that ends early, the random transform and the
+estimates of ranks and norms. That file is a rewrite of the Fortran package ID by P.-G. Martinsson, V. Rokhlin,
+Y. Shkolnisky and M. Tygert, whose own code was not used. `python/sciers/linalg/interpolative.py` follows
+`scipy/linalg/interpolative.py`, Copyright (C) 2013 Kenneth L. Ho, under the same three conditions and disclaimer.
+
+`linalg::lapack` gives the results of LAPACK 3.12, so its parts follow the algorithms of these files of the reference (`d*.f`,
+and `z*.f` where complex numbers need something else) in storage, pivots, scaling and `info`, with the notice below. In
+`lu.rs`: `getrf`, `gecon`, `gerfs`, `gesvx`, `geequ`, `geequb`, `laqge`, `getc2`, `gesc2`, `gbtf2`, `gbtrs`, `gbcon`, `gtsv`,
+`gttrf`, `gtts2`, `gtcon`, `gtrfs`, `gtsvx` and `trcon`. In `chol.rs`: `potrf2`, `poequ`, `laqsy`, `posvx`, `pstf2`, `pbtf2`,
+`pttrf`, `ptcon`, `ptrfs` and `ptsvx`. In `sym.rs`: `sytf2`, `hetf2`, `sycon`, `sysvx`, `sytri`, `syconv`, `syequb`, `sytd2` and
+`latrd`. In `qr.rs`: `larfgp`, `laqp2`, `gerq2`, `ungr2`, `larz`, `latrz`, `geqrt2`, `tpqrt2`, `tprfb`, `gels`, `gelsy` and
+`gglse`. In `mat.rs`: `lacn2`. In `schur.rs`: `gebal`, `trsen` and `tgsen`; in `linalg::schur`, `laexc`. Eigenvalues, singular values, Schur forms and
+Sylvester equations come from faer and from the modules above. The signatures, defaults and checks of
+`python/sciers/linalg/_lapack_families.py` and `lapack.py` follow `scipy/linalg/flapack*.pyf.src` and `lapack.py`, under
+SciPy's license above.
+
+LAPACK and the reference BLAS:
+
+```
+Copyright (c) 1992-2013 The University of Tennessee and The University
+                        of Tennessee Research Foundation.  All rights
+                        reserved.
+Copyright (c) 2000-2013 The University of California Berkeley. All
+                        rights reserved.
+Copyright (c) 2006-2013 The University of Colorado Denver.  All rights
+                        reserved.
+
+$COPYRIGHT$
+
+Additional copyrights may follow
+
+$HEADER$
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+The copyright holders provide no reassurances that the source code
+provided does not infringe any patent, copyright, or any other
+intellectual property rights of third parties.  The copyright holders
+disclaim any liability to any recipient for claims brought against
+recipient by any third party for infringement of that parties
+intellectual property rights.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## sparse: direct solvers
 
@@ -721,4 +972,70 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## constants, fftpack and datasets
+
+`constants/codata.tsv` has CODATA's recommended values, which the National Institute of Standards and Technology (NIST) of
+the USA publishes at <https://physics.nist.gov/cuu/Constants/>. They are data in the public domain. Which constants of older
+editions are there, and under which names, follows `scipy/constants/_codata.py`, from which the file was made, and the names
+and units of `constants` follow `scipy/constants/_constants.py`. `fftpack` has the operators and the order of real spectra of
+`scipy/fftpack` (`_pseudo_diffs.py`, `convolve.pyx`), written from their definitions. `python/sciers/datasets` has the
+addresses and hashes of `scipy/datasets/_registry.py`; the data themselves are not part of sciers. All of these are under
+SciPy's licence above.
+
+## io
+
+The formats and the options of `python/sciers/io` follow the modules of `scipy/io`, under SciPy's licence above, and none of
+their data files are part of sciers:
+
+- `_mat4.py`, `_mat5.py` and `matlab.py` follow `scipy/io/matlab` (`_mio.py`, `_miobase.py`, `_mio4.py`, `_mio5.py`,
+  `_mio5_params.py`, `_mio5_utils.pyx`), by Travis Oliphant and Matthew Brett.
+- `_netcdf.py` follows `_netcdf.py`, which is derived from pupynere (<https://github.com/stcorp/pupynere>).
+- `wavfile.py`, `_fortran.py` and `_harwell_boeing.py` follow `wavfile.py`, `_fortran.py` and `_harwell_boeing/`.
+- `arff.py` follows `arff/_arffread.py`.
+
+`io/matrix_market.rs` and `_matrix_market.py` follow the rules and the messages of fast_matrix_market and of its Python module
+in `scipy/io/_fast_matrix_market`:
+
+```
+Copyright (C) 2020-2023 Adam Lugowski
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+`_idl.py` follows IDLSave (`scipy/io/_idl.py`), which was written from Craig Markwardt's Unofficial Format Specification for
+IDL .sav files:
+
+```
+IDLSave - a python module to read IDL 'save' files
+Copyright (c) 2010 Thomas P. Robitaille
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```

@@ -27,21 +27,35 @@
 //! [`quad`] follows QUADPACK and [`solve_ivp`] follows SciPy, step by step. See
 //! `THIRD_PARTY.md`.
 
+mod bvp;
 mod gauss;
 mod ivp;
 pub(crate) use ivp::Pattern;
+mod cubature;
+mod lebedev;
+mod quad_vec;
 mod quadpack;
 mod samples;
 mod tanhsinh;
+mod weight;
 
+pub use bvp::{
+    BcJac, Bvp, BvpFn, BvpIteration, BvpJac, BvpOptions, BvpResult, BvpStatus, solve_bvp,
+};
+pub use cubature::{Cubature, CubatureFn, CubatureOptions, CubatureRule, Region, cubature};
 pub use gauss::{fixed_quad, gauss_legendre, newton_cotes};
 pub use ivp::{
-    Counts, DenseOutput, Event, IvpOptions, IvpResult, IvpStatus, Jacobian, Method, OdeFn,
-    OdeSolution, OdeSolver, SolverStatus, SparseOdeFn, StepOptions, System, solve_ivp,
+    Corrector, Counts, DenseOutput, DopriOptions, DopriResult, Event, Family, Goal, IvpOptions,
+    IvpResult, IvpStatus, Jacobian, Lsoda, LsodaOptions, Method, OdeFn, OdeSolution, OdeSolver,
+    OdeStatus, OdeintResult, SolverStatus, SparseOdeFn, StepInfo, StepOptions, StepWatch, Stop,
+    System, Vode, VodeOptions, dopri, odeint, solve_ivp,
 };
+pub use lebedev::lebedev_rule;
+pub use quad_vec::{Norm, QuadVec, QuadVecOptions, VecFn, VecRule, VecStatus, quad_vec};
 pub use quadpack::{Quad, QuadOptions, QuadStatus, Subdivision, quad};
 pub use samples::{Spacing, cumulative_simpson, cumulative_trapezoid, romb, simpson, trapezoid};
 pub use tanhsinh::{Integral, NsumOptions, Sum, TanhSinhOptions, center, nsum, tanhsinh};
+pub use weight::{Weight, quad_weight};
 
 use numers::Error;
 

@@ -1,12 +1,12 @@
 """Sobol' indices of a function of independent random variables."""
 
-import inspect
 from dataclasses import dataclass
 from typing import Any
 
 import numers as _nm
 
 from ..._rng import default_rng
+from ..._signature import signature as _signature
 from ._qmc import Sobol, check_random_state
 from ._resampling import BootstrapResult, bootstrap
 from ._result import ConfidenceInterval
@@ -88,9 +88,9 @@ def sobol_indices(*, func, n, dists=None, method="saltelli_2010", rng=_UNSET, ra
                              "callable.")
         estimator = saltelli_2010
     else:
-        if set(inspect.signature(method).parameters) != {"f_A", "f_B", "f_AB"}:
+        if set(_signature(method).parameters) != {"f_A", "f_B", "f_AB"}:
             raise ValueError("If 'method' is a callable, it must have the following signature: "
-                             f"{inspect.signature(saltelli_2010)}")
+                             f"{_signature(saltelli_2010)}")
         estimator = method
 
     def indices(f_A, f_B, f_AB):

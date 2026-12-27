@@ -14,6 +14,7 @@ import numers as _nm
 
 from .._rng import default_rng
 from .._sciers import _optimize
+from .._signature import signature as _signature
 from . import _base
 
 __all__ = ["basinhopping", "differential_evolution", "direct", "dual_annealing"]
@@ -51,7 +52,7 @@ def _intermediate(callback):
     if callback is None:
         return None
     try:
-        keyword = set(_inspect.signature(callback).parameters) == {"intermediate_result"}
+        keyword = set(_signature(callback).parameters) == {"intermediate_result"}
     except (TypeError, ValueError):
         keyword = False
     if keyword:
@@ -462,7 +463,7 @@ class _Hopping:
         self.step_number = 0
         if accept_test is not None:
             try:
-                parameters = _inspect.signature(accept_test).parameters.values()
+                parameters = _signature(accept_test).parameters.values()
                 self.new_signature = [(p.name, p.kind) for p in parameters] == [
                     (name, _inspect.Parameter.KEYWORD_ONLY) for name in ("res_new", "res_old")]
             except (TypeError, ValueError):

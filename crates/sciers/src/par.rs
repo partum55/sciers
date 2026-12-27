@@ -45,7 +45,7 @@ pub(crate) fn with<R: Send>(n: usize, f: impl FnOnce(Par) -> R + Send) -> R {
 }
 
 /// The number of elementary operations from which they pay for waking the threads.
-const WORK: usize = 1 << 17;
+pub(crate) const WORK: usize = 1 << 17;
 
 /// `f` on every item with its index, on the pool if there is enough `work`.
 pub(crate) fn for_each<T: Send>(items: Vec<T>, work: usize, f: impl Fn(usize, T) + Sync + Send) {

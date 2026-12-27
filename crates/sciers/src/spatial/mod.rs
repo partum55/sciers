@@ -1,4 +1,4 @@
-//! Distances, trees and interpolation on spheres: `scipy.spatial` on [`numers::Array`].
+//! Distances, trees, convex hulls, triangulations and interpolation on spheres: `scipy.spatial` on [`numers::Array`].
 //!
 //! ```
 //! use sciers::Array;
@@ -23,15 +23,24 @@
 //!
 //! Rotations and rigid transforms are in [`transform`].
 //!
-//! [`distance`] and [`KdTree`] follow SciPy's C and C++. See `THIRD_PARTY.md`.
+//! [`distance`] and [`KdTree`] follow SciPy's C and C++. See `THIRD_PARTY.md`. [`ConvexHull`], [`Delaunay`], [`Voronoi`] and
+//! [`HalfspaceIntersection`] are written from the paper on quickhull, with exact signs, and are no port of Qhull.
 
+mod delaunay;
 pub mod distance;
+mod exact;
 mod geometry;
+mod hull;
 mod kdtree;
 mod pairs;
+mod polytope;
+mod spherical;
 pub mod transform;
 
+pub use delaunay::{Delaunay, Voronoi};
 pub use geometry::{geometric_slerp, procrustes};
+pub use hull::{ConvexHull, HalfspaceIntersection, HullOptions};
 pub use kdtree::{KdTree, KdTreeOptions, Node, Search};
+pub use spherical::SphericalVoronoi;
 
 use crate::par::for_each;
