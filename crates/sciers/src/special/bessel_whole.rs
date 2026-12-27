@@ -269,9 +269,10 @@ pub fn j1(x: f64) -> f64 {
     } else {
         let z = x * x;
         let zeros = (z - 14.681_970_642_123_893) * (z - 49.218_456_321_694_604);
-        poly(&J1_RP, z) / poly(&J1_RQ, z) * a * zeros
+        // The smallest numbers last, as they have fewer digits.
+        poly(&J1_RP, z) / poly(&J1_RQ, z) * zeros * a
     };
-    if x < 0.0 { -y } else { y }
+    if x.is_sign_negative() { -y } else { y }
 }
 
 /// The Bessel function of the second kind of order 0.

@@ -12,9 +12,18 @@ All notable changes to this project will be documented in this file.
   `erfi`, `gamma`, `gammaln`, `digamma`, `zeta` and `sici` are 2 to 10 times as fast, `airy` and `airye` of real numbers 40 times
   and to the last digits also far from 0, `pbdv` of orders 0 to 30, `hyp2f1`, `hyp1f1` and the inverses `betaincinv`, `fdtri` and
   `stdtrit` 2 times and more. `softmax`, `log_softmax` and `logsumexp` use the vector instructions of numers.
-- `linalg.blas`: calls with plain arrays of the right type and no keywords cost a third of what they did.
+- `linalg.blas` and `linalg.lapack`: calls with plain arrays of the right type and no keywords cost a third of what they did, for
+  LAPACK those of the twelve most common families.
+- `linalg.norm` of vectors and Frobenius norms, `cholesky`, the filters, interpolation and label statistics of `ndimage`, `medfilt`,
+  `medfilt2d`, `order_filter`, direct `convolve` and `correlate`, elements and rows of sparse arrays, and `chebyshev` and `minkowski`
+  are up to 30 times as fast.
 - `stats`: the methods of distributions with numbers as parameters give their values in one pass, 3 to 6 times as fast for
   small arrays. Summary statistics no longer copy contiguous input.
+
+### Fixed
+
+- `special`: Bessel functions at the largest and smallest numbers. `i0`, `i1` and `iv` at 1e308 were 0 and are infinite, `y0`, `y1`,
+  `k0` and `kv` at 5e-324 were NaN, `i0e`, `i1e`, `ive`, `k0e` and `k1e` at 1e308 were 0. `airy` far from 0 had lost up to three digits.
 
 ## [0.5.1] - 2026-12-27
 

@@ -497,6 +497,11 @@ fn first_modified(v: f64, x: f64, e: f64) -> f64 {
     if x.is_infinite() {
         return 0.0;
     }
+    if x > 1e17 * a.max(1.0) * a.max(1.0) {
+        // The order no longer counts, DLMF 10.40.1.
+        let value = i0e(x);
+        return Lifted { value, lifts: 0.0 }.times_exp(e);
+    }
     let (i, k) = ik(a, x);
     let i = i.times_exp(e);
     if v < 0.0 && !is_whole(v) {

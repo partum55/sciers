@@ -220,9 +220,10 @@ impl<'a, T: Field> Column<'a, T> {
 fn fill<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
     /// The first ones, of which the second half is timed.
     const FIRST: usize = 64;
-    /// Nanoseconds that pay for waking the threads, and for a task of one.
-    const LONG: f64 = 1e5;
-    const TASK: f64 = 1e4;
+    /// Nanoseconds that pay for waking the threads, also where others keep the processors busy, and
+    /// for a task of one.
+    const LONG: f64 = 1e6;
+    const TASK: f64 = 5e4;
     let mut out = Vec::with_capacity(n);
     if n <= FIRST {
         out.extend((0..n).map(f));

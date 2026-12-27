@@ -67,8 +67,9 @@ pub fn pbdv(v: f64, x: f64) -> (f64, f64) {
     if v.is_nan() || x.is_nan() || !(v.abs() <= ORDER) || x.is_infinite() {
         return nan;
     }
-    if (0.0..=30.0).contains(&v) && v == v.floor() && x.abs() < 1e5 {
-        return hermite(v, x);
+    if (0.0..=30.0).contains(&v) && v == v.floor() {
+        // Far out all are 0, before the powers of `x` leave the range of numbers.
+        return hermite(v, x.clamp(-1e5, 1e5));
     }
     let right = |x: f64| {
         let value = d_right(v, x);
