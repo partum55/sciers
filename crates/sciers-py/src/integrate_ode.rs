@@ -10,7 +10,7 @@ use sciers::integrate::{
 };
 
 use crate::bridge::{Arg, to_python};
-use crate::caller::{Caller, values};
+use crate::caller::{Caller, as_real_as, values};
 use crate::error::to_py;
 
 /// A function of `t` and `y`, or of `y` and `t`, and of more arguments.
@@ -26,18 +26,19 @@ struct Function<'py> {
 
 impl<'py> Function<'py> {
     fn call(&self, py: Python<'py>, t: f64, y: &Array) -> PyResult<Array> {
-        let (t, y) = (t.into_pyobject(py)?.into_any(), to_python(py, y.clone())?);
-        let first = if self.t_first { [t, y] } else { [y, t] };
+        let (t, x) = (t.into_pyobject(py)?.into_any(), to_python(py, y.clone())?);
+        let first = if self.t_first { [t, x] } else { [x, t] };
         let all: Vec<_> = first.into_iter().chain(self.args.iter()).collect();
         let r = self.f.call1(PyTuple::new(py, all)?)?;
         // What is not made of numbers has no type for an array; NumPy fails to convert it instead.
-        values(&r).map_err(|e| {
+        let f = values(&r).map_err(|e| {
             if e.is_instance_of::<PyTypeError>(py) {
                 PyValueError::new_err(e.value(py).to_string())
             } else {
                 e
             }
-        })
+        })?;
+        as_real_as(f, y)
     }
 
     /// The value of a system, which has to have the size of `y`.

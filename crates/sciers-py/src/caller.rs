@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use numers::{Array, Error};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyList};
 
@@ -68,6 +68,16 @@ impl<'py> Caller<'py> {
         let call = || f.call1((to_python(self.py, x.clone())?, y))?.is_truthy();
         self.keep(call())
     }
+}
+
+/// `f`, a value of a function of `y`, which may be complex only if `y` is: else half of it would be lost.
+pub fn as_real_as(f: Array, y: &Array) -> PyResult<Array> {
+    if f.dtype().is_complex() && !y.dtype().is_complex() {
+        return Err(PyTypeError::new_err(
+            "the function returned complex values for real `y`; make the initial `y` complex",
+        ));
+    }
+    Ok(f)
 }
 
 /// The values of a function as an array. Lists of floats, those of numers as well, are what such

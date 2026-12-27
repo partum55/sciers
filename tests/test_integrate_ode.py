@@ -429,3 +429,29 @@ def test_layouts_of_jacobians(view):
             r = si.ode(lambda t, y: a @ np.asarray(y), lambda t, y, jac=jac: jac)
             r.set_integrator(name, rtol=1e-8, atol=1e-10, nsteps=5000, **band, **kw).set_initial_value([1.0, 1])
             np.testing.assert_allclose(np.asarray(r.integrate(1)), exact, atol=1e-5)
+
+
+def test_complex_values_for_real_y():
+    """The imaginary part is not dropped in silence, neither of the function nor of its Jacobian."""
+    def f(t, y):
+        return [1j * y[0]]
+
+    def real(t, y):
+        return [-y[0]]
+
+    for method in ("RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA"):
+        with pytest.raises(TypeError, match="complex"):
+            si.solve_ivp(f, (0, 1), [1.0], method=method)
+    with pytest.raises(TypeError, match="complex"):
+        si.solve_ivp(real, (0, 1), [1.0], method="Radau", jac=lambda t, y: [[1j]])
+    with pytest.raises(TypeError, match="complex"):
+        si.odeint(f, [1.0], [0, 1], tfirst=True)
+    for name in ("vode", "lsoda", "dopri5", "dop853"):
+        with pytest.raises(TypeError, match="complex"):
+            si.ode(f).set_integrator(name).set_initial_value([1.0], 0).integrate(1)
+    with pytest.raises(TypeError, match="complex"):
+        si.solve_bvp(lambda x, y: 1j * y, lambda a, b: a - 1, [0, 1], [[1.0, 1]])
+    for name in ("zvode", "dopri5"):
+        r = (si.ode if name == "zvode" else si.complex_ode)(f).set_integrator(name, rtol=1e-9, atol=1e-9)
+        r = r.set_initial_value([1.0], 0) or r
+        np.testing.assert_allclose(np.asarray(r.integrate(1)), np.exp([1j]), atol=1e-6)

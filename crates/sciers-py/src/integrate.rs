@@ -11,7 +11,7 @@ use sciers::integrate::{
 use sciers::sparse::Compressed;
 
 use crate::bridge::{Arg, to_python};
-use crate::caller::{Caller, to_number, values};
+use crate::caller::{Caller, as_real_as, to_number, values};
 use crate::error::to_py;
 use crate::sparse::Matrix;
 
@@ -191,8 +191,8 @@ fn at<'py>(
     y: &Array,
 ) -> numers::Result<Array> {
     let call = || {
-        let y = f.call1((t, to_python(py, y.clone())?))?;
-        values(&y)
+        let f = f.call1((t, to_python(py, y.clone())?))?;
+        as_real_as(values(&f)?, y)
     };
     caller.keep(call())
 }

@@ -359,6 +359,10 @@ arguments of its inner method; the complex step (`'cs'`) for the Hessian of a co
 - **`LSODA` ends** if 100 steps in a row are too short to change `t`; SciPy goes on for ever.
 - **Tolerances with one value per element** also work for `dopri5` and `dop853`, and functions with a wrong number of
   values are an error there.
+- **`dop853` of `ode`** shortens the step after one that failed by as much as the error asks for, as the Fortran code
+  does. SciPy 1.18.1 always takes a third, so its number of calls and its error differ, either way.
+- **Complex values of a function of real `y`** are a `TypeError` in all solvers. SciPy's `RK45`, `RK23`, `DOP853`, `Radau`,
+  `BDF` and `solve_bvp` drop the imaginary part with a warning.
 - **`quad_vec` with `points`** uses them also if `b < a`.
 - **`cubature` from minus infinity to a number** is right: SciPy 1.18.1 integrates `f(-x)`. The imaginary part of complex
   values stays, and an integral that is NaN or infinite has the status `"not_converged"`.

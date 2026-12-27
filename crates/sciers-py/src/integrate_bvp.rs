@@ -6,7 +6,7 @@ use pyo3::types::{PyDict, PyTuple};
 use sciers::integrate::{self, BcJac, Bvp, BvpIteration, BvpJac, BvpOptions, BvpStatus};
 
 use crate::bridge::{Arg, to_python};
-use crate::caller::Caller;
+use crate::caller::{Caller, as_real_as};
 
 /// Calls `f` with two arrays, and with the parameters if there are any.
 fn call<'py>(
@@ -43,7 +43,7 @@ fn solve_bvp<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let caller = Caller::new(py);
     let array = |f: &Bound<'py, PyAny>, a: &Array, b: &Array, p: &Array| {
-        caller.keep(call(py, f, a, b, p).and_then(|r| Ok(r.extract::<Arg>()?.0)))
+        caller.keep(call(py, f, a, b, p).and_then(|r| as_real_as(r.extract::<Arg>()?.0, b)))
     };
     let mut f = |a: &Array, b: &Array, p: &Array| array(&fun, a, b, p);
     let mut ends = |a: &Array, b: &Array, p: &Array| array(&bc, a, b, p);
@@ -52,10 +52,10 @@ fn solve_bvp<'py>(
         let get = || {
             let r = call(py, jac, a, b, p)?;
             if p.is_empty() {
-                return Ok((r.extract::<Arg>()?.0, None));
+                return Ok((as_real_as(r.extract::<Arg>()?.0, b)?, None));
             }
             let (dy, dp): (Arg, Arg) = r.extract()?;
-            Ok((dy.0, Some(dp.0)))
+            Ok((as_real_as(dy.0, b)?, Some(as_real_as(dp.0, b)?)))
         };
         caller.keep(get())
     };
@@ -65,10 +65,14 @@ fn solve_bvp<'py>(
             let r = call(py, jac, a, b, p)?;
             if p.is_empty() {
                 let (da, db): (Arg, Arg) = r.extract()?;
-                return Ok((da.0, db.0, None));
+                return Ok((as_real_as(da.0, b)?, as_real_as(db.0, b)?, None));
             }
             let (da, db, dp): (Arg, Arg, Arg) = r.extract()?;
-            Ok((da.0, db.0, Some(dp.0)))
+            Ok((
+                as_real_as(da.0, b)?,
+                as_real_as(db.0, b)?,
+                Some(as_real_as(dp.0, b)?),
+            ))
         };
         caller.keep(get())
     };
