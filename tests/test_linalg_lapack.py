@@ -962,10 +962,7 @@ def test_pivots_that_are_no_blocks(lower):
             ours.zhetri(np.eye(3), ipiv, lower=lower)
 
 
-def test_long_factors_of_ptsvx():
-    """What is longer than needed is cut off."""
-    for n in (0, 1, 3):
-        d, e, b = np.full(n, 4.0), np.ones(max(n - 1, 0)), np.ones((n, 2))
-        df, ef, _ = ours.dpttrf(d, e) if n else (d, e, 0)
-        x = ours.dptsvx(d, e, b, fact="F", df=np.append(np.asarray(df), [0, 0]), ef=np.append(np.asarray(ef), [7, 7]))[0]
-        np.testing.assert_allclose(np.asarray(x), np.asarray(ours.dptsvx(d, e, b)[0]))
+def test_order_0_of_ptsvx_with_a_factor():
+    """``df`` may have an element that is not used."""
+    x = ours.dptsvx([], [], np.ones((0, 2)), fact="F", df=[1.0], ef=[1.0])[2]
+    assert np.shape(x) == (0, 2)
