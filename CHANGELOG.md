@@ -19,10 +19,10 @@ All notable changes to this project will be documented in this file.
   are up to 30 times as fast.
 - `stats`: the methods of distributions with numbers as parameters give their values in one pass, 3 to 6 times as fast for
   small arrays. Summary statistics no longer copy contiguous input. Discrete distributions compute each value once for arrays
-  with many equal numbers, and `qmc.Halton` divides 32-bit numbers.
-- `optimize.quadratic_assignment` of small matrices is up to 100 times as fast, `interpolate.sproot` stops at the number of roots asked
-  for, and `RBFInterpolator`, `integrate.simpson`, `trapezoid` and `romb`, `signal.lfilter` without feedback, `upfirdn`, `sepfir2d`,
-  `peak_prominences`, small sparse arrays and `fft.next_fast_len` cost a fraction of what they did.
+  with many equal numbers.
+- `interpolate.sproot` stops at the number of roots asked for, 4 times as fast. `integrate.simpson`, `trapezoid` and `romb`,
+  `signal.lfilter` without feedback, `resample_poly` and `sepfir2d`, the constructor of `RBFInterpolator`, `optimize.root_scalar`,
+  small sparse arrays and `fft.next_fast_len` are 1.3 to 5 times as fast.
 
 ### Fixed
 
