@@ -6,12 +6,12 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sciers::integrate::{
     self, Event, IvpOptions, IvpStatus, Jacobian, Method, OdeSolver, QuadOptions, QuadStatus,
-    SolverStatus, Spacing, StepOptions, System,
+    SolverStatus, Spacing, StepOptions, System, Weight,
 };
 use sciers::sparse::Compressed;
 
 use crate::bridge::{Arg, to_python};
-use crate::caller::{Caller, to_number};
+use crate::caller::{Caller, as_real_as, to_number, values};
 use crate::error::to_py;
 use crate::sparse::Matrix;
 
@@ -93,6 +93,9 @@ fn quad<'py>(
     epsrel: f64,
     limit: usize,
     points: Option<Vec<f64>>,
+    weight: Option<(String, f64, f64)>,
+    most_cycles: usize,
+    moments: Vec<[f64; 25]>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let caller = Caller::new(py);
     let options = QuadOptions {
@@ -101,21 +104,45 @@ fn quad<'py>(
         limit,
         points,
     };
-    let q = integrate::quad(&mut |x| caller.number(&f, x), a, b, &options);
+    let mut moments = moments;
+    let mut f = |x| caller.number(&f, x);
+    let q = match weight {
+        None => integrate::quad(&mut f, a, b, &options),
+        Some((name, p, q)) => {
+            let weight = match name.as_str() {
+                "cos" => Weight::Cos(p),
+                "sin" => Weight::Sin(p),
+                "cauchy" => Weight::Cauchy(p),
+                _ => Weight::Algebraic {
+                    alpha: p,
+                    beta: q,
+                    log_a: matches!(name.as_str(), "alg-loga" | "alg-log"),
+                    log_b: matches!(name.as_str(), "alg-logb" | "alg-log"),
+                },
+            };
+            integrate::quad_weight(&mut f, a, b, weight, most_cycles, &mut moments, &options)
+        }
+    };
     let q = caller.finish(q)?;
     let d = PyDict::new(py);
     d.set_item("value", q.value)?;
     d.set_item("error", q.error)?;
     d.set_item("neval", q.neval)?;
-    let status = match q.status {
+    let status = |s: QuadStatus| match s {
         QuadStatus::Converged => 0,
         QuadStatus::Limit => 1,
         QuadStatus::Roundoff => 2,
         QuadStatus::BadIntegrand => 3,
         QuadStatus::NoConvergence => 4,
         QuadStatus::Divergent => 5,
+        QuadStatus::BadCycles => 7,
     };
-    d.set_item("status", status)?;
+    d.set_item("status", status(q.status))?;
+    d.set_item(
+        "cycles",
+        q.cycles.into_iter().map(status).collect::<Vec<_>>(),
+    )?;
+    d.set_item("moments", moments)?;
     let i = q.intervals;
     d.set_item("alist", i.a)?;
     d.set_item("blist", i.b)?;
@@ -134,19 +161,24 @@ fn method(name: &str) -> PyResult<Method> {
         "DOP853" => Method::Dop853,
         "Radau" => Method::Radau,
         "BDF" => Method::Bdf,
+        "LSODA" => Method::Lsoda,
         _ => return Err(PyValueError::new_err(format!("Unknown method '{name}'."))),
     })
 }
 
-/// `(rtol, atol, max_step, first_step)`
-type Steps = (Vec<f64>, Vec<f64>, f64, Option<f64>);
+/// `(rtol, atol, max_step, first_step, min_step)`
+type Steps = (Vec<f64>, Vec<f64>, f64, Option<f64>, f64);
 
-fn step_options((rtol, atol, max_step, first_step): Steps) -> StepOptions {
+/// The diagonals of a Jacobian below and above the main one.
+type Band = Option<(usize, usize)>;
+
+fn step_options((rtol, atol, max_step, first_step, min_step): Steps) -> StepOptions {
     StepOptions {
         rtol,
         atol,
         max_step,
         first_step,
+        min_step,
     }
 }
 
@@ -159,8 +191,8 @@ fn at<'py>(
     y: &Array,
 ) -> numers::Result<Array> {
     let call = || {
-        let y = f.call1((t, to_python(py, y.clone())?))?;
-        Ok(y.extract::<Arg>()?.0)
+        let f = f.call1((t, to_python(py, y.clone())?))?;
+        as_real_as(values(&f)?, y)
     };
     caller.keep(call())
 }
@@ -183,7 +215,7 @@ fn sparse_at<'py>(
 /// Runs `$call` with `$system` as the equations of these Python objects. `$sparse` says what
 /// `$jac` is where the Jacobian is sparse: a `"function"`, a `"matrix"` or its `"structure"`.
 macro_rules! with_system {
-    ($caller:ident, $py:ident, $fun:expr, $jac:expr, $sparse:expr, $vectorized:expr,
+    ($caller:ident, $py:ident, $fun:expr, $jac:expr, $sparse:expr, $band:expr, $vectorized:expr,
      $system:pat => $call:expr) => {{
         let fun = $fun;
         let mut fun = |t: f64, y: &Array| at(&$caller, $py, fun, t, y);
@@ -203,9 +235,14 @@ macro_rules! with_system {
                 (Some(j), _) => Jacobian::Constant(j),
                 (_, Some(j)) if $sparse == Some("structure") => Jacobian::SparseDifferences(j),
                 (_, Some(j)) => Jacobian::SparseConstant(j),
-                _ if function.is_none() => Jacobian::Differences,
+                _ if function.is_none() => {
+                    $band.map_or(Jacobian::Differences, Jacobian::BandDifferences)
+                }
                 _ if $sparse.is_some() => Jacobian::SparseFunction(&mut sparse_jac),
-                _ => Jacobian::Function(&mut jac),
+                _ => match $band {
+                    Some(band) => Jacobian::BandFunction(&mut jac, band),
+                    None => Jacobian::Function(&mut jac),
+                },
             },
             vectorized: $vectorized,
         };
@@ -263,6 +300,7 @@ struct Solver {
     fun: Py<PyAny>,
     jac: Option<Py<PyAny>>,
     sparse: Option<String>,
+    band: Band,
     vectorized: bool,
 }
 
@@ -280,12 +318,13 @@ impl Solver {
         steps: Steps,
         jac: Option<Bound<'py, PyAny>>,
         sparse: Option<String>,
+        band: Band,
         vectorized: bool,
     ) -> PyResult<Self> {
         let caller = Caller::new(py);
         let method = method(name)?;
         let options = step_options(steps);
-        let inner = with_system!(caller, py, &fun, jac.as_ref(), sparse.as_deref(), vectorized, mut system => {
+        let inner = with_system!(caller, py, &fun, jac.as_ref(), sparse.as_deref(), band, vectorized, mut system => {
             OdeSolver::new(&mut system, method, t0, &y0.0, t_bound, &options)
         });
         Ok(Solver {
@@ -293,6 +332,7 @@ impl Solver {
             fun: fun.unbind(),
             jac: jac.map(Bound::unbind),
             sparse,
+            band,
             vectorized,
         })
     }
@@ -303,7 +343,7 @@ impl Solver {
         let jac = self.jac.as_ref().map(|j| j.bind(py));
         let solver = &mut self.inner;
         let sparse = self.sparse.as_deref();
-        let status = with_system!(caller, py, self.fun.bind(py), jac, sparse, self.vectorized, mut system => {
+        let status = with_system!(caller, py, self.fun.bind(py), jac, sparse, self.band, self.vectorized, mut system => {
             solver.step(&mut system)
         });
         Ok(caller.finish(status)? != SolverStatus::Failed)
@@ -314,7 +354,7 @@ impl Solver {
         let jac = self.jac.as_ref().map(|j| j.bind(py));
         let solver = &mut self.inner;
         let sparse = self.sparse.as_deref();
-        let inner = with_system!(caller, py, self.fun.bind(py), jac, sparse, self.vectorized, mut system => {
+        let inner = with_system!(caller, py, self.fun.bind(py), jac, sparse, self.band, self.vectorized, mut system => {
             solver.dense_output(&mut system)
         });
         Ok(DenseOutput {
@@ -401,6 +441,7 @@ fn solve_ivp<'py>(
     steps: Steps,
     jac: Option<Bound<'py, PyAny>>,
     sparse: Option<&str>,
+    band: Band,
     vectorized: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let caller = Caller::new(py);
@@ -418,7 +459,7 @@ fn solve_ivp<'py>(
         })
         .collect();
     let steps = step_options(steps);
-    let r = with_system!(caller, py, &fun, jac.as_ref(), sparse, vectorized, system => {
+    let r = with_system!(caller, py, &fun, jac.as_ref(), sparse, band, vectorized, system => {
         let options = IvpOptions {
             method,
             t_eval,

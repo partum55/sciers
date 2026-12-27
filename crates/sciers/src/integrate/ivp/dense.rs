@@ -26,6 +26,11 @@ pub(super) enum Interpolant<T> {
         h: f64,
         d: Vec<Vec<T>>,
     },
+    /// `y[0] + y[1] x + y[2] x^2 + ...`, with `x` the distance from the end in steps of `h`.
+    Nordsieck {
+        h: f64,
+        y: Vec<Vec<T>>,
+    },
 }
 
 impl<T: Field> Interpolant<T> {
@@ -33,7 +38,7 @@ impl<T: Field> Interpolant<T> {
         match self {
             Interpolant::Constant(y) => y.len(),
             Interpolant::Powers { y_old, .. } | Interpolant::Nested { y_old, .. } => y_old.len(),
-            Interpolant::Differences { d, .. } => d[0].len(),
+            Interpolant::Differences { d: y, .. } | Interpolant::Nordsieck { y, .. } => y[0].len(),
         }
     }
 
@@ -78,6 +83,15 @@ impl<T: Field> Interpolant<T> {
                 }
                 add(&mut y, 1.0, &d[0]);
                 y
+            }
+            Interpolant::Nordsieck { h, y } => {
+                let mut sum = vec![T::zero(); y[0].len()];
+                let mut p = 1.0;
+                for y in y {
+                    add(&mut sum, p, y);
+                    p *= (t - t_new) / h;
+                }
+                sum
             }
         }
     }

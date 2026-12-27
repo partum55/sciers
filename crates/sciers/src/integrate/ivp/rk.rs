@@ -13,14 +13,14 @@ const MIN_FACTOR: f64 = 0.2;
 const MAX_FACTOR: f64 = 10.0;
 
 /// The coefficients of a method. The last stage is the function at the end of the step.
-struct Tableau {
+pub(super) struct Tableau {
     /// 1 more than the order of the error estimate.
     error_order: f64,
-    c: &'static [f64],
-    a: &'static [&'static [f64]],
-    b: &'static [f64],
+    pub c: &'static [f64],
+    pub a: &'static [&'static [f64]],
+    pub b: &'static [f64],
     /// Of the error; none for DOP853, which has its own estimate.
-    e: &'static [f64],
+    pub e: &'static [f64],
     /// Of the powers of `x` inside a step, for each stage.
     p: &'static [[f64; 4]],
 }
@@ -39,7 +39,7 @@ const RK23: Tableau = Tableau {
     ],
 };
 
-const RK45: Tableau = Tableau {
+pub(super) const RK45: Tableau = Tableau {
     error_order: 5.0,
     c: &[0.0, 1.0 / 5.0, 3.0 / 10.0, 4.0 / 5.0, 8.0 / 9.0, 1.0],
     a: &[
@@ -119,7 +119,7 @@ const RK45: Tableau = Tableau {
     ],
 };
 
-const DOP853: Tableau = Tableau {
+pub(super) const DOP853: Tableau = Tableau {
     error_order: 8.0,
     c: dop853::C,
     a: dop853::A,
@@ -127,6 +127,24 @@ const DOP853: Tableau = Tableau {
     e: &[],
     p: &[],
 };
+
+impl Tableau {
+    /// The norm of the error of a step, with the function at its stages and, but for DOP853, at
+    /// the end.
+    pub fn error<T: Field>(&self, h: f64, k: &[Vec<T>], scale: &[f64]) -> f64 {
+        let zero = vec![T::zero(); scale.len()];
+        if !self.e.is_empty() {
+            return norm(&combine(&zero, h, self.e, k), scale);
+        }
+        let n = scale.len() as f64;
+        let square = |e: &[f64]| norm(&combine(&zero, 1.0, e, k), scale).powi(2) * n;
+        let (fifth, third) = (square(dop853::E5), square(&dop853::e3()));
+        if fifth == 0.0 && third == 0.0 {
+            return 0.0;
+        }
+        h.abs() * fifth / ((fifth + 0.01 * third) * n).sqrt()
+    }
+}
 
 pub(super) struct RungeKutta<T> {
     tableau: &'static Tableau,
@@ -188,7 +206,7 @@ impl<T: Field> RungeKutta<T> {
                     .zip(&y_new)
                     .map(|(a, b)| a.modulus().max(b.modulus()));
             let scale = s.scale(larger);
-            let error = self.error(h, &scale);
+            let error = tableau.error(h, &self.k, &scale);
             if error < 1.0 {
                 let mut factor = if error == 0.0 {
                     MAX_FACTOR
@@ -208,21 +226,6 @@ impl<T: Field> RungeKutta<T> {
             h_abs *= most(MIN_FACTOR, SAFETY * error.powf(exponent));
             rejected = true;
         }
-    }
-
-    /// The norm of the error of a step.
-    fn error(&self, h: f64, scale: &[f64]) -> f64 {
-        let zero = vec![T::zero(); scale.len()];
-        if !self.tableau.e.is_empty() {
-            return norm(&combine(&zero, h, self.tableau.e, &self.k), scale);
-        }
-        let n = scale.len() as f64;
-        let square = |e: &[f64]| norm(&combine(&zero, 1.0, e, &self.k), scale).powi(2) * n;
-        let (fifth, third) = (square(dop853::E5), square(&dop853::e3()));
-        if fifth == 0.0 && third == 0.0 {
-            return 0.0;
-        }
-        h.abs() * fifth / ((fifth + 0.01 * third) * n).sqrt()
     }
 
     pub fn interpolant(

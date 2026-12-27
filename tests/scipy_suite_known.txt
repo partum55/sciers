@@ -2465,6 +2465,7 @@ special.test_basic.TestBetaInc::test_betainc_and_inverses[0.0002742794749792665-
 special.test_basic.TestCephes::test_diric
 special.test_basic.TestFactorialFunctions::test_factorialk_dtype[10-True-zero]
 special.test_basic.TestFactorialFunctions::test_factorialk_dtype[11-True-zero]
+special.test_basic.TestMathieu::test_mathieu_odd_coef_against_integral_n_even[10-2]
 special.test_basic.TestSoftplus::test_softplus_with_kwargs
 special.test_basic::test_error_raising
 special.test_cdflib.TestCDFlib::test_btdtria
