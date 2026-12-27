@@ -272,7 +272,8 @@ def test_labeled_comprehension_and_histogram():
     x, labels = image((5, 6)), rng.integers(0, 4, (5, 6))
     for func, positions in [(np.max, False), (lambda v, p: v.sum() + p.sum(), True)]:
         args = (x, labels, [3, 0, 9], func, float, -1.0, positions)
-        same(ours.labeled_comprehension(*args), theirs.labeled_comprehension(*args))
+        # The sums are of numers and of NumPy, in other orders.
+        same(ours.labeled_comprehension(*args), theirs.labeled_comprehension(*args), rtol=1e-14)
     same(ours.histogram(x, 0, 100, 5), theirs.histogram(x, 0, 100, 5))
     got, want = ours.histogram(x, 0, 100, 5, labels, [1, 2]), theirs.histogram(x, 0, 100, 5, labels, [1, 2])
     for a, b in zip(got, want, strict=True):
