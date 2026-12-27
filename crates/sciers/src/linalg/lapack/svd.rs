@@ -105,7 +105,6 @@ fn gejsv<T: Element>(args: &Args<'_>) -> Result<Out> {
     }
     let (mut work, mut iwork) = (vec![0.0; 7], [0i64; 3]);
     let mut s = vec![0.0; n];
-    let mut info = 0;
     if n > 0 {
         let full = jobu == 1;
         let Some((left, values, right)) = svd(&a, Some(full)) else {
@@ -148,11 +147,9 @@ fn gejsv<T: Element>(args: &Args<'_>) -> Result<Out> {
         }
         (work[3], work[4]) = (1.0, 1.0);
         iwork = [rank as i64, rank as i64, 0];
-    } else {
-        info = 0;
     }
     let out = Out::default().reals::<T>(s)?.mat(u)?.mat(v)?;
-    Ok(out.reals::<T>(work)?.list(&iwork, 0)?.int(info))
+    Ok(out.reals::<T>(work)?.list(&iwork, 0)?.int(0))
 }
 
 /// `orcsd` and `uncsd`. The blocks, which LAPACK destroys, come back as they are.
