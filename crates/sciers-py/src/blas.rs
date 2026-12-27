@@ -23,13 +23,28 @@ fn call<'py>(
     scalars: Vec<Bound<'py, PyComplex>>,
     arrays: Vec<Option<Arg>>,
 ) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    run(py, blas::call, name, &ints, &scalars, &arrays)
+}
+
+/// `call` of BLAS or LAPACK.
+type Call = fn(&str, &[i64], &[Complex<f64>], &[Option<&Array>]) -> sciers::Result<Vec<Value>>;
+
+/// The results of `f`, without the lock of the interpreter while it computes.
+pub fn run<'py>(
+    py: Python<'py>,
+    f: Call,
+    name: &str,
+    ints: &[i64],
+    scalars: &[Bound<'py, PyComplex>],
+    arrays: &[Option<Arg>],
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
     let scalars: Vec<_> = scalars
         .iter()
         .map(|x| Complex::new(x.real(), x.imag()))
         .collect();
     let arrays: Vec<Option<&Array>> = arrays.iter().map(|a| a.as_ref().map(|a| &a.0)).collect();
     let results = py
-        .detach(|| blas::call(name, &ints, &scalars, &arrays))
+        .detach(|| f(name, ints, &scalars, &arrays))
         .map_err(|e| to_py(py, e))?;
     results
         .into_iter()
@@ -38,7 +53,7 @@ fn call<'py>(
             Value::Real(x) => Ok(x.into_pyobject(py)?.into_any()),
             Value::Complex(x) => Ok(PyComplex::from_doubles(py, x.re, x.im).into_any()),
             Value::Index(i) => Ok(i.into_pyobject(py)?.into_any()),
-            _ => unreachable!("BLAS gives no other results"),
+            _ => unreachable!("BLAS and LAPACK give no other results"),
         })
         .collect()
 }

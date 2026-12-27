@@ -3,9 +3,9 @@
 What sciers implements of SciPy, and where it deliberately differs. The reference is SciPy 1.18; the tests in
 `tests/` compare against it.
 
-`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 67,191
-that SciPy itself passes, sciers passes 55,316; 6,943 pass but also call functions that only SciPy has, 1,571 need what is
-listed as not implemented below, and 3,361 fail for known differences, most of them dtypes that numers does not have
+`tests/scipy_suite.py` also runs SciPy's own tests of these modules with the functions of sciers swapped in. Of the 85,586
+that SciPy itself passes, sciers passes 73,957; 7,013 pass but also call functions that only SciPy has, 1,119 need what is
+listed as not implemented below, and 3,497 fail for known differences, most of them dtypes that numers does not have
 (`longdouble`, objects, swapped byte order), that `overwrite_*` changes nothing, or that the functions of `special` are
 not NumPy ufuncs. `tests/scipy_suite_known.txt` lists them. [PROGRESS.md](PROGRESS.md) counts against all of SciPy.
 
@@ -55,10 +55,8 @@ All of them take stacks of matrices and broadcast the leading axes, as SciPy's d
 - **Error messages** say the same but are not always word for word SciPy's, and `rcond` in `LinAlgWarning` is an estimate
   that can differ from LAPACK's. For diagonal matrices it is right, where SciPy 1.18 reports its reciprocal.
 
-### Not yet implemented
-
-The `lapack` module and `get_lapack_funcs`. For `blas` and `interpolative` see [`linalg.blas`](#linalgblas) and
-[`linalg.interpolative`](#linalginterpolative).
+For the functions of BLAS and LAPACK by their names, and for `interpolative`, see [`linalg.blas`](#linalgblas),
+[`linalg.lapack`](#linalglapack) and [`linalg.interpolative`](#linalginterpolative).
 
 ### Structured matrices and the updates of factorizations
 
@@ -165,6 +163,44 @@ All 150 functions of SciPy's 59 families, by their names, with SciPy's signature
   strings and `None` are a `TypeError`.
 - **A call takes some 6 to 12 microseconds** more than SciPy's 0.1 to 1, as arrays are converted to those of `numers`, so
   work on small arrays is better written with array operations.
+
+## `linalg.lapack`
+
+All 623 functions of SciPy's 196 families, by their names, with SciPy's signatures, defaults, checks and order of results.
+
+| SciPy | Rust (`sciers::linalg::lapack`) | Python (`sciers.linalg.lapack`) |
+| --- | --- | --- |
+| linear equations: `getrf`, `getrs`, `getri`, `gesv`, `gecon`, `potrf`, `sytrf`, `hetrf`, `trtrs`, the band, packed, tridiagonal and rectangular full packed kinds, and the expert drivers such as `gesvx` | by name | yes |
+| orthogonal factorizations and least squares: `geqrf`, `geqp3`, `ormqr`, `tzrzf`, `tpqrt`, `gels`, `gelsd`, `gglse` | by name | yes |
+| eigenvalues and singular values: `syevr`, `sygvd`, `stemr`, `geev`, `gges`, `trsen`, `tgsen`, `gesdd`, `gejsv`, `orcsd` | by name | yes |
+| what these are made of: `larf`, `lartg`, `lasd4`, `laswp`, `lange`, `lamch`, `ilaver` | by name | yes |
+| all of them by name | `call`, `names` | `get_lapack_funcs` |
+
+### Differences
+
+- **What other functions read is LAPACK's**: triangles, reflectors with their `tau`, pivots counted from 0 or 1 as in SciPy,
+  the storage of bands and packed matrices, signs of the diagonal of `r`, and `info`. Factors of `sciers` can be given to
+  functions of SciPy and the other way round.
+- **What LAPACK leaves open can differ**: signs and phases of eigenvectors and singular vectors, the order of the eigenvalues
+  of `geev`, `gees` and `gges`, the parts of arrays that LAPACK uses as work space, and `work` itself, of which only the size
+  in the first element is given. One of SciPy's tests of `gejsv` expects a sign, and fails.
+- **Nothing is written to.** `overwrite_*` arguments are accepted and ignored. Some functions of SciPy change an argument
+  without being asked, such as `ap` of `ppsv`; SciPy's test of `ppcon` needs that, and fails.
+- **Many drivers are one.** `syev`, `syevd`, `syevr` and `syevx` compute the same, and so do `gesdd` and `gesvd`, and `gelss`
+  and `gelsd`. All eigenvalues are computed also where some are asked for. `gejsv` has the accuracy of the others: tiny
+  singular values are not accurate relative to themselves, and `workout` and `iworkout` have the ranks and scales of that way.
+  Band matrices with more than one off-diagonal are solved as full ones.
+- **`abstol` changes nothing**, and `ifail` is always 0.
+- **Estimates of condition** are those of LAPACK in most functions. `dif` of `tgsyl` and `tgsen` is closer to the smallest
+  singular value than LAPACK's, and the second one that `ctgsen` and `ztgsen` give for `ijob` 3 and 5 is right where LAPACK
+  mixes up two matrices.
+- **`scale` of `trsyl` and `tgsyl` is always 1**, as they do not scale against overflow.
+- **NaNs give NaNs or an `info`**, not a hang or a crash: `gesdd` gives -4 for them, `gesvd`, `geev`, `gees` and the drivers
+  for symmetric matrices a positive one. Condition numbers of matrices with NaNs can be 0.
+- **Matrices of order 0** are taken by more functions than in SciPy, whose LAPACK refuses some of them with `info`.
+- **Work arrays do not exist.** `lwork` and the like are only checked, and `*_lwork` functions give the sizes that the
+  reference has as the best ones, which can differ from those of an optimized library.
+- **`larfg` with a negative increment** scales the vector; LAPACK leaves it as it is.
 
 ## `linalg.interpolative`
 
@@ -671,6 +707,8 @@ lines of Python on top of these.
   labels, give a list.
 - Of several equal smallest or largest elements of a region, `minimum_position` and the like give the first smallest
   and the last largest. SciPy's choice among them follows its unstable sort.
+- `map_coordinates` and the other interpolations first copy the whole input as `float64`. SciPy reads only the elements that
+  it needs when `order` is 0 or 1, which matters for a few points of a very large array.
 - Filters compute in `float64`, so `int64` and `uint64` values beyond 2^53 are rounded. SciPy's rank filters of one
   axis keep them exact.
 - For infinite coordinates, and ones beyond what an integer holds, SciPy's results come out of conversions that C

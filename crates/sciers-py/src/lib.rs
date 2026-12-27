@@ -19,6 +19,7 @@ mod interpolate;
 mod interpolate_more;
 mod interpolative;
 mod io;
+mod lapack;
 mod linalg;
 mod ndimage;
 mod optimize;
@@ -55,6 +56,7 @@ fn _sciers(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .replace("-rc.", "rc");
     m.add("__version__", version)?;
     m.add("_blas", blas::module(m.py())?)?;
+    m.add("_lapack", lapack::module(m.py())?)?;
     m.add("_interpolative", interpolative::module(m.py())?)?;
     m.add("_cluster", cluster::module(m.py())?)?;
     m.add("_constants", constants::module(m.py())?)?;

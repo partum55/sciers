@@ -398,7 +398,7 @@ pub fn eigh(a: &Array) -> Result<(Array, Array)> {
 /// Eigenvalues and eigenvectors.
 type EighParts<T> = (Vec<<T as Field>::RealPart>, Option<Mat<T>>);
 
-fn eigh_one<T: Field>(a: Mat<T>, vectors: bool, par: Par) -> Result<EighParts<T>> {
+pub(super) fn eigh_one<T: Field>(a: Mat<T>, vectors: bool, par: Par) -> Result<EighParts<T>> {
     let n = a.nrows();
     let fail = || no_convergence("Eigenvalues");
     let (a, e) = scaled(a).ok_or_else(fail)?;

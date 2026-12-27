@@ -11,7 +11,7 @@ import scipy.integrate as sp
 import scipy.linalg
 from sciers.sparse import csc_array
 
-# Problems with solutions to 12 digits: each from Radau of SciPy with rtol=1e-13, or in closed form.
+# Problems with solutions to 12 digits: each from Radau of SciPy with rtol=1e-12, or in closed form.
 
 
 def robertson(t, y):

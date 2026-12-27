@@ -70,14 +70,14 @@ r = optimize.minimize(lambda x: ((x - b) ** 2).sum(), [0.0, 0.0])
 r.x  # close to b
 ```
 
-- **The SciPy API.** The names, arguments and results of SciPy, tested against it. So far: all of `scipy.fft`, `scipy.ndimage`, `scipy.signal`, `scipy.sparse` and `scipy.cluster`; distances, kd-trees and rotations from `scipy.spatial`; `scipy.linalg` but for its access to BLAS and LAPACK and `interpolative`; all of `scipy.optimize`, `scipy.special`, `scipy.stats` and `scipy.differentiate`; `quad`, `tanhsinh`, `nsum` and `solve_ivp` from `scipy.integrate`; and the splines and interpolators of `scipy.interpolate`.
+- **The SciPy API.** The names, arguments and results of SciPy, tested against it. All public functions of SciPy 1.18 are there, but for those that SciPy deprecates; some lack an option.
 - **Built on `numers.Array`.** Uses [`numers::Array`](https://github.com/partum55/numers) instead of `ndarray` so arrays stay compatible with `numers` across Python and Rust.
 - **One library, two languages.** `crates/sciers` holds the core implementation; `crates/sciers-py` converts arguments and calls it.
 - **`faer` + `rayon` backend.** Linear algebra and parallel routines build on `faer` and `rayon`, sharing the same dependency versions as `numers`.
 
 ## Not supported yet
 
-The Qhull classes of `scipy.spatial` and parts of the other modules. [PROGRESS.md](https://github.com/partum55/sciers/blob/main/PROGRESS.md) shows how much of each
+Some options, and what SciPy deprecates, such as `scipy.odr`. [PROGRESS.md](https://github.com/partum55/sciers/blob/main/PROGRESS.md) shows how much of each
 module of SciPy is there, by its functions and its own tests, and [COMPATIBILITY.md](https://github.com/partum55/sciers/blob/main/COMPATIBILITY.md) lists what is
 there, what is missing and what differs from SciPy.
 
