@@ -6,6 +6,7 @@ import numers as _nm
 from numers.linalg import LinAlgError
 
 from .._sciers import _linalg, _schur
+from . import blas as _blas
 
 __all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "eig", "eigh", "eigvals",
            "eigvalsh", "expm", "inv", "lstsq", "lu", "lu_factor", "lu_solve", "norm", "null_space",
@@ -315,6 +316,9 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False, check_finite=T
     return (x, rank[()]) if return_rank else x
 
 
+_NRM2 = {"f": "snrm2", "F": "scnrm2", "D": "dznrm2"}
+
+
 def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     """``numers.linalg.norm``, which refuses infinities and NaNs if ``check_finite``.
 
@@ -325,12 +329,6 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
         _linalg.check_finite(a)
     if (a.size and a.dtype.kind in "fc" and axis is None and not keepdims
             and (ord is None or a.ndim == 1 and ord == 2 or a.ndim == 2 and ord == "fro")):
-        # As real numbers, of which numers has the fast loops.
-        wide = a.ravel(order="K").astype(complex if a.dtype.kind == "c" else float, copy=False).view(float)
-        result = float(_nm.linalg.norm(wide))
-        if not 1e-140 < result < 1e150:
-            top = float(abs(wide).max())
-            if 0 < top < _nm.inf:
-                result = top * float(_nm.linalg.norm(wide / top))
-        return a.real.dtype.type(result)
+        result = getattr(_blas, _NRM2.get(a.dtype.char, "dnrm2"))(a.ravel(order="K"))
+        return (a.real if a.dtype.kind == "c" else a).dtype.type(result)
     return _nm.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)
