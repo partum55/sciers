@@ -521,7 +521,7 @@ def _fiinfo(x):
     if _nm.issubdtype(x.dtype, _nm.inexact):
         return _nm.finfo(x.dtype)
     else:
-        return _nm.iinfo(x)
+        return _nm.iinfo(x.dtype)
 
 
 def _logexpxmexpy(x, y):
