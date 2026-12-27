@@ -533,3 +533,9 @@ def test_many_whole_numbers_as_one_at_a_time(name, args):
         for method in ["pmf", "logpmf", "cdf", "sf"]:
             f = getattr(getattr(st, name), method)
             np.testing.assert_array_equal(np.asarray(f(arrays, *args)), [float(f(x, *args)) for x in arrays])
+
+
+def test_argus_variance_of_large_shapes():
+    # The first two by mpmath, the last is the leading term.
+    chi = [20.5, 99.0, 1e9]
+    np.testing.assert_allclose(np.asarray(st.argus.var(chi)), [8.595994653240714e-06, 1.5623277006064666e-08, 1.5e-36], rtol=2e-14)

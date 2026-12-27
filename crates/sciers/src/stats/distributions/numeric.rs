@@ -771,7 +771,26 @@ impl Kernel for Argus {
                 * (6.0 / 175.0
                     + c * (2.0 / 2625.0 + c * (-94.0 / 1_010_625.0 + c * (-358.0 / 65_690_625.0))))
         };
-        [mean, second - mean * mean, f64::NAN, f64::NAN]
+        // The difference cancels for a large chi: there by its expansion in `1 / chi^2`, whose coefficients follow
+        // from those of the Bessel function.
+        let variance = if chi > 20.0 {
+            let t = (chi * chi).recip();
+            let terms = [
+                1.5,
+                7.5,
+                50.625,
+                433.125,
+                4508.4375,
+                55459.6875,
+                788816.6015625,
+                12752959.5703125,
+                231174039.55078125,
+            ];
+            t * t * terms.iter().rev().fold(0.0, |sum, c| sum * t + c)
+        } else {
+            second - mean * mean
+        };
+        [mean, variance, f64::NAN, f64::NAN]
     }
 }
 
