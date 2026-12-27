@@ -688,9 +688,9 @@ dependencies = [
 
 [[package]]
 name = "numers"
-version = "2.1.0"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "358d430a6a8c8b4657c4d21e8926484252c81281d67cb96595922e602422c459"
+checksum = "c172d7de59d3d51c1bad5b7e534bc2b4b1eac594ddbd18536490ce8d5b78cda7"
 dependencies = [
  "faer",
  "memmap2",
@@ -700,9 +700,9 @@ dependencies = [
 
 [[package]]
 name = "numers-pyo3"
-version = "2.0.0"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8082f2e1caf19571604f3b3f180fd120beb54ab38f155a5cca986d80a5394ba"
+checksum = "0cf8aa01c3dbd9a9a2be32e7c2afbc4dba721e2412e7009f25bce20743fbf53d"
 dependencies = [
  "numers",
  "pyo3",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "sciers"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "faer",
  "numers",
@@ -985,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "sciers-py"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "numers",
  "numers-pyo3",

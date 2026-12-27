@@ -4,8 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
 ### Changed
 
+- Calls on small arrays are faster, `linalg.solve` and `linalg.lu_factor` of order 3 two to three times: arrays pass
+  between sciers and numers without the buffer protocol. This needs numers 2.2 or newer; older ones work as before.
 - `fft`: cosine and sine transforms are up to 4 times as fast, those of type 4 up to 5 times. Those of `float32` and
   `complex64` are computed in single precision, as in SciPy.
 - `linalg.lapack`: `sytrs`, `hetrs`, `sytri`, `hetri`, `sysv` and `hesv` work by blocks and are 4 to 8 times as fast at order
