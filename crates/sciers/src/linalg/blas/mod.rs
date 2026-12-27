@@ -48,18 +48,13 @@ use std::borrow::Cow;
 use numers::{Array, Complex, DType, Error, Result};
 
 use super::Trans;
+pub(super) use crate::par::simd;
 pub use element::Element;
 pub use level1::{asum, axpy, dot, dotc, iamax, nrm2, rot, rotg, rotm, rotmg, scal, scal_real};
 pub use level2::{
     Storage, Triangle, gbmv, gemv, ger, gerc, hemv, her, her2, symv, syr, syr2, trmv, trsv,
 };
 pub use level3::{Matrix, Triangular, gemm, hemm, her2k, herk, symm, syr2k, syrk, trmm, trsm};
-
-/// `f`, compiled for the vector instructions of this processor.
-#[inline(always)]
-pub(super) fn simd<R>(f: impl FnOnce() -> R) -> R {
-    faer::traits::pulp::Arch::new().dispatch(f)
-}
 
 /// A result of [`call`].
 #[derive(Clone, Debug)]
@@ -183,25 +178,123 @@ pub fn call(
     scalars: &[Complex<f64>],
     arrays: &[Option<&Array>],
 ) -> Result<Vec<Value>> {
-    let found = FAMILIES.iter().find_map(|(family, names)| {
-        let i = names.iter().position(|n| *n == name && !name.is_empty())?;
-        Some((*family, DTYPES[i]))
-    });
-    let (family, dtype) =
-        found.ok_or_else(|| Error::Value(format!("BLAS has no function {name:?}")))?;
-    let args = Args {
-        ints,
-        scalars,
-        arrays: arrays
+    let routine = Routine::named(name)
+        .ok_or_else(|| Error::Value(format!("BLAS has no function {name:?}")))?;
+    routine.call(ints, scalars, arrays)
+}
+
+/// A function of BLAS that is found once and called often.
+#[derive(Clone, Copy, Debug)]
+pub struct Routine {
+    /// The family of [`names`].
+    pub family: &'static str,
+    /// The element type of its arrays.
+    pub dtype: DType,
+}
+
+impl Routine {
+    /// The function of this name.
+    pub fn named(name: &str) -> Option<Self> {
+        FAMILIES.iter().find_map(|&(family, names)| {
+            let i = names.iter().position(|n| *n == name && !name.is_empty())?;
+            Some(Routine {
+                family,
+                dtype: DTYPES[i],
+            })
+        })
+    }
+
+    /// [`call`] of this function.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn call(
+        self,
+        ints: &[i64],
+        scalars: &[Complex<f64>],
+        arrays: &[Option<&Array>],
+    ) -> Result<Vec<Value>> {
+        let args = Args {
+            ints,
+            scalars,
+            arrays: arrays
+                .iter()
+                .map(|a| a.map(|a| Ok(a.astype(self.dtype)?.t())).transpose())
+                .collect::<Result<_>>()?,
+        };
+        match self.dtype {
+            DType::F32 => run::<f32>(self.family, &args),
+            DType::F64 => run::<f64>(self.family, &args),
+            DType::C64 => run::<Complex<f32>>(self.family, &args),
+            _ => run::<Complex<f64>>(self.family, &args),
+        }
+    }
+
+    /// The function of its scalars and then its arrays, in the order of SciPy, with the defaults
+    /// for all other arguments. `None` if the arrays are not of its type, or not of sizes that go
+    /// together, or if it is not of the common families that this knows.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn plain(self, scalars: &[Complex<f64>], arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
+        if arrays
             .iter()
-            .map(|a| a.map(|a| Ok(a.astype(dtype)?.t())).transpose())
-            .collect::<Result<_>>()?,
-    };
-    match dtype {
-        DType::F32 => run::<f32>(family, &args),
-        DType::F64 => run::<f64>(family, &args),
-        DType::C64 => run::<Complex<f32>>(family, &args),
-        _ => run::<Complex<f64>>(family, &args),
+            .any(|a| a.dtype() != self.dtype || a.is_empty())
+        {
+            return Ok(None);
+        }
+        let zero = Complex::new(0.0, 0.0);
+        let mut shapes = [&[][..]; 2];
+        for (to, a) in shapes.iter_mut().zip(arrays) {
+            *to = a.shape();
+        }
+        let whole = |n: usize| n as i64;
+        let y = match (self.family, scalars, arrays, shapes) {
+            ("nrm2" | "asum" | "iamax", [], [x], [&[n], _]) => {
+                self.call(&[whole(n), 0, 1], &[], &[Some(x)])
+            }
+            ("scal", [_], [x], [&[n], _]) => self.call(&[whole(n), 0, 1], scalars, &[Some(x)]),
+            ("dot" | "dotc" | "copy" | "swap", [], [x, y], [&[n], &[m]]) if n == m => {
+                self.call(&[whole(n), 0, 1, 0, 1], &[], &[Some(x), Some(y)])
+            }
+            ("axpy", [], [x, y], [&[n], &[m]]) if n == m => {
+                let one = Complex::new(1.0, 0.0);
+                self.call(&[whole(n), 0, 1, 0, 1], &[one], &[Some(x), Some(y)])
+            }
+            ("ger" | "gerc", [_], [x, y], [&[m], &[n]]) => {
+                let ints = [whole(m), whole(n), 1, 1];
+                self.call(&ints, scalars, &[Some(x), Some(y), None])
+            }
+            ("gemv", [a0], [a, x], [&[m, n], &[k]]) if n == k => {
+                let ints = [0, whole(m), whole(n), 0, 1, 0, 1];
+                self.call(&ints, &[*a0, zero], &[Some(a), Some(x), None])
+            }
+            ("symv" | "hemv", [a0], [a, x], [&[m, n], &[k]]) if n == k && m == n => {
+                let ints = [0, whole(n), 0, 1, 0, 1];
+                self.call(&ints, &[*a0, zero], &[Some(a), Some(x), None])
+            }
+            ("gemm", [a0], [a, b], [&[m, k], &[l, n]]) if k == l => {
+                let ints = [0, 0, whole(m), whole(n), whole(k)];
+                self.call(&ints, &[*a0, zero], &[Some(a), Some(b), None])
+            }
+            ("symm" | "hemm", [a0], [a, b], [&[m, k], &[l, n]]) if m == k && k == l => {
+                let ints = [0, 0, whole(m), whole(n)];
+                self.call(&ints, &[*a0, zero], &[Some(a), Some(b), None])
+            }
+            ("trsm" | "trmm", [_], [a, b], [&[m, k], &[l, n]]) if m == k && k == l => {
+                let ints = [0, 0, 0, 0, whole(m), whole(n), whole(m), whole(m)];
+                self.call(&ints, scalars, &[Some(a), Some(b)])
+            }
+            ("trsv" | "trmv", [], [a, x], [&[m, n], &[k]]) if m == n && n == k => {
+                self.call(&[0, 0, 0, whole(n), 0, 1], &[], &[Some(a), Some(x)])
+            }
+            ("syrk" | "herk", [a0], [a], [&[n, k], _]) => {
+                let ints = [0, 0, whole(n), whole(k)];
+                self.call(&ints, &[*a0, zero], &[Some(a), None])
+            }
+            _ => return Ok(None),
+        };
+        y.map(Some)
     }
 }
 

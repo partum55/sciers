@@ -31,7 +31,7 @@ class Routine:
     ``int_dtype`` that of its integer arrays. Input arrays are never written to, whatever ``overwrite_*`` is.
     """
 
-    def __init__(self, name, family, typecode, core, module_name, int_dtype):
+    def __init__(self, name, family, typecode, core, module_name, int_dtype, quick=None):
         self.__name__ = self.__qualname__ = name
         self.__doc__ = f"``{name}``: {family.__doc__}"
         self.typecode = self.prefix = typecode
@@ -40,8 +40,14 @@ class Routine:
         self.module_name = module_name
         self._family = family
         self._core = core
+        self._quick = quick
 
     def __call__(self, *args, **kwargs):
+        # Plain arrays go straight to the core, which gives None for all else.
+        if self._quick is not None and not kwargs:
+            result = self._quick(args)
+            if result is not None:
+                return result
         return self._family(self, *args, **kwargs)
 
     def __repr__(self):
@@ -262,20 +268,21 @@ def best_type(arrays=(), dtype=None):
     return prefix, DTYPES[prefix], fortran
 
 
-def routines(names, families, core, module_name):
+def routines(names, families, core, module_name, quick=lambda name: None):
     """All routines by name: first those with 32-bit integer arrays, then those with 64-bit ones.
 
     ``names`` are triples of name, family and letter, and ``families`` a module. The function of a family may be another one
-    for complex numbers, whose name ends in ``_complex``.
+    for complex numbers, whose name ends in ``_complex``. ``quick(name)`` may give a function of the tuple of arguments
+    that is tried first.
     """
-    names = list(names)
+    names = [(*name, quick(name[0])) for name in names]
 
     def function(family, letter):
         found = getattr(families, family)
         return found if letter in "sd" else getattr(families, f"{family}_complex", found)
 
-    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints))
-                  for name, family, letter in names}
+    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints), fast)
+                  for name, family, letter, fast in names}
                  for module, ints in ((module_name, "int32"), (f"{module_name}_64", "int64")))
 
 
