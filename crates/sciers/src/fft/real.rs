@@ -11,7 +11,7 @@ use numers::fft::{Norm, fft, irfft, rfft};
 use numers::{Array, Complex, DType, Error, Order, Result};
 use rayon::prelude::*;
 
-use crate::field::{Field, load, work_dtype};
+use crate::field::{Field, lend, work_dtype};
 use crate::par;
 
 /// `f32` or `f64`: what the transforms compute in.
@@ -212,11 +212,11 @@ impl Transform {
         if !matches!(work_dtype(&[&x])?, DType::C64 | DType::C128) {
             let y = match x.as_slice::<T>() {
                 Some(data) => run(data),
-                None => run(&load::<T>(&x, x.shape())?),
+                None => run(&lend::<T>(&x, x.shape())?),
             };
             return Array::from_vec(y?, &shape);
         }
-        let z = load::<T::Complexified>(&x, x.shape())?;
+        let z = lend::<T::Complexified>(&x, x.shape())?;
         let (re, im): (Vec<T>, Vec<T>) = z.iter().map(|z| T::split(z.item())).unzip();
         let z = run(&re)?.into_iter().zip(run(&im)?);
         Array::from_vec(z.map(|(re, im)| T::complex(re, im)).collect(), &shape)

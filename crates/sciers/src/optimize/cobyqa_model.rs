@@ -5,6 +5,7 @@ use faer::{Mat, Side};
 
 use super::cobyla::first_greatest;
 use super::vector::{dot, step};
+use crate::field::mul;
 
 const EPS: f64 = f64::EPSILON;
 
@@ -157,13 +158,13 @@ impl Interpolation {
             .filter(|&i| system.values[i].abs() > EPS)
             .collect();
         let vectors = Mat::from_fn(size, large.len(), |i, j| system.vectors[(i, large[j])]);
-        let mut middle = vectors.transpose() * &rhs;
+        let mut middle = mul(vectors.transpose(), rhs.as_ref());
         for j in 0..middle.ncols() {
             for (i, &k) in large.iter().enumerate() {
                 middle[(i, j)] *= 1.0 / system.values[k];
             }
         }
-        let mut x = &vectors * &middle;
+        let mut x = mul(vectors.as_ref(), middle.as_ref());
         for j in 0..x.ncols() {
             for i in 0..size {
                 x[(i, j)] *= system.scaling[i];

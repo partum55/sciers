@@ -8,7 +8,7 @@ use numers::{Array, DType, Error, Result};
 
 use super::quadpack::kronrod;
 use super::{by, value};
-use crate::field::{Field, load, store};
+use crate::field::{Field, lend, load, store};
 
 /// The function at the points of some regions, `(points, dimensions)` for each. A value has the
 /// points along its first axis.
@@ -331,7 +331,7 @@ impl Integrator<'_> {
 
     /// The estimates from the values.
     fn part<T: Field>(&self, (a, b, y, factor): Values) -> Result<Part<T>> {
-        let y = load::<T>(&y, y.shape())?;
+        let y = lend::<T>(&y, y.shape())?;
         let count = self.nodes.weights.len();
         let size = y.len() / count;
         let lengths = a.iter().zip(&b).map(|(a, b)| 0.5 * (b - a));

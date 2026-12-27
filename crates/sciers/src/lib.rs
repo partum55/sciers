@@ -36,6 +36,13 @@ pub mod stats;
 
 pub use numers::{Array, DType, Error, Result, Scalar};
 
+/// Keeps the small factorizations inside the algorithms on their own thread, by faer's process-wide setting. For a
+/// program that does not use faer itself, such as the Python module: faer would hand them to a pool of its own, which
+/// costs more than they do and hangs in a child after `fork`.
+pub fn sequential_faer() {
+    faer::set_global_parallelism(faer::Par::Seq);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

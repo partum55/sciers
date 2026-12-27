@@ -7,7 +7,7 @@
 use numers::{Array, Error, Result};
 
 use super::{dims, invalid};
-use crate::field::{Field, load, store, with_field, work_dtype};
+use crate::field::{Field, lend, store, with_field, work_dtype};
 
 /// `q` by columns and `r` by rows.
 struct Qr<T> {
@@ -79,8 +79,8 @@ impl<T: Field> Qr<T> {
         if k != rows || (m != k && rows != n) {
             return Err(invalid("Q and R do not have compatible shapes."));
         }
-        let qv = transposed(&load::<T>(q, q.shape())?, m, k);
-        let rv = load::<T>(r, r.shape())?;
+        let qv = transposed(&lend::<T>(q, q.shape())?, m, k);
+        let rv = lend::<T>(r, r.shape())?;
         Ok(Qr {
             m,
             n,
@@ -315,7 +315,7 @@ fn rows_of<T: Field>(u: &Array, len: usize) -> Result<Vec<Vec<T>>> {
             "'u' should be either (N,) or (p,N) when inserting rows.",
         ));
     }
-    let v = load::<T>(u, u.shape())?;
+    let v = lend::<T>(u, u.shape())?;
     let count = if u.ndim() == 1 { 1 } else { u.shape()[0] };
     Ok((0..count).map(|i| v[i * len..][..len].to_vec()).collect())
 }
@@ -325,7 +325,7 @@ fn columns_of<T: Field>(u: &Array, len: usize) -> Result<Vec<Vec<T>>> {
     if u.ndim() == 0 || u.ndim() > 2 || u.shape()[0] != len {
         return Err(invalid("'u' should be either (M,) or (M,p)."));
     }
-    let v = load::<T>(u, u.shape())?;
+    let v = lend::<T>(u, u.shape())?;
     let count = if u.ndim() == 1 { 1 } else { u.shape()[1] };
     Ok((0..count)
         .map(|j| (0..len).map(|i| v[i * count + j]).collect())

@@ -17,13 +17,12 @@ pub(super) mod sylvester;
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::ComputeEigenvectors;
 use faer::linalg::gevd::{self, GeneralizedSchurParams};
-use faer::linalg::matmul::matmul;
 use faer::linalg::{evd::hessenberg, householder};
-use faer::{Accum, Auto, Col, Conj, Mat, MatMut, MatRef, Par, c64};
+use faer::{Auto, Col, Conj, Mat, MatMut, MatRef, Par, c64};
 use numers::{Array, Complex, DType, Error, Result};
 
 use super::decomp::{pow2, scaled};
-use crate::field::{Field, load, owned, push, store, view, work_dtype};
+use crate::field::{Field, lend, mul, owned, push, store, view, work_dtype};
 use crate::par;
 
 pub use equations::{
@@ -166,7 +165,7 @@ fn matrix<W: Num>(a: &Array) -> Result<Mat<W>> {
     let [m, n] = *a.shape() else {
         return Err(Error::Value("expected a two-dimensional array".into()));
     };
-    Ok(owned(view(&load::<W>(a, a.shape())?, m, n)))
+    Ok(owned(view(&lend::<W>(a, a.shape())?, m, n)))
 }
 
 fn square_matrix<W: Num>(a: &Array) -> Result<Mat<W>> {
@@ -204,14 +203,6 @@ fn vector_of(v: &[c64], dtype: DType) -> Result<Array> {
         ),
         _ => vector(v, dtype),
     }
-}
-
-fn mul<W: Num>(a: MatRef<'_, W>, b: MatRef<'_, W>) -> Mat<W> {
-    let mut out = Mat::zeros(a.nrows(), b.ncols());
-    par::with(a.nrows().max(b.ncols()), |par| {
-        matmul(&mut out, Accum::Replace, a, b, W::one(), par)
-    });
-    out
 }
 
 /// The conjugate transpose.
@@ -867,7 +858,7 @@ pub fn cdf2rdf(w: &Array, v: &Array) -> Result<(Array, Array)> {
             "expected a square matrix of eigenvectors for each row of eigenvalues".into(),
         ));
     }
-    let (wc, vc) = (load::<c64>(w, w.shape())?, load::<c64>(v, &shape)?);
+    let (wc, vc) = (lend::<c64>(w, w.shape())?, lend::<c64>(v, &shape)?);
     let mut wr = vec![0.0; vc.len()];
     let mut vr: Vec<f64> = vc.iter().map(|z| z.re).collect();
     // One matrix at a time; those of order 0 have no elements to go through.
