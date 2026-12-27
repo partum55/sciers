@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
 - `constants`, `fftpack` and `datasets`, `linalg.cdf2rdf` and `cluster.vq.py_vq`.
 - `spatial`: `ConvexHull`, `Delaunay`, `Voronoi`, `HalfspaceIntersection`, `SphericalVoronoi` and their plots, with exact
   signs instead of Qhull; `sampling_method` of `optimize.shgo` and `optimization="lloyd"` of `stats.qmc`.
@@ -18,7 +20,10 @@ All notable changes to this project will be documented in this file.
   `lebedev_rule`, `weight=` of `quad`, and solver classes of your own in `solve_ivp`.
 - `linalg.lapack` with all 623 functions of LAPACK that SciPy has, and `linalg.get_lapack_funcs`. With it sciers has every
   public function of SciPy 1.18 that is not deprecated.
-- Changed: `solve_ivp` raises a `TypeError` for complex values of `fun` with a real `y0`; before, it dropped the imaginary
+
+### Changed
+
+- `integrate.solve_ivp` raises a `TypeError` for complex values of `fun` with a real `y0`; before, it dropped the imaginary
   part.
 
 ## [0.4.0] - 2026-12-26
