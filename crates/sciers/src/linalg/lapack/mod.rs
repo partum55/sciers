@@ -56,6 +56,7 @@ use super::Trans;
 use super::blas::Element;
 pub use super::blas::Value;
 use mat::{Mat, Num};
+pub(in crate::linalg) use sym::ldl;
 
 /// Families with functions for all four element types.
 const BOTH: &str = "\

@@ -792,3 +792,48 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
     }
     .done()
 }
+
+/// `lu`, `d` and `perm` of [`linalg::ldl`](crate::linalg::ldl).
+pub(in crate::linalg) fn ldl<T: Element>(
+    a: &Array,
+    lower: bool,
+    hermitian: bool,
+) -> Result<[Array; 3]> {
+    let n = a.shape()[0];
+    let data = a.t().to_vec::<T>().expect("of this type");
+    let (f, _) = Factors::new(Mat { data, m: n, n }, lower, hermitian);
+    // The rows and columns of an upper triangle are in reverse.
+    let at = |i: usize| if lower { i } else { n - 1 - i };
+    let mut d = vec![T::ZERO; n * n];
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut l = f.whole();
+    for k in f.blocks() {
+        if f.piv[k] < 0 {
+            let x = f.a[(k + 1, k)];
+            d[at(k + 1) * n + at(k)] = x;
+            d[at(k) * n + at(k + 1)] = f.c(x);
+        }
+        let (i, p) = f.swapped(k);
+        order.swap(i, p);
+    }
+    for k in 0..n {
+        d[at(k) * n + at(k)] = f.a[(k, k)];
+        l.col_mut(k)[..k].fill(T::ZERO);
+        l[(k, k)] = T::ONE;
+    }
+    // Row by row in memory, as the result is.
+    let mut l = l.t();
+    if !lower {
+        (0..n).for_each(|i| l.col_mut(i).reverse());
+    }
+    let mut lu = Vec::with_capacity(n * n);
+    let mut row = vec![0; n];
+    order.iter().enumerate().for_each(|(i, &o)| row[o] = i);
+    (0..n).for_each(|i| lu.extend_from_slice(l.col(row[at(i)])));
+    let perm: Vec<i64> = (0..n).map(|i| at(order[at(i)]) as i64).collect();
+    Ok([
+        Array::from_vec(lu, &[n, n])?,
+        Array::from_vec(d, &[n, n])?,
+        Array::from_vec(perm, &[n])?,
+    ])
+}
