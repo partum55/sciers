@@ -87,11 +87,20 @@ enum Part<'a, S> {
     /// Lines side by side, the first of which starts at this element: the pieces of the output with the first element of
     /// each, the second, and so on.
     Beside(usize, Vec<&'a mut [S]>),
+    /// A piece of a line, which starts at this element.
+    Piece(usize, &'a mut [S]),
 }
+
+/// The elements of a piece of a line.
+const PIECE: usize = 1 << 14;
 
 /// Calls functions that `make` gives, one for each part of the lines and perhaps in several threads, with bundles of lines
 /// of `data` along `axis`, continued by `before` and `after` elements, and keeps what they write. A bundle has its lines
 /// side by side: element `i` of line `k` of `w` is at `i * w + k`, and `w`, the last argument, is at most `width`.
+///
+/// With `cut` the functions may also get pieces of long lines: only for those that give each element from its neighbours,
+/// `around`, alone.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn lines<S: Element, F: FnMut(&[f64], &mut [f64], usize)>(
     data: &[S],
     shape: &[usize],
@@ -99,6 +108,7 @@ pub(crate) fn lines<S: Element, F: FnMut(&[f64], &mut [f64], usize)>(
     around: (usize, usize),
     b: Boundary,
     width: usize,
+    cut: bool,
     make: impl Fn() -> F + Sync,
 ) -> Vec<S> {
     let mut result = vec![S::put(0.0); data.len()];
@@ -112,6 +122,11 @@ pub(crate) fn lines<S: Element, F: FnMut(&[f64], &mut [f64], usize)>(
     let mut parts = Vec::new();
     if work < WORK {
         parts.push(Part::Blocks(0, &mut result));
+    } else if cut && stride == 1 && n > 2 * PIECE {
+        for (i, out) in result.chunks_mut(n).enumerate() {
+            let pieces = out.chunks_mut(PIECE).enumerate();
+            parts.extend(pieces.map(|(k, out)| Part::Piece(i * n + k * PIECE, out)));
+        }
     } else if blocks >= PARTS || stride == 1 {
         let size = blocks.div_ceil(PARTS) * n * stride;
         let chunks = result.chunks_mut(size).enumerate();
@@ -148,10 +163,9 @@ struct Lines<'a, S> {
     n: usize,
     /// From one element of a line to the next.
     stride: usize,
-    before: usize,
-    /// Where each element of a continued line comes from.
-    from: Vec<Option<usize>>,
-    cval: f64,
+    /// How far a line goes on before and after it, and how.
+    around: (usize, usize),
+    b: Boundary,
     width: usize,
 }
 
@@ -160,21 +174,35 @@ impl<'a, S: Element> Lines<'a, S> {
         data: &'a [S],
         shape: &[usize],
         axis: usize,
-        (before, after): (usize, usize),
+        around: (usize, usize),
         b: Boundary,
         width: usize,
     ) -> Self {
         let n = shape[axis];
-        let from = (0..before + n + after).map(|k| b.mode.extend(k as isize - before as isize, n));
         let stride: usize = shape[axis + 1..].iter().product();
         Lines {
             data,
             n,
             stride,
-            before,
-            from: from.collect(),
-            cval: b.cval,
+            around,
+            b,
             width: width.min(stride),
+        }
+    }
+
+    /// The elements of the line `x` from `start` on, continued on both sides if they reach over its ends, less those
+    /// before it that `around` has.
+    fn stretch(&self, x: &[S], start: usize, to: &mut [f64]) {
+        let first = start as isize - self.around.0 as isize;
+        let inside = |i: isize| (i - first).clamp(0, to.len() as isize) as usize;
+        let (low, high) = (inside(0), inside(x.len() as isize));
+        for k in (0..low).chain(high..to.len()) {
+            let from = self.b.mode.extend(first + k as isize, x.len());
+            to[k] = from.map_or(self.b.cval, |i| x[i].get());
+        }
+        if low < high {
+            let from = (first + low as isize) as usize;
+            copy_in(&x[from..][..high - low], &mut to[low..high]);
         }
     }
 
@@ -184,9 +212,23 @@ impl<'a, S: Element> Lines<'a, S> {
         f: &mut dyn FnMut(&[f64], &mut [f64], usize) -> Result<()>,
     ) -> Result<()> {
         let (n, stride) = (self.n, self.stride);
-        let mut line = vec![0.0; self.from.len() * self.width];
+        let more = self.around.0 + self.around.1;
+        if let Part::Piece(first, to) = part {
+            let (x, start) = (&self.data[first - first % n..][..n], first % n);
+            let mut line = vec![0.0; to.len() + more];
+            self.stretch(x, start, &mut line);
+            if let Some(y) = S::floats_mut(to) {
+                return f(&line, y, 1);
+            }
+            let mut out = vec![0.0; to.len()];
+            f(&line, &mut out, 1)?;
+            copy_out(&out, to);
+            return Ok(());
+        }
+        let mut line = vec![0.0; (n + more) * self.width];
         let mut out = Vec::new();
         match part {
+            Part::Piece(..) => unreachable!("done above"),
             Part::Blocks(first, to) if stride == 1 => {
                 for (x, y) in self.data[first..]
                     .chunks_exact(n)
@@ -195,10 +237,7 @@ impl<'a, S: Element> Lines<'a, S> {
                     let x = match S::floats(x) {
                         Some(x) if line.len() == n => x,
                         _ => {
-                            copy_in(x, &mut line[self.before..][..n]);
-                            for k in (0..self.before).chain(self.before + n..line.len()) {
-                                line[k] = self.from[k].map_or(self.cval, |i| x[i].get());
-                            }
+                            self.stretch(x, 0, &mut line);
                             &line
                         }
                     };
@@ -248,11 +287,12 @@ impl<'a, S: Element> Lines<'a, S> {
         out: &mut [f64],
         f: &mut dyn FnMut(&[f64], &mut [f64], usize) -> Result<()>,
     ) -> Result<()> {
-        let line = &mut line[..self.from.len() * w];
-        for (x, from) in line.chunks_exact_mut(w).zip(&self.from) {
-            match from {
+        let (before, after) = self.around;
+        let line = &mut line[..(before + self.n + after) * w];
+        for (k, x) in line.chunks_exact_mut(w).enumerate() {
+            match self.b.mode.extend(k as isize - before as isize, self.n) {
                 Some(i) => copy_in(&self.data[first + i * self.stride..][..w], x),
-                None => x.fill(self.cval),
+                None => x.fill(self.b.cval),
             }
         }
         f(line, &mut out[..self.n * w], w)
@@ -299,6 +339,7 @@ fn filter1d<F: FnMut(&[f64], &mut [f64], usize)>(
     origin: isize,
     output: Option<DType>,
     width: usize,
+    cut: bool,
     make: impl Fn() -> F + Sync,
 ) -> Result<Array> {
     let shape = input.shape();
@@ -306,12 +347,12 @@ fn filter1d<F: FnMut(&[f64], &mut [f64], usize)>(
     let around = reach(size, origin)?;
     let output = output.unwrap_or(input.dtype());
     if let (Some(x), DType::F32) = (input.as_slice::<f32>(), output) {
-        return Array::from_vec(lines(x, shape, axis, around, b, width, make), shape);
+        return Array::from_vec(lines(x, shape, axis, around, b, width, cut, make), shape);
     }
     if let (Some(x), DType::U8) = (input.as_slice::<u8>(), output) {
-        return Array::from_vec(lines(x, shape, axis, around, b, width, make), shape);
+        return Array::from_vec(lines(x, shape, axis, around, b, width, cut, make), shape);
     }
-    let out = lines(&load(input)?, shape, axis, around, b, width, make);
+    let out = lines(&load(input)?, shape, axis, around, b, width, cut, make);
     cast(out, shape, output)
 }
 
@@ -375,7 +416,7 @@ pub fn correlate1d(
             t
         }
     }
-    filter1d(input, size, axis, b, origin, output, 64, || {
+    filter1d(input, size, axis, b, origin, output, 64, true, || {
         |line: &[f64], out: &mut [f64], width: usize| {
             simd(
                 #[inline(always)]
@@ -417,7 +458,7 @@ pub fn uniform_filter1d(
             }
         }
     }
-    filter1d(input, size, axis, b, origin, output, WIDTH, || {
+    filter1d(input, size, axis, b, origin, output, WIDTH, false, || {
         |line: &[f64], out: &mut [f64], width: usize| match width {
             WIDTH => run::<WIDTH>(line, out, size),
             1 => run::<1>(line, out, size),
@@ -535,7 +576,7 @@ fn extremum_filter1d<const MIN: bool>(
     origin: isize,
     output: Option<DType>,
 ) -> Result<Array> {
-    filter1d(input, size, axis, b, origin, output, 64, || {
+    filter1d(input, size, axis, b, origin, output, 64, false, || {
         let (mut best, mut next) = (Vec::new(), Vec::new());
         move |line: &[f64], out: &mut [f64], width: usize| {
             if line.iter().fold(false, |nan, x| nan | x.is_nan()) && size > 1 {

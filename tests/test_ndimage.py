@@ -461,3 +461,37 @@ def test_histogram_bins(dtype):
         assert (found[0] is None) == (found[1] is None)
         if found[0] is not None:
             np.testing.assert_array_equal(*found)
+
+
+@pytest.mark.parametrize("shape", [(70,), (1, 40), (40, 1), (13, 21), (5, 6, 7), (0, 3)])
+def test_neighbours_of_any_shape(shape):
+    n = len(shape)
+    on = rng.random(shape) > 0.45
+    half = rng.random((3,) * n) > 0.5
+    symmetric = half | half[(slice(None, None, -1),) * n]
+    for structure in [ours.generate_binary_structure(n, k) for k in range(1, n + 1)] + [symmetric]:
+        check("label", on, np.asarray(structure))
+        if on.size:
+            check("distance_transform_cdt", on, np.asarray(structure), return_indices=True)
+    if not on.size:
+        return
+    check("distance_transform_cdt", on, half, return_indices=True)
+    mask = rng.random(shape) > 0.2
+    for name in ["binary_erosion", "binary_dilation"]:
+        for size in [(3,) * n, (2,) * n, (1,) * (n - 1) + (5,)]:
+            for center in [True, False]:
+                structure = rng.random(size) > 0.4
+                structure[tuple(k // 2 for k in size)] = center
+                structure.flat[0] = True
+                for iterations in [1, 2, 4]:
+                    for kwargs in [{}, {"mask": mask}, {"border_value": 1, "origin": (0,) * (n - 1) + (-1,)}]:
+                        check(name, on, structure, iterations, output=np.uint8, **kwargs)
+
+
+def test_many_regions_that_join_late():
+    x = np.zeros((41, 60), bool)
+    x[:, ::2] = True
+    x[-1] = True
+    x[3, 5:9] = False
+    check("label", x)
+    check("label", x[::-1])

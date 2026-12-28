@@ -30,39 +30,51 @@ pub fn label(input: &Array, structure: &Array) -> Result<(Array, usize)> {
     let centre = chosen.len() / 2;
     chosen[centre] = false;
     let near = Neighbors::new(shape, structure.shape(), &chosen, &vec![0; shape.len()])?;
-    // Foreground that has no number yet.
-    let mut open = vec![false; near.len];
-    for (&p, x) in near.at.iter().zip(load_bool(input)?) {
-        open[p] = x;
-    }
-    let mut numbers = vec![0i64; near.len];
-    let mut count = 0;
-    let mut stack = Vec::new();
-    for &start in &near.at {
-        if !open[start] {
-            continue;
-        }
-        count += 1;
-        open[start] = false;
-        stack.push(start);
-        while let Some(p) = stack.pop() {
-            numbers[p] = count;
-            for &o in &near.offsets {
-                let q = near.of(p, o);
-                if open[q] {
-                    open[q] = false;
-                    stack.push(q);
-                }
+    let on = near.pad(&load_bool(input)?, false);
+    // Each element takes the least number of the neighbours before it, or a new one, and
+    // `root` leads from each number to the least one that it turned out to be joined with.
+    let before: Vec<isize> = near.offsets.iter().copied().filter(|&o| o < 0).collect();
+    let mut numbers = vec![0usize; near.len];
+    let mut root = vec![0usize];
+    for p in near.places().filter(|&p| on[p]) {
+        let mut least = 0;
+        for &o in &before {
+            let mut n = numbers[near.of(p, o)];
+            if n == 0 || n == least {
+                continue;
             }
+            while root[n] != n {
+                root[n] = root[root[n]];
+                n = root[n];
+            }
+            if least != 0 && n != least {
+                root[n.max(least)] = n.min(least);
+                n = n.min(least);
+            }
+            least = n;
         }
+        if least == 0 {
+            least = root.len();
+            root.push(least);
+        }
+        numbers[p] = least;
     }
-    let numbers: Vec<i64> = near.at.iter().map(|&p| numbers[p]).collect();
-    let out = Array::from_vec(numbers, shape)?;
+    // The least number of a region is that of its first element.
+    let mut count = 0;
+    for n in 1..root.len() {
+        root[n] = match root[n] == n {
+            true => {
+                count += 1;
+                count
+            }
+            false => root[root[n]],
+        };
+    }
     let out = match i32::try_from(count) {
-        Ok(_) => out.astype(DType::I32)?,
-        Err(_) => out,
+        Ok(_) => Array::from_vec(near.crop(&numbers, |n| root[n] as i32), shape)?,
+        Err(_) => Array::from_vec(near.crop(&numbers, |n| root[n] as i64), shape)?,
     };
-    Ok((out, count as usize))
+    Ok((out, count))
 }
 
 /// The elements of an array of integers or booleans as `i64`; those of `uint64` keep their bits.

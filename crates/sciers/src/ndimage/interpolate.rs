@@ -139,7 +139,7 @@ fn filtered<'a>(
     }
     let poles = poles(order);
     let b = Boundary::default();
-    let out = lines(&data, shape, axis, (0, 0), b, WIDTH, || {
+    let out = lines(&data, shape, axis, (0, 0), b, WIDTH, false, || {
         |x: &[f64], y: &mut [f64], width: usize| {
             if width == WIDTH {
                 y.copy_from_slice(x);
