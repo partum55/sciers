@@ -368,25 +368,15 @@ fn panel<T: Element>(
         if two {
             let kp = kp as i64 + 1;
             (piv[k], piv[k + 1]) = (-kp, -kp);
-            // The inverse of the block of order 2, scaled by its element off the diagonal.
+            // The inverse of the block of order 2, through ratios that cannot overflow.
             let d = x[k + 1];
+            let (f, g) = (y[k + 1].over(d), x[k].over(c(d)));
+            let t = T::ONE.over(f * g - T::ONE);
+            let (low, high) = (t.over(c(d)), t.over(d));
             let (mut first, mut second) = (vec![T::ZERO; n], vec![T::ZERO; n]);
-            if hermitian {
-                let size = d.size();
-                let (p, q) = (y[k + 1].r() / size, x[k].r() / size);
-                let t = 1.0 / (p * q - 1.0) / size;
-                let d = d.times(1.0 / size);
-                for i in k + 2..n {
-                    first[i] = (x[i].times(p) - d * y[i]).times(t);
-                    second[i] = (y[i].times(q) - d.conj() * x[i]).times(t);
-                }
-            } else {
-                let (p, q) = (y[k + 1].over(d), x[k].over(d));
-                let t = T::ONE.over(p * q - T::ONE).over(d);
-                for i in k + 2..n {
-                    first[i] = t * (p * x[i] - y[i]);
-                    second[i] = t * (q * y[i] - x[i]);
-                }
+            for i in k + 2..n {
+                first[i] = (x[i] * f - y[i]) * low;
+                second[i] = (y[i] * g - x[i]) * high;
             }
             a.col_mut(k)[k + 2..].copy_from_slice(&first[k + 2..]);
             a.col_mut(k + 1)[k + 2..].copy_from_slice(&second[k + 2..]);
