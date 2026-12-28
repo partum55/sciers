@@ -212,8 +212,8 @@ def gausspulse(t, fc=1000, bw=0.5, bwr=-6, tpr=-60, retquad=False, retenv=False)
         if t != "cutoff":
             raise ValueError("If `t` is a string, it must be 'cutoff'")
         return _nm.float64(_signal.gausspulse_cutoff(float(fc), float(bw), float(bwr), float(tpr)))
-    in_phase, quadrature, envelope = map(_scalar, _signal.gausspulse(t, float(fc), float(bw), float(bwr)))
-    out = (in_phase,) + ((quadrature,) if retquad else ()) + ((envelope,) if retenv else ())
+    in_phase, envelope, *quadrature = map(_scalar, _signal.gausspulse(t, float(fc), float(bw), float(bwr), bool(retquad)))
+    out = (in_phase, *quadrature) + ((envelope,) if retenv else ())
     return out if len(out) > 1 else in_phase
 
 

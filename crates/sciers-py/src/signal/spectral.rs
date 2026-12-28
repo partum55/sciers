@@ -1,6 +1,6 @@
 //! Peaks, waveforms, chirp z-transforms, periodograms and short-time transforms.
 
-use numers::{Array, Complex, Order};
+use numers::{Array, Complex};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -138,10 +138,9 @@ fn argrelextrema<'py>(
     wrap: bool,
 ) -> PyResult<Vec<Bound<'py, PyAny>>> {
     let call = Caller::new(py);
-    // The comparator gets copies, which it may change.
-    let copy = |a: &Array| to_python(py, a.copy(Order::C));
     let compare = |a: &Array, b: &Array| {
-        call.keep(copy(a).and_then(|a| Ok(comparator.call1((a, copy(b)?))?.extract::<Arg>()?.0)))
+        let given = |a: &Array| to_python(py, a.clone());
+        call.keep(given(a).and_then(|a| Ok(comparator.call1((a, given(b)?))?.extract::<Arg>()?.0)))
     };
     let found = signal::argrelextrema(&data.0, compare, axis, order, wrap);
     let found = call.finish(found)?;
@@ -222,9 +221,19 @@ fn square<'py>(py: Python<'py>, t: Arg, duty: Arg) -> Object<'py> {
 }
 
 #[pyfunction]
-fn gausspulse<'py>(py: Python<'py>, t: Arg, fc: f64, bw: f64, bwr: f64) -> Three<'py> {
-    let (i, q, e) = run(py, || signal::gausspulse(&t.0, fc, bw, bwr))?;
-    Ok((to_python(py, i)?, to_python(py, q)?, to_python(py, e)?))
+fn gausspulse<'py>(
+    py: Python<'py>,
+    t: Arg,
+    fc: f64,
+    bw: f64,
+    bwr: f64,
+    quadrature: bool,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let parts = run(py, || match quadrature {
+        true => signal::gausspulse(&t.0, fc, bw, bwr).map(|(i, q, e)| vec![i, e, q]),
+        false => signal::gausspulse_in_phase(&t.0, fc, bw, bwr).map(|(i, e)| vec![i, e]),
+    })?;
+    parts.into_iter().map(|a| to_python(py, a)).collect()
 }
 
 #[pyfunction]

@@ -161,18 +161,36 @@ fn decay(fc: f64, bw: f64, bwr: f64) -> Result<f64> {
 /// `scipy.signal.gausspulse`: a sinusoid of frequency `fc` in a Gaussian envelope, at the
 /// times `t`. Returns the in-phase part, the quadrature part and the envelope.
 pub fn gausspulse(t: &Array, fc: f64, bw: f64, bwr: f64) -> Result<(Array, Array, Array)> {
+    let ([i, q], envelope) = pulse(t, (fc, bw, bwr), [f64::cos, f64::sin])?;
+    Ok((i, q, envelope))
+}
+
+/// The in-phase part and the envelope of [`gausspulse`] alone, in half the time.
+pub fn gausspulse_in_phase(t: &Array, fc: f64, bw: f64, bwr: f64) -> Result<(Array, Array)> {
+    let ([i], envelope) = pulse(t, (fc, bw, bwr), [f64::cos])?;
+    Ok((i, envelope))
+}
+
+/// The envelope, and the products of each of the `waves` with it.
+fn pulse<const N: usize>(
+    t: &Array,
+    (fc, bw, bwr): (f64, f64, f64),
+    waves: [fn(f64) -> f64; N],
+) -> Result<([Array; N], Array)> {
     let a = decay(fc, bw, bwr)?;
     let time = reals(t)?;
     let envelope = exp(time.iter().map(|t| -a * t * t).collect())?;
-    let part = |wave: fn(f64) -> f64| {
-        let v = envelope.iter().zip(&time);
-        store::<f64>(
-            v.map(|(e, t)| e * wave(2.0 * PI * fc * t)).collect(),
-            t.shape(),
-        )
-    };
-    let (i, q) = (part(f64::cos)?, part(f64::sin)?);
-    Ok((i, q, store::<f64>(envelope, t.shape())?))
+    let envelope = store::<f64>(envelope, t.shape())?;
+    let mut parts = waves.map(|_| envelope.clone());
+    for (part, wave) in parts.iter_mut().zip(waves) {
+        let e = envelope.as_slice::<f64>().expect("a new array of f64");
+        let v = e
+            .iter()
+            .zip(&time)
+            .map(|(e, t)| e * wave(2.0 * PI * fc * t));
+        *part = store::<f64>(v.collect(), t.shape())?;
+    }
+    Ok((parts, envelope))
 }
 
 /// The time at which the envelope of [`gausspulse`] is `tpr` dB down.

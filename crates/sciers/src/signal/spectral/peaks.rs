@@ -3,10 +3,11 @@
 
 use std::f64::consts::PI;
 
-use numers::{Array, DType, Error, Order, Result};
+use numers::{Array, DType, Error, RawBool, Result};
 
 use super::{indices, reals, vector};
 use crate::signal::{ConvolveMode, Method, convolve};
+use crate::sparse::elements;
 
 /// The local maxima of `x` as `(midpoint, left edge, right edge)`. A flat top counts once, and
 /// the first and last sample never do.
@@ -449,17 +450,17 @@ pub fn argrelextrema(
         data.take(&Array::from_vec(index, &[n as usize])?, Some(at))
     };
     let main = take(0)?;
-    let mut found = vec![1_u8; data.len()];
+    let mut found = vec![RawBool(1); data.len()];
     let shifts = i64::try_from(order).unwrap_or(i64::MAX);
     for shift in 1..=shifts {
         for side in [shift, -shift] {
             // Anything but zero is true.
             let holds = comparator(&main, &take(side)?)?.astype(DType::Bool)?;
-            let holds = holds.broadcast_to(data.shape())?.astype(DType::U8)?;
-            let holds = holds.copy(Order::C).to_vec::<u8>().expect("bytes");
-            found.iter_mut().zip(holds).for_each(|(f, h)| *f &= h);
+            let holds = holds.broadcast_to(data.shape())?;
+            let holds = elements::<RawBool>(&holds)?;
+            found.iter_mut().zip(&*holds).for_each(|(f, h)| f.0 &= h.0);
         }
-        if !found.contains(&1) {
+        if found.iter().all(|f| f.0 == 0) {
             break;
         }
     }
@@ -613,17 +614,17 @@ pub fn find_peaks_cwt(
         ));
     }
     let n = data.len();
-    let signal = floats(data.clone())?;
+    let signal = floats(data.to_vec())?;
     let mut cwt = Vec::with_capacity(widths.len());
     for &width in widths {
         let points = (10.0 * width).min(n as f64);
-        let mut w = vector(&wavelet(points, width)?)?;
+        let mut w = vector(&wavelet(points, width)?)?.into_owned();
         w.reverse();
         if w.is_empty() || n == 0 {
             return Err(Error::Value("the wavelet or the data is empty".into()));
         }
         let row = convolve(&signal, &floats(w)?, ConvolveMode::Same, Method::Auto)?;
-        cwt.push(vector(&row)?);
+        cwt.push(vector(&row)?.into_owned());
     }
     let quarters: Vec<f64> = widths.iter().map(|w| w / 4.0).collect();
     let max_distances = options.max_distances.as_deref().unwrap_or(&quarters);
