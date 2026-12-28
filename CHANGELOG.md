@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `linalg`: `schur` of large real matrices works with many shifts at a time, `cholesky` in place, `ldl` in blocks; they, `expm`,
+  `cosm`, `sinm`, `solve` with `assume_a="pos"`, `solveh_banded` and `matrix_balance` are 1.5 to 10 times as fast. The eigenvalues on
+  the diagonal of a real Schur form of order over 75 can come in another order than before. `eigvalsh`, `eigvals_banded` and
+  `eigvalsh_tridiagonal` have a third or less of the error.
+- `linalg.blas`: `axpy`, `scal`, `swap`, `dot` and `asum` of long vectors are 3 to 7 times as fast. `lapack.lamch` and `lartg` and
+  `blas.rotg` take less than half a microsecond.
+- `special`: roots of orthogonal polynomials, the Mathieu functions, `comb`, `perm`, `legendre_p`, `sph_harm_y`, `hyp1f1`, `hyp2f1` and
+  the integrals `itj0y0`, `it2j0y0`, `iti0k0`, `it2i0k0`, `itstruve0` and `it2struve0` are 2 to 30 times as fast. `ellipk`, `ellipe`
+  and `ndtr` are more accurate.
+- `stats`: `expectile`, `tmean`, `tstd`, `kstat`, `nct.cdf` and `vonmises.cdf` are 1.5 to 20 times as fast.
+- `ndimage`: morphology, minimum, maximum, uniform and Gaussian filters, `convolve1d` and the interpolation of images with
+  `order=1` go row by row, take blocks of lines where they are not contiguous, and use threads: 3 to 20 times as fast for large
+  images.
+- `interpolate`: the FITPACK functions `splrep`, `splev`, `sproot`, `spalde`, `splint` and `insert` take about half of the time for few
+  points. `interp1d` of many points uses threads.
+- `sparse`: faster sums and products by elements, order checks and products with several vectors. `spatial.distance`: `cdist` and
+  `pdist` with `braycurtis`, `canberra`, `chebyshev` and `hamming`, and `minkowski` of `float32`. `fft.fht`, `signal.savgol_filter`,
+  `peak_prominences` and `optimize.nnls` are faster too.
+
+### Fixed
+
+- `special.hyp1f1` of a large whole `a` and a negative argument, where all digits were lost: `hyp1f1(1000, 1, -2)` was 865 in place of
+  0.0245.
+- `special.hyp2f1` where the terms about 1 cancel, `ellipe` next to 1, `it2i0k0` of large numbers, and the integrals of Bessel and
+  Struve functions at 1e300, which were NaN.
+- The tails of `stats.vonmises.cdf`, which were wrong by up to a factor of 4 near 1e-21.
+- All functions of `special` can be pickled; 130 of them could not.
+
 ## [0.5.2] - 2026-12-28
 
 sciers 0.5.2 is about speed: `special`, distributions, filters, sparse arrays and small calls into BLAS and LAPACK. With
