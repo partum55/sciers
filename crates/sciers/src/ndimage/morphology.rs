@@ -1,7 +1,9 @@
 //! Binary morphology, after `ni_morphology.c` of SciPy. The grey operations are the filters
 //! [`minimum_filter`](super::minimum_filter) and [`maximum_filter`](super::maximum_filter).
 
-use numers::{Array, DType, Result};
+use numers::{Array, DType, RawBool, Result};
+
+use crate::par::simd;
 
 use super::{cast, invalid, load_bool, step, strides};
 
@@ -10,8 +12,10 @@ use super::{cast, invalid, load_bool, step, strides};
 pub(crate) struct Neighbors {
     /// What to add to a place for each chosen element of the structure, in row-major order.
     pub offsets: Vec<isize>,
-    /// The place of each element of the array, in row-major order.
-    pub at: Vec<usize>,
+    /// The place of the first element of each row, a line along the last axis.
+    pub rows: Vec<usize>,
+    /// The length of the rows.
+    pub width: usize,
     /// The size of the larger array.
     pub len: usize,
 }
@@ -55,20 +59,46 @@ impl Neighbors {
             .iter()
             .map(|s| s.iter().zip(&apart).map(|(&s, &a)| s * a as isize).sum())
             .collect();
-        let mut index = vec![0; ndim];
-        let at = (0..shape.iter().product())
+        let (&width, across) = shape.split_last().unwrap_or((&1, &[]));
+        let mut index = vec![0; across.len()];
+        let inset = before.last().copied().unwrap_or(0);
+        let rows = (0..across.iter().product())
             .map(|_| {
                 let place = index.iter().zip(&before).zip(&apart);
-                let place = place.map(|((&i, &b), &a)| (i + b) * a).sum();
-                step(&mut index, shape);
-                place
+                let place: usize = place.map(|((&i, &b), &a)| (i + b) * a).sum();
+                step(&mut index, across);
+                place + inset
             })
             .collect();
         Ok(Neighbors {
             offsets,
-            at,
+            rows,
+            width,
             len: outer.iter().product(),
         })
+    }
+
+    /// The place of each element, in row-major order.
+    pub(crate) fn places(&self) -> impl DoubleEndedIterator<Item = usize> {
+        self.rows.iter().flat_map(|&r| r..r + self.width)
+    }
+
+    /// The larger array with these elements, and `beyond` around them.
+    pub(crate) fn pad<T: Copy>(&self, x: &[T], beyond: T) -> Vec<T> {
+        let mut out = vec![beyond; self.len];
+        for (i, &r) in self.rows.iter().enumerate() {
+            out[r..][..self.width].copy_from_slice(&x[i * self.width..][..self.width]);
+        }
+        out
+    }
+
+    /// The elements of the larger array that are not around it, each through `f`.
+    pub(crate) fn crop<T: Copy, U>(&self, x: &[T], f: impl Fn(T) -> U) -> Vec<U> {
+        let mut out = Vec::with_capacity(self.rows.len() * self.width);
+        for &r in &self.rows {
+            out.extend(x[r..][..self.width].iter().map(|&x| f(x)));
+        }
+        out
     }
 
     pub(crate) fn of(&self, place: usize, offset: isize) -> usize {
@@ -143,29 +173,43 @@ fn erode(
     if how.mask.is_some_and(|m| m.shape() != shape) {
         return Err(invalid("mask and input must have equal sizes"));
     }
-    let mask = how.mask.map(load_bool).transpose()?;
     let near = Neighbors::new(shape, size, chosen, origins)?;
-    let free = |i: usize| mask.as_ref().is_none_or(|m| m[i]);
+    let free = match how.mask {
+        Some(mask) => load_bool(mask)?,
+        None => vec![true; input.len()],
+    };
+    let free = near.pad(&free, false);
 
-    let mut now = vec![how.border_value != invert; near.len];
-    for (&p, x) in near.at.iter().zip(load_bool(input)?) {
-        now[p] = x != invert;
+    let mut now = near.pad(&load_bool(input)?, how.border_value);
+    if invert {
+        now.iter_mut().for_each(|x| *x = !*x);
     }
     let center = near.offsets.contains(&0);
-    // One pass over everything: the next values, and the elements that changed.
+    // One pass over everything: the next values, and the places of the elements that changed.
     let pass = |now: &[bool]| {
         let mut next = now.to_vec();
-        let mut changed = Vec::new();
-        for (i, &p) in near.at.iter().enumerate() {
-            if !free(i) || (center && !now[p]) {
-                continue;
+        simd(|| {
+            for &r in &near.rows {
+                let place = r..r + near.width;
+                let next = &mut next[place.clone()];
+                if !center {
+                    next.fill(true);
+                }
+                for &o in &near.offsets {
+                    for (x, &y) in next.iter_mut().zip(&now[near.of(r, o)..][..near.width]) {
+                        *x &= y;
+                    }
+                }
+                for ((x, &old), &free) in next.iter_mut().zip(&now[place.clone()]).zip(&free[place])
+                {
+                    *x = (*x & free) | (old & !free);
+                }
             }
-            let x = near.offsets.iter().all(|&o| now[near.of(p, o)]);
-            if x != now[p] {
-                next[p] = x;
-                changed.push(i);
-            }
-        }
+        });
+        let changed: Vec<usize> = match how.iterations {
+            1 => Vec::new(),
+            _ => near.places().filter(|&p| next[p] != now[p]).collect(),
+        };
         (next, changed)
     };
 
@@ -181,22 +225,14 @@ fn erode(
     };
     if center && how.iterations != 1 {
         // Elements only go from true to false, and only next to one that just did.
-        let mut index = vec![usize::MAX; near.len];
-        for (i, &p) in near.at.iter().enumerate() {
-            index[p] = i;
-        }
         while !changed.is_empty() && more(done, &changed) {
             let mut following = Vec::new();
-            for &i in &changed {
+            for &p in &changed {
                 for &o in &near.offsets {
-                    let q = near.of(near.at[i], -o);
-                    if let Some(&j) = index.get(q)
-                        && j != usize::MAX
-                        && now[q]
-                        && free(j)
-                    {
+                    let q = near.of(p, -o);
+                    if now.get(q) == Some(&true) && free[q] {
                         now[q] = false;
-                        following.push(j);
+                        following.push(q);
                     }
                 }
             }
@@ -209,9 +245,10 @@ fn erode(
             done += 1;
         }
     }
-    let out = near
-        .at
-        .iter()
-        .map(|&p| f64::from(u8::from(now[p] != invert)));
-    cast(out.collect(), shape, output)
+    if output == DType::Bool {
+        let out = near.crop(&now, |x| RawBool(u8::from(x != invert)));
+        return Array::from_vec(out, shape);
+    }
+    let out = near.crop(&now, |x| f64::from(u8::from(x != invert)));
+    cast(out, shape, output)
 }

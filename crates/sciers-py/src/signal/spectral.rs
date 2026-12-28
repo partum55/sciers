@@ -1,6 +1,6 @@
 //! Peaks, waveforms, chirp z-transforms, periodograms and short-time transforms.
 
-use numers::{Array, Complex, Order};
+use numers::{Array, Complex};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -81,13 +81,17 @@ fn find_peaks<'py>(
     ))
 }
 
+/// The indices of an array, negative ones as too large ones, which the checks refuse.
+fn places(a: &Arg) -> Vec<usize> {
+    let a = a.0.to_vec::<i64>().unwrap_or_default();
+    (a.into_iter()
+        .map(|i| usize::try_from(i).unwrap_or(usize::MAX)))
+    .collect()
+}
+
 #[pyfunction]
-fn peak_prominences<'py>(
-    py: Python<'py>,
-    x: Arg,
-    peaks: Vec<usize>,
-    wlen: Option<usize>,
-) -> Three<'py> {
+fn peak_prominences<'py>(py: Python<'py>, x: Arg, peaks: Arg, wlen: Option<usize>) -> Three<'py> {
+    let peaks = places(&peaks);
     let (p, left, right) = run(py, || signal::peak_prominences(&x.0, &peaks, wlen))?;
     Ok((
         to_python(py, p)?,
@@ -100,11 +104,16 @@ fn peak_prominences<'py>(
 fn peak_widths<'py>(
     py: Python<'py>,
     x: Arg,
-    peaks: Vec<usize>,
+    peaks: Arg,
     rel_height: f64,
-    data: Option<(Vec<f64>, Vec<usize>, Vec<usize>)>,
+    data: Option<(Arg, Arg, Arg)>,
     wlen: Option<usize>,
 ) -> Four<'py> {
+    let peaks = places(&peaks);
+    let data = data.map(|(p, left, right)| {
+        let p = p.0.to_vec::<f64>().unwrap_or_default();
+        (p, places(&left), places(&right))
+    });
     let data = data
         .as_ref()
         .map(|d| (d.0.as_slice(), d.1.as_slice(), d.2.as_slice()));
@@ -129,10 +138,9 @@ fn argrelextrema<'py>(
     wrap: bool,
 ) -> PyResult<Vec<Bound<'py, PyAny>>> {
     let call = Caller::new(py);
-    // The comparator gets copies, which it may change.
-    let copy = |a: &Array| to_python(py, a.copy(Order::C));
     let compare = |a: &Array, b: &Array| {
-        call.keep(copy(a).and_then(|a| Ok(comparator.call1((a, copy(b)?))?.extract::<Arg>()?.0)))
+        let given = |a: &Array| to_python(py, a.clone());
+        call.keep(given(a).and_then(|a| Ok(comparator.call1((a, given(b)?))?.extract::<Arg>()?.0)))
     };
     let found = signal::argrelextrema(&data.0, compare, axis, order, wrap);
     let found = call.finish(found)?;
@@ -213,9 +221,19 @@ fn square<'py>(py: Python<'py>, t: Arg, duty: Arg) -> Object<'py> {
 }
 
 #[pyfunction]
-fn gausspulse<'py>(py: Python<'py>, t: Arg, fc: f64, bw: f64, bwr: f64) -> Three<'py> {
-    let (i, q, e) = run(py, || signal::gausspulse(&t.0, fc, bw, bwr))?;
-    Ok((to_python(py, i)?, to_python(py, q)?, to_python(py, e)?))
+fn gausspulse<'py>(
+    py: Python<'py>,
+    t: Arg,
+    fc: f64,
+    bw: f64,
+    bwr: f64,
+    quadrature: bool,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let parts = run(py, || match quadrature {
+        true => signal::gausspulse(&t.0, fc, bw, bwr).map(|(i, q, e)| vec![i, e, q]),
+        false => signal::gausspulse_in_phase(&t.0, fc, bw, bwr).map(|(i, e)| vec![i, e]),
+    })?;
+    parts.into_iter().map(|a| to_python(py, a)).collect()
 }
 
 #[pyfunction]

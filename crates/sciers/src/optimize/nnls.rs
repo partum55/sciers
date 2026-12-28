@@ -4,7 +4,8 @@
 use faer::Mat;
 use numers::{Array, Error, Result};
 
-use super::vector::{array, elements, matrix, norm, value};
+use super::vector::{array, elements, fast_dot, matrix, norm, value};
+use crate::par::simd;
 
 /// The solution of a problem for [`solve`].
 pub(super) struct NonNegative {
@@ -51,12 +52,16 @@ pub(super) fn solve(mut a: Mat<f64>, mut b: Vec<f64>, maxiter: usize) -> NonNega
     };
     'outer: while set < n.min(m) {
         // How much freeing each of the other variables would gain.
-        let mut gain: Vec<(f64, usize)> = (set..n)
-            .map(|at| {
-                let col = &a.col_as_slice(order[at])[set..];
-                (col.iter().zip(&b[set..]).map(|(a, b)| a * b).sum(), at)
-            })
-            .collect();
+        let mut gain = Vec::with_capacity(n - set);
+        simd(
+            #[inline(always)]
+            || {
+                for (at, &k) in order.iter().enumerate().skip(set) {
+                    let col = &a.col_as_slice(k)[set..];
+                    gain.push((fast_dot(col, &b[set..]), at));
+                }
+            },
+        );
         // The best of them that is independent of the free ones and does become positive.
         let (at, head, turned) = loop {
             let Some(best) = (0..gain.len())
@@ -83,9 +88,14 @@ pub(super) fn solve(mut a: Mat<f64>, mut b: Vec<f64>, maxiter: usize) -> NonNega
         order.swap(set, at);
         let pivot = order[set];
         let v = a.col_as_slice(pivot).to_vec();
-        for &j in &order[set + 1..] {
-            reflect(&v, head, set, a.col_as_slice_mut(j));
-        }
+        simd(
+            #[inline(always)]
+            || {
+                for &j in &order[set + 1..] {
+                    reflect(&v, head, set, a.col_as_slice_mut(j));
+                }
+            },
+        );
         let col = a.col_as_slice_mut(pivot);
         col[set] = head;
         col[set + 1..].fill(0.0);
@@ -135,17 +145,14 @@ pub(super) fn solve(mut a: Mat<f64>, mut b: Vec<f64>, maxiter: usize) -> NonNega
 }
 
 /// Applies the reflection that takes `v[from..]` to `(head, 0, ...)` to `x[from..]`.
+#[inline(always)]
 fn reflect(v: &[f64], head: f64, from: usize, x: &mut [f64]) {
     let first = v[from] - head;
     let scale = first * head;
     if scale == 0.0 {
         return;
     }
-    let tail: f64 = v[from + 1..]
-        .iter()
-        .zip(&x[from + 1..])
-        .map(|(v, x)| v * x)
-        .sum();
+    let tail = fast_dot(&v[from + 1..], &x[from + 1..]);
     let t = (first * x[from] + tail) / scale;
     x[from] += t * first;
     for (x, v) in x[from + 1..].iter_mut().zip(&v[from + 1..]) {

@@ -3,6 +3,7 @@
 use numers::{Array, DType, Error, Result};
 
 use super::Compressed;
+use super::compressed::compress;
 use super::value::{
     Index, Value, array, elements, index_dtype, value_dtype, with_index, with_value,
 };
@@ -102,23 +103,8 @@ impl Coo {
             Err(_) => DType::I64,
         };
         with_index!(index, I => with_value!(value_dtype(&[&self.data])?, T => {
-            let a = elements::<T>(&self.data)?;
-            let mut ptr = vec![0usize; rows + 1];
-            for &i in &c[0] {
-                ptr[i + 1] += 1;
-            }
-            for i in 0..rows {
-                ptr[i + 1] += ptr[i];
-            }
-            let mut free = ptr.clone();
-            let (mut j, mut x) = (vec![I::NIL; n], vec![<T as Value>::ZERO; n]);
-            for ((&i, &k), &v) in c[0].iter().zip(&c[1]).zip(a.iter()) {
-                j[free[i]] = I::of(k);
-                x[free[i]] = v;
-                free[i] += 1;
-            }
-            let p: Vec<I> = ptr.into_iter().map(I::of).collect();
-            Compressed::with(rows, cols, (1, 1), (p, j, x))
+            let parts = compress::<usize, I, T>(rows, (&c[0], &c[1]), &elements::<T>(&self.data)?, |i| i);
+            Compressed::with(rows, cols, (1, 1), parts)
         }))
     }
 

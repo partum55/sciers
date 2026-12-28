@@ -41,7 +41,7 @@ from ._coo import coo_array, coo_matrix
 from ._csc import csc_array, csc_matrix
 from ._csr import csr_array, csr_matrix
 from ._dia import dia_array, dia_matrix
-from ._sparsetools import csr_hstack
+from ._sparsetools import stack_side_by_side
 from ._sputils import get_index_dtype, isintlike, isscalarlike, upcast
 
 _NoValue = object()
@@ -353,8 +353,7 @@ def kron(A, B, format=None):
                 return coo_sparse(output_shape).asformat(format)
 
             B = B.toarray()
-            data = A.data.repeat(B.size).reshape(-1, B.shape[0], B.shape[1])
-            data = data * B
+            data = A.data[:, None, None] * B
 
             return bsr_sparse((data, A.indices, A.indptr), shape=output_shape)
     else:
@@ -374,24 +373,17 @@ def kron(A, B, format=None):
         # kronecker product is the zero matrix
         return coo_sparse(output_shape).asformat(format)
 
-    # expand entries of a into blocks
-    data = A.data.repeat(B.nnz)
     idx_dtype = get_index_dtype(A.coords, maxval=max(output_shape))
-    coords = [np.asarray(co, dtype=idx_dtype).repeat(B.nnz) for co in A.coords]
+    coords = [np.asarray(co, dtype=idx_dtype) for co in A.coords]
     if ndim_diff < 0:
-        new_co = np.zeros_like(coords[0])
-        coords = [new_co] + [new_co.copy() for _ in range(-ndim_diff - 1)] + coords
+        coords = [np.zeros_like(coords[0])] * -ndim_diff + coords
 
-    # The last B.ndim coords need to be updated. Any previous columns in B are from
-    # prepending (1,)s, so coord from A is what we need (B coord axis is all 0)
-    for co, B_shape_i in zip(coords[-B.ndim:], B.shape):
-        co *= B_shape_i
-
-    # increment block indices
-    coords[-B.ndim:] = [(co.reshape(-1, B.nnz) + Bco).ravel()
-                        for co, Bco in zip(coords[-B.ndim:], B.coords)]
-    # compute block entries
-    data = (data.reshape(-1, B.nnz) * B.data).ravel()
+    # Each entry of A becomes a block of entries. In the axes before the last B.ndim ones, B has the length 1.
+    before = [co.repeat(B.nnz) for co in coords[:-B.ndim]]
+    coords = before + [((co * n)[:, None] + Bco).ravel()
+                       for co, n, Bco in zip(coords[-B.ndim:], B.shape, B.coords)]
+    # In one type first, for a product of mixed types is slower.
+    data = (A.data.astype(np.result_type(A.data, B.data), copy=False)[:, None] * B.data).ravel()
 
     return coo_sparse((data, tuple(coords)), shape=output_shape).asformat(format)
 
@@ -506,7 +498,6 @@ def _stack_along_minor_axis(blocks, axis):
 
     # Do the stacking
     indptr_list = [b.indptr for b in blocks]
-    data_cat = np.concatenate([b.data for b in blocks])
 
     # Need to check if any indices/indptr, would be too large post-
     # concatenation for np.int32:
@@ -517,20 +508,8 @@ def _stack_along_minor_axis(blocks, axis):
     sum_dim = sum(b._shape_as_2d[axis] for b in blocks)
     nnz = sum(len(b.indices) for b in blocks)
     idx_dtype = get_index_dtype(indptr_list, maxval=max(sum_dim - 1, nnz))
-    stack_dim_cat = np.array([b._shape_as_2d[axis] for b in blocks], dtype=idx_dtype)
-    if data_cat.size > 0:
-        indptr_cat = np.concatenate(indptr_list, dtype=idx_dtype)
-        indices_cat = np.concatenate([b.indices for b in blocks], dtype=idx_dtype)
-        indptr = np.empty(constant_dim + 1, dtype=idx_dtype)
-        indices = np.empty_like(indices_cat)
-        data = np.empty_like(data_cat)
-        csr_hstack(n_blocks, constant_dim, stack_dim_cat,
-                   indptr_cat, indices_cat, data_cat,
-                   indptr, indices, data)
-    else:
-        indptr = np.zeros(constant_dim + 1, dtype=idx_dtype)
-        indices = np.empty(0, dtype=idx_dtype)
-        data = np.empty(0, dtype=data_cat.dtype)
+    indptr, indices, data = stack_side_by_side(
+        constant_dim, [(b._shape_as_2d[axis], b.indptr.astype(idx_dtype, copy=False), b.indices, b.data) for b in blocks])
 
     if axis == 0:
         return blocks[0]._csc_container((data, indices, indptr),

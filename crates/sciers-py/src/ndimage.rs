@@ -371,15 +371,15 @@ fn label_positions<'py>(
 
 /// The number, sum and sum of squared deviations of the elements of each label of `index`.
 #[pyfunction]
-fn grouped_sums<'py>(
+fn label_sums<'py>(
     py: Python<'py>,
     x: Arg,
     labels: Arg,
     index: Arg,
+    centered: bool,
 ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>)> {
     let (count, sum, squares) = run(py, move || {
-        let groups = ndimage::label_positions(&labels.0, &index.0)?;
-        ndimage::grouped_sums(&x.0, &groups)
+        ndimage::label_sums(&x.0, &labels.0, &index.0, centered)
     })?;
     let numbers = |v: Vec<f64>| {
         let n = v.len();
@@ -617,7 +617,7 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(find_objects, &m)?)?;
     m.add_function(wrap_pyfunction!(value_indices, &m)?)?;
     m.add_function(wrap_pyfunction!(label_positions, &m)?)?;
-    m.add_function(wrap_pyfunction!(grouped_sums, &m)?)?;
+    m.add_function(wrap_pyfunction!(label_sums, &m)?)?;
     m.add_function(wrap_pyfunction!(grouped_order, &m)?)?;
     m.add_function(wrap_pyfunction!(watershed_ift, &m)?)?;
     m.add_function(wrap_pyfunction!(spline_filter1d, &m)?)?;

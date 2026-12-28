@@ -303,3 +303,18 @@ def test_short_time_fft_refuses():
         ss.ShortTimeFFT(HANN, 16, 1.0).istft(np.zeros((9, 4), complex))
     with pytest.raises(ValueError, match="Complex-valued"):
         ss.ShortTimeFFT(HANN, 4, 1.0).stft(COMPLEX)
+
+
+def test_prominences_with_nan_and_bad_peaks():
+    x = STEPS.copy()
+    x[[40, 41, 170]] = np.nan
+    peaks = sp.argrelmax(x)[0]
+    for wlen in (None, 2, 7, 50):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            a, b = ss.peak_prominences(x, peaks, wlen), sp.peak_prominences(x, peaks, wlen)
+            close(a, b)
+            close(ss.peak_widths(x, peaks, 0.4, a), sp.peak_widths(x, peaks, 0.4, b))
+    for bad in ([300], [5, -1, 400]):
+        with pytest.raises(ValueError, match=f"peak {bad[0] if bad[0] > 200 else -1} is not a valid index"):
+            ss.peak_prominences(x, bad)

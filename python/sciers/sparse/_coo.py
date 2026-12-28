@@ -21,8 +21,8 @@ from ._sparsetools import (
     coo_matmat_dense_nd,
     coo_matvec,
     coo_matvec_nd,
-    coo_tocsr,
     coo_todense_nd,
+    tocsr,
 )
 from ._sputils import (
     check_shape,
@@ -370,16 +370,10 @@ class _coo_base(_data_matrix, _minmax_mixin):
 
         # ndim == 2
         major, minor = swap(self.coords)
-        nnz = len(major)
         major = major.astype(idx_dtype, copy=False)
         minor = minor.astype(idx_dtype, copy=False)
 
-        indptr = np.empty(M + 1, dtype=idx_dtype)
-        indices = np.empty_like(minor, dtype=idx_dtype)
-        data = np.empty_like(self.data, dtype=self.dtype)
-
-        coo_tocsr(M, N, nnz, major, minor, self.data, indptr, indices, data)
-        return indptr, indices, data, self.shape
+        return *tocsr(M, N, major, minor, self.data), self.shape
 
     def tocoo(self, copy=False):
         if copy:

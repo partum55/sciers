@@ -1,10 +1,10 @@
 //! Smoothing: the Savitzky-Golay filter and the Whittaker-Henderson one.
 
 use numers::poly::{Cov, polyfit};
-use numers::{Array, DType, Error, Order, Result};
+use numers::{Array, DType, Error, Result};
 
-use super::{cast, real, value, vector};
-use crate::field::{load, store};
+use super::{real, value, vector};
+use crate::field::{Field, lend, load, store, with_field};
 use crate::linalg::lstsq;
 use crate::ndimage::{Boundary, Mode, correlate1d};
 use crate::optimize::{bracket, brent};
@@ -100,37 +100,38 @@ pub fn savgol_filter(
     if boundary.is_some() {
         return Ok(y);
     }
-    // The lines along `axis`, as columns.
-    let lines = x.moveaxis(&[axis as isize], &[0])?.copy(Order::C);
-    let shape = lines.shape().to_vec();
-    let count: usize = shape[1..].iter().product();
-    let lines = load::<f64>(&lines, &shape)?;
-    let moved = y.moveaxis(&[axis as isize], &[0])?.copy(Order::C);
-    let mut out = load::<f64>(&moved, &shape)?;
     let half = window_length / 2;
     let at = vector((0..window_length).map(|i| i as f64).collect())?;
-    // The first and the last window, and the samples each gives.
-    for (start, from) in [(0, 0), (n - window_length, n - half)] {
-        let window = lines[start * count..][..window_length * count].to_vec();
-        let window = Array::from_vec(window, &[window_length, count])?;
-        let fit = real(&polyfit(&at, &window, polyorder, None, None, Cov::None)?.coef)?;
-        for i in from..from + half {
-            let t = (i - start) as f64;
-            for c in 0..count {
-                // Horner's rule on the derivative, highest power first.
-                let value = (0..(polyorder + 1).saturating_sub(deriv)).fold(0.0, |sum, k| {
-                    let power = polyorder - k;
-                    let factor = factorial(power) / factorial(power - deriv);
-                    sum * t + factor * fit[k * count + c]
-                });
-                out[i * count + c] = value / delta.powi(deriv as i32);
+    let shape = x.shape();
+    let inner: usize = shape[axis + 1..].iter().product();
+    let count = shape[..axis].iter().product::<usize>() * inner;
+    // The place of sample `i` of line `c`.
+    let place = |i: usize, c: usize| (c / inner * n + i) * inner + c % inner;
+    with_field!(x.dtype(), T => {
+        let samples = lend::<T>(&x, shape)?;
+        let mut out = load::<T>(&y, shape)?;
+        // The first and the last window, and the samples each gives.
+        for (start, from) in [(0, 0), (n - window_length, n - half)] {
+            let window = (start..start + window_length)
+                .flat_map(|i| (0..count).map(move |c| (i, c)))
+                .map(|(i, c)| samples[place(i, c)].re());
+            let window = Array::from_vec(window.collect(), &[window_length, count])?;
+            let fit = real(&polyfit(&at, &window, polyorder, None, None, Cov::None)?.coef)?;
+            for i in from..from + half {
+                let t = (i - start) as f64;
+                for c in 0..count {
+                    // Horner's rule on the derivative, highest power first.
+                    let value = (0..(polyorder + 1).saturating_sub(deriv)).fold(0.0, |sum, k| {
+                        let power = polyorder - k;
+                        let factor = factorial(power) / factorial(power - deriv);
+                        sum * t + factor * fit[k * count + c]
+                    });
+                    out[place(i, c)] = T::parts(value / delta.powi(deriv as i32), 0.0);
+                }
             }
         }
-    }
-    let out = store::<f64>(out, &shape)?
-        .moveaxis(&[0], &[axis as isize])?
-        .copy(Order::C);
-    cast(&out, x.dtype() == DType::F32)
+        store(out, shape)
+    })
 }
 
 /// The result of [`whittaker_henderson`].

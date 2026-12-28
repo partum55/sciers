@@ -4,8 +4,12 @@ use std::cell::Cell;
 
 use numers::{Array, Result};
 
-use super::{Rows, is_complex, reals, scale, value, vector, with_number};
+use super::{Rows, is_complex, reals, scale, value, vector, with_number, zeros};
 use crate::field::store;
+use crate::par::for_each;
+
+/// How many points a thread takes at a time.
+const PART: usize = 4096;
 
 /// How [`lookup`] finds a value between two points.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,15 +63,19 @@ pub fn lookup(x: &Array, y: &Array, at: &Array, kind: Lookup) -> Result<Array> {
         ));
     }
     let shape = [at.shape(), &y.shape()[1..]].concat();
-    // How many points are before `p`; NaN comes last.
-    let last = Cell::new(0);
-    let before = |p: f64| near(&x, &last, |x| p.is_nan() || x < p);
-    let upto = |p: f64| near(&x, &last, |x| p.is_nan() || x <= p);
     let middles: Vec<f64> = x.windows(2).map(|w| w[0] / 2.0 + w[1] / 2.0).collect();
     with_number!(is_complex(y)?, T => {
         let y = Rows::<T>::load(y)?;
-        let mut out = Rows::<T>::zeros(points.len(), y.width);
-        for (row, &p) in points.iter().enumerate() {
+        let mut out = zeros::<T>(points.len(), y.width)?;
+        let width = y.width.max(1);
+        let items = out.chunks_mut(PART * width).zip(points.chunks(PART)).collect();
+        // A search takes about as long as twenty multiplications.
+        for_each(items, points.len() * (width + 20), |_, (out, points): (&mut [T], &[f64])| {
+        // How many points are before `p`; NaN comes last.
+        let last = Cell::new(0);
+        let before = |p: f64| near(&x, &last, |x| p.is_nan() || x < p);
+        let upto = |p: f64| near(&x, &last, |x| p.is_nan() || x <= p);
+        for (out, &p) in out.chunks_mut(width).zip(points) {
             let step = match kind {
                 Lookup::Linear => {
                     let hi = before(p).clamp(1.min(n - 1), n - 1);
@@ -79,7 +87,9 @@ pub fn lookup(x: &Array, y: &Array, at: &Array, kind: Lookup) -> Result<Array> {
                     } else {
                         let d = x[hi] - x[lo];
                         let (a, b) = ((x[hi] - p) / d, (p - x[lo]) / d);
-                        out.set(row, |j| scale(y.row(hi)[j], b) + scale(y.row(lo)[j], a));
+                        for ((out, &u), &v) in out.iter_mut().zip(y.row(hi)).zip(y.row(lo)) {
+                            *out = scale(u, b) + scale(v, a);
+                        }
                         continue;
                     }
                 }
@@ -89,8 +99,9 @@ pub fn lookup(x: &Array, y: &Array, at: &Array, kind: Lookup) -> Result<Array> {
                 Lookup::Nearest => near(&middles, &last, |m| p.is_nan() || m < p),
                 Lookup::NearestUp => near(&middles, &last, |m| p.is_nan() || m <= p),
             };
-            out.set(row, |j| y.row(step)[j]);
+            out.copy_from_slice(y.row(step));
         }
-        store(out.data, &shape)
+        });
+        store(out, &shape)
     })
 }

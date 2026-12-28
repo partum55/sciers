@@ -36,7 +36,7 @@ pub fn lombscargle(
     let (x, y, freqs) = (vector(x)?, vector(y)?, vector(freqs)?);
     let n = x.len();
     let weights = match weights {
-        Some(w) => vector(w)?,
+        Some(w) => vector(w)?.into_owned(),
         None => vec![1.0; y.len()],
     };
     if n == 0 || y.len() != n || weights.len() != n {
@@ -58,7 +58,7 @@ pub fn lombscargle(
     }
     let w: Vec<f64> = weights.iter().map(|w| w * (1.0 / total)).collect();
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
-    let wy: Vec<f64> = w.iter().zip(&y).map(|(w, y)| w * y).collect();
+    let wy: Vec<f64> = w.iter().zip(&*y).map(|(w, y)| w * y).collect();
     let mean: f64 = wy.iter().sum::<f64>();
     let mean = if floating_mean { mean } else { 0.0 };
     let square = dot(&wy, &y) - mean * mean;

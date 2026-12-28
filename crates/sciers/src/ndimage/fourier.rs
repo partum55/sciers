@@ -8,8 +8,12 @@ use std::f64::consts::PI;
 
 use numers::{Array, Complex, DType, Error, Result};
 
-use super::{check_axis, step, supported};
+use super::{check_axis, supported};
+use crate::par::for_each;
 use crate::special::j1;
+
+/// The least number of elements that a thread is given at a time.
+const PART: usize = 4096;
 
 /// The window that [`fourier_filter`] smooths with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,35 +112,42 @@ pub fn fourier_filter(
                 .collect()
         })
         .collect();
-    let mut index = vec![0; ndim];
-    let mut values = load(input)?;
-    for value in &mut values {
-        let terms = tables.iter().zip(&index).map(|(t, &k)| t[k]);
-        let factor = if kernel != Kernel::Ellipsoid {
-            terms.fold(1.0, |a, b| a * b)
-        } else {
-            match ndim {
-                1 => {
-                    let x = tables[0][index[0]];
-                    if x != 0.0 { x.sin() / x } else { 1.0 }
-                }
-                2 => {
-                    let r = terms.fold(0.0, |a, b| a + b).sqrt();
-                    if r > 0.0 { 2.0 * j1(r) / r } else { 1.0 }
-                }
-                _ => {
-                    let r = terms.fold(0.0, |a, b| a + b).sqrt();
-                    if r > 0.0 {
-                        3.0 * (r.sin() - r * r.cos()) / (r * r * r)
-                    } else {
-                        1.0
-                    }
-                }
-            }
-        };
-        *value = Complex::new(value.re * factor, value.im * factor);
-        step(&mut index, shape);
+    // The terms of the axes before the last one, which a row has in common.
+    let (separable, last) = (kernel != Kernel::Ellipsoid, &tables[ndim - 1]);
+    let mut rows = vec![if separable { 1.0 } else { 0.0 }];
+    for table in &tables[..ndim - 1] {
+        let next = rows.iter().flat_map(|&a| {
+            let next = move |&b: &f64| if separable { a * b } else { a + b };
+            table.iter().map(next)
+        });
+        rows = next.collect();
     }
+    let factor = |x: f64| match ndim {
+        1 if x != 0.0 => x.sin() / x,
+        1 => 1.0,
+        _ if x <= 0.0 => 1.0,
+        2 => 2.0 * j1(x.sqrt()) / x.sqrt(),
+        _ => {
+            let r = x.sqrt();
+            3.0 * (r.sin() - r * r.cos()) / (r * r * r)
+        }
+    };
+    let mut values = load(input)?;
+    let work = values.len() * if separable { 1 } else { 20 };
+    let n = last.len();
+    // Short rows go together, long ones apart.
+    let together = PART.div_ceil(n.max(1));
+    let items = values
+        .chunks_mut((together * n).max(1))
+        .zip(rows.chunks(together));
+    for_each(items.collect(), work, |_, (values, rows)| {
+        for (row, &a) in values.chunks_mut(n).zip(rows) {
+            for (value, &b) in row.iter_mut().zip(last) {
+                let factor = if separable { a * b } else { factor(a + b) };
+                *value = Complex::new(value.re * factor, value.im * factor);
+            }
+        }
+    });
     finish(values, shape, output)
 }
 
@@ -176,16 +187,29 @@ pub fn fourier_shift(
                 .collect()
         })
         .collect();
-    let mut index = vec![0; ndim];
-    let mut values = load(input)?;
-    for value in &mut values {
-        let phase = tables.iter().zip(&index).fold(0.0, |a, (t, &k)| a + t[k]);
-        let (sin, cos) = phase.sin_cos();
-        *value = Complex::new(
-            value.re * cos - value.im * sin,
-            value.re * sin + value.im * cos,
-        );
-        step(&mut index, shape);
+    let (last, outer) = tables.split_last().expect("one axis at least");
+    let mut rows = vec![0.0];
+    for table in outer {
+        let next = rows.iter().flat_map(|&a| table.iter().map(move |b| a + b));
+        rows = next.collect();
     }
+    let mut values = load(input)?;
+    let work = values.len() * 20;
+    let n = last.len();
+    let together = PART.div_ceil(n.max(1));
+    let items = values
+        .chunks_mut((together * n).max(1))
+        .zip(rows.chunks(together));
+    for_each(items.collect(), work, |_, (values, rows)| {
+        for (row, &a) in values.chunks_mut(n).zip(rows) {
+            for (value, &b) in row.iter_mut().zip(last) {
+                let (sin, cos) = (a + b).sin_cos();
+                *value = Complex::new(
+                    value.re * cos - value.im * sin,
+                    value.re * sin + value.im * cos,
+                );
+            }
+        }
+    });
     finish(values, shape, output)
 }

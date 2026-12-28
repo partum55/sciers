@@ -4,7 +4,7 @@
 //! is the upper triangle of the square form row by row, and [`cdist`] those between the rows of
 //! two matrices. Everything is computed as `f64`.
 
-use numers::{Array, Error, Result};
+use numers::{Array, DType, Error, Order, Result};
 
 use crate::field::load;
 use crate::linalg;
@@ -175,14 +175,13 @@ pub fn pdist(x: &Array, metric: Metric, w: Option<&Array>) -> Result<Array> {
     let a = Rows::new(x)?;
     let n = a.rows;
     let len = n.checked_mul(n.saturating_sub(1)).ok_or(Error::Overflow)? / 2;
-    let out = Distances {
+    Distances {
         a: &a,
         b: None,
         data: [x, x],
         len,
     }
-    .compute(metric, w)?;
-    Array::from_vec(out, &[len])
+    .compute(metric, w)
 }
 
 /// `scipy.spatial.distance.cdist(xa, xb, metric, w=w)`: the distance between every row of `xa`
@@ -195,14 +194,13 @@ pub fn cdist(xa: &Array, xb: &Array, metric: Metric, w: Option<&Array>) -> Resul
         ));
     }
     let len = a.rows.checked_mul(b.rows).ok_or(Error::Overflow)?;
-    let out = Distances {
+    Distances {
         a: &a,
         b: Some(&b),
         data: [xa, xb],
         len,
     }
-    .compute(metric, w)?;
-    Array::from_vec(out, &[a.rows, b.rows])
+    .compute(metric, w)
 }
 
 /// What [`pdist`] and [`cdist`] fill.
@@ -217,18 +215,21 @@ struct Distances<'a> {
 
 impl Distances<'_> {
     /// `f(i, first, row)` fills the distances from row `i` to the rows from `first` on.
-    fn fill_rows(&self, f: impl Fn(usize, usize, &mut [f64]) + Sync + Send) -> Result<Vec<f64>> {
+    fn fill_rows(&self, f: impl Fn(usize, usize, &mut [f64]) + Sync + Send) -> Result<Array> {
         // Too many rows ask for more memory than there is: an error, not an abort.
-        let mut out = Vec::new();
-        if out.try_reserve_exact(self.len).is_err() {
-            return Err(Error::Value(format!(
+        let shape = match self.b {
+            Some(b) => vec![self.a.rows, b.rows],
+            None => vec![self.len],
+        };
+        let mut out = Array::zeros(DType::F64, &shape, Order::C).map_err(|_| {
+            Error::Value(format!(
                 "cannot allocate the memory for {} distances",
                 self.len
-            )));
-        }
-        out.resize(self.len, 0.0);
+            ))
+        })?;
+        let data = out.as_mut_slice::<f64>().expect("a new array of f64");
         let mut rows = Vec::with_capacity(self.a.rows);
-        let mut rest = &mut out[..];
+        let mut rest = data;
         for i in 0..self.a.rows {
             let len = self.b.map_or(self.a.rows - 1 - i, |b| b.rows);
             let (row, tail) = rest.split_at_mut(len);
@@ -243,7 +244,7 @@ impl Distances<'_> {
     }
 
     /// `f` of every pair of row indices.
-    fn fill(&self, f: impl Fn(usize, usize) -> f64 + Sync + Send) -> Result<Vec<f64>> {
+    fn fill(&self, f: impl Fn(usize, usize) -> f64 + Sync + Send) -> Result<Array> {
         self.fill_rows(|i, first, row| {
             for (j, d) in row.iter_mut().enumerate() {
                 *d = f(i, first + j);
@@ -260,7 +261,19 @@ impl Distances<'_> {
         b: &Rows,
         term: impl Fn(f64, f64) -> f64 + Sync + Send,
         finish: impl Fn(usize, usize, f64) -> f64 + Sync + Send,
-    ) -> Result<Vec<f64>> {
+    ) -> Result<Array> {
+        let step = |[s]: [f64; 1], x, y| [s + term(x, y)];
+        self.of_folds(a, b, step, |i, j, [s]| finish(i, j, s))
+    }
+
+    /// As [`Self::of_sums`], of `N` numbers that start at 0 and that `step` takes from element to element.
+    fn of_folds<const N: usize>(
+        &self,
+        a: &Rows,
+        b: &Rows,
+        step: impl Fn([f64; N], f64, f64) -> [f64; N] + Sync + Send,
+        finish: impl Fn(usize, usize, [f64; N]) -> f64 + Sync + Send,
+    ) -> Result<Array> {
         self.fill_rows(|i, first, row| {
             let u = a.row(i);
             let (blocks, rest) = row.as_chunks_mut::<4>();
@@ -268,10 +281,10 @@ impl Distances<'_> {
             for (at, block) in blocks.iter_mut().enumerate() {
                 let j = first + 4 * at;
                 let v: [&[f64]; 4] = std::array::from_fn(|l| &b.row(j + l)[..u.len()]);
-                let mut s = [0.0; 4];
+                let mut s = [[0.0; N]; 4];
                 for (k, &x) in u.iter().enumerate() {
                     for l in 0..4 {
-                        s[l] += term(x, v[l][k]);
+                        s[l] = step(s[l], x, v[l][k]);
                     }
                 }
                 for l in 0..4 {
@@ -280,7 +293,8 @@ impl Distances<'_> {
             }
             for (l, d) in rest.iter_mut().enumerate() {
                 let j = alone + l;
-                *d = finish(i, j, sum(u, b.row(j), None, &term));
+                let pairs = u.iter().zip(b.row(j));
+                *d = finish(i, j, pairs.fold([0.0; N], |s, (&x, &y)| step(s, x, y)));
             }
         })
     }
@@ -291,7 +305,7 @@ impl Distances<'_> {
         w: Option<&[f64]>,
         term: impl Fn(f64, f64) -> f64 + Sync + Send,
         finish: impl Fn(f64) -> f64 + Sync + Send,
-    ) -> Result<Vec<f64>> {
+    ) -> Result<Array> {
         match w {
             None => {
                 let b = self.b.unwrap_or(self.a);
@@ -302,7 +316,7 @@ impl Distances<'_> {
     }
 
     /// `f` of every pair of rows.
-    fn of_rows(&self, f: impl Fn(&[f64], &[f64]) -> f64 + Sync + Send) -> Result<Vec<f64>> {
+    fn of_rows(&self, f: impl Fn(&[f64], &[f64]) -> f64 + Sync + Send) -> Result<Array> {
         let b = self.b.unwrap_or(self.a);
         self.fill(|i, j| f(self.a.row(i), b.row(j)))
     }
@@ -315,7 +329,7 @@ impl Distances<'_> {
         }
     }
 
-    fn compute(&self, metric: Metric, w: Option<&Array>) -> Result<Vec<f64>> {
+    fn compute(&self, metric: Metric, w: Option<&Array>) -> Result<Array> {
         let cols = self.a.cols;
         let takes_weights = !matches!(
             metric,
@@ -330,9 +344,22 @@ impl Distances<'_> {
         let w = weights(w, cols)?;
         let w = w.as_deref();
         match metric {
+            Metric::Braycurtis if w.is_none() => self.of_folds(
+                self.a,
+                self.b.unwrap_or(self.a),
+                |[num, den], x, y| [num + (x - y).abs(), den + (x + y).abs()],
+                |_, _, [num, den]| num / den,
+            ),
             Metric::Braycurtis => self.of_rows(|u, v| {
                 sum(u, v, w, |x, y| (x - y).abs()) / sum(u, v, w, |x, y| (x + y).abs())
             }),
+            Metric::Canberra if w.is_none() => {
+                let term = |x: f64, y: f64| {
+                    let den = x.abs() + y.abs();
+                    (x - y).abs() / (den + f64::from(u8::from(den == 0.0)))
+                };
+                self.of_terms(None, term, |s| s)
+            }
             Metric::Canberra => self.of_rows(|u, v| {
                 (0..u.len()).fold(0.0, |s, k| {
                     let num = w.map_or(1.0, |w| w[k]) * (u[k] - v[k]).abs();
@@ -340,7 +367,7 @@ impl Distances<'_> {
                     s + num / (den + f64::from(u8::from(den == 0.0)))
                 })
             }),
-            Metric::Chebyshev => self.of_rows(|u, v| chebyshev(u, v, w)),
+            Metric::Chebyshev => self.chebyshev(w),
             Metric::Cityblock => self.of_terms(w, |x, y| (x - y).abs(), |s| s),
             Metric::Sqeuclidean => self.of_terms(w, |x, y| (x - y) * (x - y), |s| s),
             Metric::Euclidean => self.of_terms(w, |x, y| (x - y) * (x - y), f64::sqrt),
@@ -353,16 +380,32 @@ impl Distances<'_> {
                 } else if p == 2.0 {
                     self.of_terms(w, |x, y| (x - y) * (x - y), f64::sqrt)
                 } else if p == f64::INFINITY {
-                    self.of_rows(|u, v| chebyshev(u, v, w))
+                    self.chebyshev(w)
                 } else {
                     self.of_terms(w, |x, y| (x - y).abs().powf(p), |s| s.powf(1.0 / p))
                 }
             }
             Metric::Cosine | Metric::Correlation => self.cosine(metric, w),
+            Metric::Hamming if w.is_none() => {
+                let differ = |x, y| f64::from(u8::from(x != y));
+                self.of_terms(None, differ, |s| s / cols as f64)
+            }
             Metric::Hamming => self.of_rows(|u, v| {
                 let total = w.map_or(u.len() as f64, |w| w.iter().fold(0.0, |s, w| s + w));
                 sum(u, v, w, |x, y| f64::from(u8::from(x != y))) / total
             }),
+            Metric::Jaccard if w.is_none() => self.of_folds(
+                self.a,
+                self.b.unwrap_or(self.a),
+                |[num, den], x, y| {
+                    let (x, y) = (x != 0.0, y != 0.0);
+                    [
+                        num + f64::from(u8::from(x != y)),
+                        den + f64::from(u8::from(x | y)),
+                    ]
+                },
+                |_, _, [num, den]| if den == 0.0 { 0.0 } else { num / den },
+            ),
             Metric::Jaccard => self.of_rows(|u, v| {
                 let [_, tf, ft, tt] = count(u, v, w);
                 let (num, den) = (tf + ft, tt + tf + ft);
@@ -464,8 +507,20 @@ impl Distances<'_> {
         }
     }
 
+    fn chebyshev(&self, w: Option<&[f64]>) -> Result<Array> {
+        if w.is_some() {
+            return self.of_rows(|u, v| chebyshev(u, v, w));
+        }
+        let b = self.b.unwrap_or(self.a);
+        let larger = |[max]: [f64; 1], x: f64, y: f64| {
+            let d = (x - y).abs();
+            [if d > max { d } else { max }]
+        };
+        self.of_folds(self.a, b, larger, |_, _, [max]| max)
+    }
+
     /// The cosine distance, and that of the rows without their means.
-    fn cosine(&self, metric: Metric, w: Option<&[f64]>) -> Result<Vec<f64>> {
+    fn cosine(&self, metric: Metric, w: Option<&[f64]>) -> Result<Array> {
         let centered = matches!(metric, Metric::Correlation);
         if let Some(w) = w {
             // As SciPy's function of two vectors.
@@ -603,6 +658,28 @@ pub fn squareform(x: &Array) -> Result<Array> {
     match *x.shape() {
         [len] => {
             let d = num_obs_y(len)?.max(1);
+            if let Some(x) = x.as_slice::<f64>() {
+                let mut square = Array::zeros(DType::F64, &[d, d], Order::C)?;
+                let out = square.as_mut_slice::<f64>().expect("a new array of f64");
+                let mut rest = x;
+                for (i, row) in out.chunks_exact_mut(d).enumerate() {
+                    let (above, more) = rest.split_at(d - 1 - i);
+                    row[i + 1..].copy_from_slice(above);
+                    rest = more;
+                }
+                // The other triangle in tiles, for the cache.
+                const TILE: usize = 16;
+                for top in (0..d).step_by(TILE) {
+                    for left in (0..=top).step_by(TILE) {
+                        for i in top..(top + TILE).min(d) {
+                            for j in left..(left + TILE).min(i) {
+                                out[i * d + j] = out[j * d + i];
+                            }
+                        }
+                    }
+                }
+                return Ok(square);
+            }
             // The diagonal takes the zero that is put after the elements.
             let zero = Array::zeros(x.dtype(), &[1], numers::Order::C)?;
             let all = numers::shape::concatenate(&[x, &zero], None)?;

@@ -63,6 +63,20 @@ impl Krogh {
             }
             let c = Rows::<T>::load(&self.c)?;
             let mut out = Rows::<T>::zeros(count, points.len() * c.width);
+            if count == 1 && c.width > 0 {
+                // Horner's scheme for some points at a time, which vectorizes.
+                let some = out.data.chunks_mut(1024 * c.width);
+                for (out, points) in some.zip(points.chunks(1024)) {
+                    for (i, xi) in self.xi.iter().enumerate().rev() {
+                        for (out, x) in out.chunks_exact_mut(c.width).zip(points) {
+                            for (d, &c) in out.iter_mut().zip(c.row(i)) {
+                                *d = scale(*d, x - xi) + c;
+                            }
+                        }
+                    }
+                }
+                return store(out.data, &shape);
+            }
             let mut d = vec![<T as Field>::zero(); count];
             for (p, x) in points.iter().enumerate() {
                 for j in 0..c.width {
