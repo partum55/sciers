@@ -31,6 +31,7 @@ All notable changes to this project will be documented in this file.
 - `signal.lfilter` with a single coefficient in `a`: a NaN or an infinity in the signal no longer spoils all of the output after it,
   as in SciPy.
 - `stats.argus.var` for `chi` over 20 had lost up to 12 digits.
+- `linalg.blas`: `sbmv`, `hbmv`, `tbmv` and `tbsv` of a band matrix without rows raise an error, not a panic.
 - Small factorizations inside `linalg.qz`, `ordqz`, `solve_continuous_are`, `sparse.linalg.eigsh`, `gmres` and `optimize.minimize`
   (`COBYLA`, `COBYQA`) ran on a second pool of threads, which `SCIERS_NUM_THREADS` did not limit and which a process has not after `fork`.
 
