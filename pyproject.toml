@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "sciers"
-version = "0.5.2"
+version = "0.5.3"
 description = "SciPy for Python, written in Rust on top of numers.Array"
 readme = "README.md"
 license = "MIT"

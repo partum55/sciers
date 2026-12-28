@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-28
+
+sciers 0.5.3 is the second round of speed: decompositions, BLAS, `special`, image filters, splines and sparse arrays. It also
+corrects `hyp1f1`, `hyp2f1` and the tails of `vonmises.cdf`.
+
 ### Changed
 
 - `linalg`: `schur` of large real matrices works with many shifts at a time, `cholesky` in place, `ldl` in blocks; they, `expm`,
