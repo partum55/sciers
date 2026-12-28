@@ -378,3 +378,86 @@ def test_constant_around_booleans():
     want = theirs.map_coordinates(x, at, output="f8", mode="grid-constant", cval=2)
     got = np.asarray(ours.map_coordinates(x, at, output="f8", mode="grid-constant", cval=2))
     np.testing.assert_allclose(got, want, atol=1e-12)
+
+
+# Large enough for the threads, and for each way to share out the lines.
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.uint8, np.int16])
+@pytest.mark.parametrize("shape", [(40_003,), (211, 197), (3, 129, 101), (37, 41, 29)])
+@pytest.mark.parametrize("mode", ["reflect", "constant", "wrap"])
+def test_large_filters_of_one_axis(dtype, shape, mode):
+    x = image(shape, dtype)
+    for axis in range(len(shape)):
+        for name, arg in (("maximum_filter1d", 5), ("minimum_filter1d", 4), ("maximum_filter1d", 23),
+                          ("uniform_filter1d", 6), ("correlate1d", [1.0, 2.5, -0.5])):
+            for origin in (0, -1):
+                args = {"axis": axis, "mode": mode, "cval": 3.5, "origin": origin}
+                same(getattr(ours, name)(x, arg, **args), getattr(theirs, name)(x, arg, **args), 1e-12, 1e-9)
+        for order in (2, 3):
+            a, b = (f.spline_filter1d(x, order, axis, np.float64) for f in (ours, theirs))
+            same(a, b, 1e-12, 1e-11)
+
+
+@pytest.mark.parametrize("size", [2, 5, 8, 9, 40])
+def test_extremes_of_ties_and_nan(size):
+    x = rng.integers(-1, 2, 300) * 0.0  # zeros of both signs
+    x[100:200] = rng.integers(0, 3, 100)
+    y = np.where(rng.random(300) < 0.02, np.nan, x)
+    for v in (x, y, x.reshape(20, 15), y.reshape(20, 15)):
+        for name in ("maximum_filter1d", "minimum_filter1d"):
+            a, b = np.asarray(getattr(ours, name)(v, size, axis=0)), getattr(theirs, name)(v, size, axis=0)
+            same(a, b)
+            assert (np.signbit(a) == np.signbit(b)).all()
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.uint8])
+def test_large_windows_and_transforms(dtype):
+    x, footprint = image((211, 197), dtype), rng.random((3, 5)) < 0.6
+    same(ours.maximum_filter(x, footprint=footprint), theirs.maximum_filter(x, footprint=footprint))
+    same(ours.correlate(x, footprint * 1.5), theirs.correlate(x, footprint * 1.5), 1e-6)
+    same(ours.median_filter(x, footprint=footprint), theirs.median_filter(x, footprint=footprint))
+    for mode in MODES:
+        for order in (0, 1, 3):
+            args = {"order": order, "mode": mode, "cval": 2.5, "output": np.float64}
+            same(ours.rotate(x, 31.0, **args), theirs.rotate(x, 31.0, **args), 1e-11, 1e-10)
+            same(ours.shift(x, (1.0, -2.0), **args), theirs.shift(x, (1.0, -2.0), **args), 1e-11, 1e-10)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.int64, np.uint64])
+@pytest.mark.parametrize("scale", [1, 10**7])
+def test_values_far_apart_and_close(dtype, scale):
+    labels = rng.integers(-3 * (np.dtype(dtype).kind == "i"), 6, (6, 7, 5)) * (scale if np.dtype(dtype).itemsize == 8 else 1)
+    labels = labels.astype(dtype)
+    for ignore in (None, scale if labels.max() > 100 else 1, 99):
+        a, b = ours.value_indices(labels, ignore_value=ignore), theirs.value_indices(labels, ignore_value=ignore)
+        assert list(map(int, a)) == list(map(int, b))
+        same(list(a.values()), list(b.values()))
+    x = image(labels.shape)
+    for index in (np.unique(labels), np.array([4, 0, 4, 99, 1]), np.array([], dtype=int), 1):
+        for name in ("sum_labels", "variance", "mean"):
+            with warnings.catch_warnings(), np.errstate(all="ignore"):
+                warnings.simplefilter("ignore")
+                a, b = (np.asarray(getattr(f, name)(x, labels, index)) for f in (ours, theirs))
+            np.testing.assert_allclose(a, b, rtol=1e-11)
+
+
+def test_objects():
+    for shape in ((), (0,), (7,), (4, 5), (3, 4, 5), (3, 0, 2)):
+        labels = rng.integers(-1, 7, shape)
+        if labels.size:
+            assert ours.find_objects(labels) == theirs.find_objects(labels)
+        assert ours.find_objects(labels, 3) == theirs.find_objects(labels, 3)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int16])
+def test_histogram_bins(dtype):
+    x = image((60, 50), dtype)
+    for low, high in ((-3, 80), (0.1, 0.7), (5, 5), (7, 3)):
+        found = []
+        for f in (ours, theirs):
+            try:
+                found.append(np.asarray(f.histogram(x, low, high, 7)))
+            except ValueError:
+                found.append(None)
+        assert (found[0] is None) == (found[1] is None)
+        if found[0] is not None:
+            np.testing.assert_array_equal(*found)
