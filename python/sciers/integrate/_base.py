@@ -294,7 +294,6 @@ def _quad(func, a, b, args, full_output, epsabs, epsrel, limit, points, weight, 
     a, b, limit = float(a), float(b), int(limit)
     if points is not None:
         points = [float(p) for p in points]
-    f = (lambda x: func(x, *args)) if args else func
     waves = weight is not None and weight[0] in ("cos", "sin")
     moments = []
     if waves and maxp1 < 1:
@@ -306,7 +305,7 @@ def _quad(func, a, b, args, full_output, epsabs, epsrel, limit, points, weight, 
         moments = known[:, :max(int(wopts[0]), 0)].T.tolist()
     if a == b:
         weight = None
-    r = _integrate.quad(f, a, b, epsabs, epsrel, max(limit, 0), points, weight, max(int(limlst), 0), moments)
+    r = _integrate.quad(func, a, b, epsabs, epsrel, max(limit, 0), points, weight, max(int(limlst), 0), moments, args)
     cycles = r["cycles"]
     value, error, status = r["value"], r["error"], r["status"]
     details = ()
