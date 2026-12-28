@@ -371,5 +371,20 @@ def test_hyp2f1_where_terms_cancel():
     assert float(so.hyp2f1(6.3627, 3.7559, 11.028, 0.82726)) == pytest.approx(19.342772460911664, rel=2e-14)
 
 
+def test_hyp2f1_where_the_series_cancels_too():
+    # mpmath's.
+    for a, b, c, z, value in [
+        (16.25, 4.25, 2.5, (0.4931034482758623 - 0.7965517241379311j), (38.41207903409937 - 30.510151276075792j)),
+        (
+            8.0,
+            1.0272592605282642,
+            -7.949900487447654,
+            (0.4931034482758623 - 0.7965517241379311j),
+            (1679024.1647997478 - 2748129.775857212j),
+        ),
+    ]:
+        assert abs(complex(so.hyp2f1(a, b, c, z)) - value) <= 1e-13 * abs(value)
+
+
 def test_hyp2f1_of_vast_numbers():
     assert float(so.hyp2f1(-3.0, 2e300, 1e300, -5e9)) == pytest.approx(1.0000000003e30, rel=1e-14)

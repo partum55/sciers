@@ -808,10 +808,11 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
             best = found;
         }
     }
-    // Slow, but with all its digits where the two terms about 1 cancel.
+    // Slow, but with all its digits where the two terms about 1 cancel. Where it has lost some too,
+    // the path below is better, if that is what is left.
     if best.1 > 1e-14 && (0.75..0.97).contains(&z.norm()) {
         let found = hyp2f1_series(a, b, c, z);
-        if found.1 < best.1 {
+        if found.1 <= 1e-14 || found.1 < best.1 && best.1 < 1e-9 {
             best = found;
         }
     }
