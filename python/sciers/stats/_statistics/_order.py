@@ -138,9 +138,13 @@ def percentileofscore(a, score, kind="rank", nan_policy="propagate"):
     else:
         if kind not in ("rank", "strict", "weak", "mean"):
             raise ValueError("kind can only be 'rank', 'strict', 'weak' or 'mean'")
-        a = _nm.sort(a)
-        left = _nm.asarray(_nm.searchsorted(a, score, side="left"))
-        right = _nm.asarray(_nm.searchsorted(a, score, side="right"))
+        if score.size == 1:  # counting takes less than sorting
+            left = _nm.full(score.shape, _nm.count_nonzero(a < score))
+            right = _nm.full(score.shape, _nm.count_nonzero(a <= score))
+        else:
+            a = _nm.sort(a)
+            left = _nm.asarray(_nm.searchsorted(a, score, side="left"))
+            right = _nm.asarray(_nm.searchsorted(a, score, side="right"))
         if kind == "rank":
             out = (left + right + (left < right)) * (50.0 / n)
         elif kind == "strict":

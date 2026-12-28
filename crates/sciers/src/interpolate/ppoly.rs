@@ -310,15 +310,26 @@ impl PPoly {
     /// Where the polynomials take the value `y`, for each of them in turn. A piece that is `y`
     /// throughout gives its left end and NaN. With `discontinuity`, jumps across `y` count.
     pub fn solve(&self, y: f64, discontinuity: bool, extrapolate: bool) -> Result<Vec<Vec<f64>>> {
+        self.solve_first(y, discontinuity, extrapolate, usize::MAX)
+    }
+
+    /// [`solve`](Self::solve), but only until there are `enough` places for each polynomial.
+    pub fn solve_first(
+        &self,
+        y: f64,
+        discontinuity: bool,
+        extrapolate: bool,
+        enough: usize,
+    ) -> Result<Vec<Vec<f64>>> {
         if self.basis == Basis::Bernstein {
-            return self.to_power()?.solve(y, discontinuity, extrapolate);
+            return (self.to_power()?).solve_first(y, discontinuity, extrapolate, enough);
         }
         if is_complex(&self.c)? {
             return Err(value("Root finding is only for real-valued polynomials"));
         }
         let p = self.pieces::<f64>()?;
         (0..p.width)
-            .map(|j| roots(&p, y, j, discontinuity, extrapolate))
+            .map(|j| roots(&p, y, j, discontinuity, extrapolate, enough))
             .collect()
     }
 }
@@ -329,12 +340,16 @@ fn roots(
     j: usize,
     discontinuity: bool,
     extrapolate: bool,
+    enough: usize,
 ) -> Result<Vec<f64>> {
     let mut out: Vec<f64> = Vec::new();
     let mut last = f64::NAN;
     let up = p.ascending();
     let not_before = |r: f64, x: f64| if up { r >= x } else { r <= x };
     for i in 0..p.m {
+        if out.len() >= enough {
+            break;
+        }
         if discontinuity && i > 0 {
             let before = p.polynomial(p.x[i] - p.x[i - 1], i - 1, j, 0) - y;
             let after = p.polynomial(0.0, i, j, 0) - y;

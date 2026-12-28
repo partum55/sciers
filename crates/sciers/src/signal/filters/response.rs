@@ -8,7 +8,7 @@ use numers::poly;
 use numers::{Array, DType, Result};
 
 use super::{cast, complex, precision_of, product, value, vector};
-use crate::field::{Field, load, store};
+use crate::field::{Field, lend, store};
 
 fn result(h: Vec<c64>, shape: &[usize], single: bool) -> Result<Array> {
     cast(&store::<c64>(h, shape)?, single)
@@ -31,7 +31,7 @@ pub fn freqz(b: &Array, a: &Array, w: &Array) -> Result<Array> {
         shape = numers::broadcast_shapes(&c.shape()[1..], &shape)?.to_vec();
     }
     let size: usize = shape.iter().product();
-    let w = load::<c64>(w, &shape)?;
+    let w = lend::<c64>(w, &shape)?;
     let x: Vec<c64> = w.iter().map(|w| (c64::new(0.0, -1.0) * w).exp()).collect();
     let evaluate = |c: &Array| -> Result<Vec<c64>> {
         let m = c.shape()[0];
@@ -39,7 +39,7 @@ pub fn freqz(b: &Array, a: &Array, w: &Array) -> Result<Array> {
         to.splice(0..0, [m]);
         to.extend_from_slice(&c.shape()[1..]);
         let spread = c.copy(Order::C).reshape(&to).expect("contiguous");
-        let c = load::<c64>(&spread, &[&[m], &shape[..]].concat())?;
+        let c = lend::<c64>(&spread, &[&[m], &shape[..]].concat())?;
         let mut out = vec![c64::new(0.0, 0.0); size];
         for i in (0..m).rev() {
             for (j, out) in out.iter_mut().enumerate() {
@@ -104,7 +104,7 @@ pub fn group_delay(b: &Array, a: &Array, w: &Array) -> Result<GroupDelay> {
     let reversed: Vec<c64> = a.iter().rev().map(|a| a.conj()).collect();
     let c = product(&b, &reversed);
     let (mut delay, mut singular, mut near_singular) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, w) in load::<f64>(w, w.shape())?.into_iter().enumerate() {
+    for (i, w) in lend::<f64>(w, w.shape())?.iter().enumerate() {
         let z = c64::new(0.0, -w).exp();
         let (mut num, mut den) = (c64::new(0.0, 0.0), c64::new(0.0, 0.0));
         for (j, &c) in c.iter().enumerate().rev() {

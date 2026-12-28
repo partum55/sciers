@@ -5,6 +5,8 @@
 
 use numers::{Array, DType, Error, Result};
 
+use crate::field::lend;
+
 use super::{Neighbors, invalid, load_bool, strides};
 
 /// Numbers the connected regions of the nonzero elements from 1, in the order of their first
@@ -163,6 +165,9 @@ pub fn value_indices(input: &Array, ignore: Option<i128>) -> Result<(Array, Vec<
 /// order.
 pub fn label_positions(labels: &Array, index: &Array) -> Result<Vec<Vec<usize>>> {
     let float = labels.dtype().is_float() || index.dtype().is_float();
+    if !float && ![labels.dtype(), index.dtype()].contains(&DType::U64) {
+        return Ok(positions_of(&integers(labels)?, &integers(index)?));
+    }
     let read = |a: &Array| -> Result<Vec<i128>> {
         if float {
             keys(&a.astype(DType::F64)?)
@@ -170,20 +175,39 @@ pub fn label_positions(labels: &Array, index: &Array) -> Result<Vec<Vec<usize>>>
             keys(a)
         }
     };
-    let (labels, index) = (read(labels)?, read(index)?);
-    let mut distinct = index.clone();
+    Ok(positions_of(&read(labels)?, &read(index)?))
+}
+
+fn positions_of<K: Copy + Ord + Into<i128>>(labels: &[K], index: &[K]) -> Vec<Vec<usize>> {
+    let mut distinct = index.to_vec();
     distinct.sort_unstable();
     distinct.dedup();
     let mut positions = vec![Vec::new(); distinct.len()];
-    for (i, label) in labels.iter().enumerate() {
-        if let Ok(k) = distinct.binary_search(label) {
-            positions[k].push(i);
+    // The place of each value among the distinct ones, by a table if they lie close together.
+    let low = distinct.first().map_or(0, |&low| low.into());
+    let span = distinct.last().map_or(0, |&high| high.into() - low + 1);
+    if span <= 1000 + labels.len() as i128 {
+        let mut table = vec![usize::MAX; span as usize];
+        for (k, &x) in distinct.iter().enumerate() {
+            table[(x.into() - low) as usize] = k;
+        }
+        for (i, &label) in labels.iter().enumerate() {
+            let place = usize::try_from(label.into().wrapping_sub(low)).ok();
+            if let Some(p) = place.and_then(|p| positions.get_mut(*table.get(p)?)) {
+                p.push(i);
+            }
+        }
+    } else {
+        for (i, label) in labels.iter().enumerate() {
+            if let Ok(k) = distinct.binary_search(label) {
+                positions[k].push(i);
+            }
         }
     }
-    Ok(index
+    index
         .iter()
         .map(|x| positions[distinct.binary_search(x).expect("its own value")].clone())
-        .collect())
+        .collect()
 }
 
 /// The number, the sum and the sum of squared distances from the mean of the elements of each
@@ -195,7 +219,7 @@ pub fn grouped_sums(
     if input.dtype().is_complex() {
         return Err(Error::Type("Complex type not supported".into()));
     }
-    let x = floats(input)?;
+    let x = lend::<f64>(input, input.shape())?;
     let count: Vec<usize> = groups.iter().map(Vec::len).collect();
     let sum: Vec<f64> = groups
         .iter()
@@ -228,13 +252,21 @@ pub fn grouped_order(input: &Array, groups: &[Vec<usize>]) -> Result<Vec<Option<
     Ok(groups
         .iter()
         .map(|group| {
-            let mut sorted = group.clone();
-            sorted.sort_by_key(|&i| key[i]);
-            let n = sorted.len();
-            (n > 0).then(|| Order {
-                min: sorted[0],
-                max: sorted[n - 1],
-                median: (sorted[(n - 1) / 2], sorted[n / 2]),
+            // As in the sorted group, where equal elements keep their order.
+            let by = |i: &usize| (key[*i], *i);
+            let mut rest = group.clone();
+            let n = rest.len();
+            (n > 0).then(|| {
+                let (lower, &mut high, _) = rest.select_nth_unstable_by_key(n / 2, by);
+                let low = match n % 2 {
+                    0 => lower.iter().copied().max_by_key(by).unwrap_or(high),
+                    _ => high,
+                };
+                Order {
+                    min: group.iter().copied().min_by_key(by).unwrap_or(high),
+                    max: group.iter().copied().max_by_key(by).unwrap_or(high),
+                    median: (low, high),
+                }
             })
         })
         .collect())

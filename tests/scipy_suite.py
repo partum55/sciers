@@ -8,7 +8,7 @@ listed in scipy_suite_known.txt are known differences.
     python tests/scipy_suite.py [--write-known] [module ...]      e.g. linalg/test_basic optimize/test_zeros
     python tests/scipy_suite.py --progress                        all modules of SciPy, into PROGRESS.md
 
-Needs pytest and pytest-timeout next to scipy.
+Needs pytest, pytest-timeout and hypothesis next to scipy.
 """
 
 import collections
@@ -25,6 +25,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
+import hypothesis  # noqa: F401  # without it whole files of SciPy are not collected, and count as nothing
 import scipy
 
 HERE = pathlib.Path(__file__).parent

@@ -6,9 +6,12 @@ use super::order;
 use super::reduce::{INSIDE, OUTSIDE, PRECISION, SMALL, Statistic, TOO_BIG};
 use crate::special;
 
-/// The pairwise sum of `n` terms, as NumPy adds.
-pub(crate) fn sum_by(n: usize, f: &impl Fn(usize) -> f64) -> f64 {
-    fn part(a: usize, n: usize, f: &impl Fn(usize) -> f64) -> f64 {
+/// The pairwise sum of `n` terms, as NumPy adds. On a thread of the pool the others help, which
+/// changes nothing in the sum.
+pub(crate) fn sum_by(n: usize, f: &(impl Fn(usize) -> f64 + Sync)) -> f64 {
+    /// From this many terms on they are shared.
+    const SHARED: usize = 1 << 14;
+    fn part(a: usize, n: usize, f: &(impl Fn(usize) -> f64 + Sync)) -> f64 {
         if n < 8 {
             return (a..a + n).fold(0.0, |s, i| s + f(i));
         }
@@ -23,6 +26,10 @@ pub(crate) fn sum_by(n: usize, f: &impl Fn(usize) -> f64) -> f64 {
             return (a + n - n % 8..a + n).fold(s, |s, i| s + f(i));
         }
         let half = n / 2 - (n / 2) % 8;
+        if n >= SHARED && rayon::current_thread_index().is_some() {
+            let (x, y) = rayon::join(|| part(a, half, f), || part(a + half, n - half, f));
+            return x + y;
+        }
         part(a, half, f) + part(a + half, n - half, f)
     }
     part(0, n, f)
@@ -37,7 +44,7 @@ pub(crate) fn mean(x: &[f64]) -> f64 {
 }
 
 /// The mean of `f` of the values, weighted if there are weights.
-fn mean_of(x: &[f64], weights: Option<&[f64]>, f: impl Fn(f64) -> f64) -> f64 {
+fn mean_of(x: &[f64], weights: Option<&[f64]>, f: impl Fn(f64) -> f64 + Sync) -> f64 {
     match weights {
         None => sum_by(x.len(), &|i| f(x[i])) / x.len() as f64,
         Some(w) => sum_by(x.len(), &|i| f(x[i]) * w[i]) / sum(w),
@@ -87,7 +94,7 @@ pub(crate) fn variance(x: &[f64], ddof: f64) -> f64 {
 }
 
 /// The logarithm of the sum of the exponentials of `n` numbers.
-pub(crate) fn logsum(n: usize, f: impl Fn(usize) -> f64) -> f64 {
+pub(crate) fn logsum(n: usize, f: impl Fn(usize) -> f64 + Sync) -> f64 {
     let top = (0..n).fold(f64::NEG_INFINITY, |m, i| {
         let v = f(i);
         if v > m || v.is_nan() { v } else { m }
@@ -99,7 +106,7 @@ pub(crate) fn logsum(n: usize, f: impl Fn(usize) -> f64) -> f64 {
 }
 
 /// The logarithm of the variance of the exponentials of `f`.
-fn log_var(n: usize, f: impl Fn(usize) -> f64) -> f64 {
+fn log_var(n: usize, f: impl Fn(usize) -> f64 + Sync) -> f64 {
     let size = (n as f64).ln();
     let log_mean = logsum(n, &f) - size;
     let spread = |i| {

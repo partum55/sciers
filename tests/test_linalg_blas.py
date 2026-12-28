@@ -256,6 +256,13 @@ def test_checks():
     with pytest.raises(OverflowError):
         ours.ddot([1.0], [1.0], incx=2**70)
 
+    # A band matrix without rows, not even the diagonal.
+    empty, x = np.zeros((0, 3)), np.ones(3)
+    for call in (lambda: ours.dsbmv(0, 1.0, empty, x), lambda: ours.zhbmv(0, 1.0, empty, x),
+                 lambda: ours.dtbmv(0, empty, x), lambda: ours.dtbsv(0, empty, x)):
+        with pytest.raises(ours.error, match="failed for .* argument a"):
+            call()
+
 
 def test_what_is_not_read():
     """NaNs where nothing should look."""

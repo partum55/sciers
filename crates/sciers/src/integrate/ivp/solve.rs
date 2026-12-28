@@ -7,7 +7,7 @@ use super::dense::{DenseOutput, OdeSolution};
 use super::solver::{
     Counts, Jacobian, Method, OdeFn, OdeSolver, SolverStatus, StepOptions, System,
 };
-use crate::field::{Field, load, store};
+use crate::field::{Field, lend, store};
 use crate::integrate::value;
 use crate::optimize::{RootOptions, brentq};
 
@@ -78,7 +78,7 @@ fn beside(parts: &[Array], n: usize, complex: bool) -> Result<Array> {
         for p in parts {
             let k = p.shape().get(1).copied().unwrap_or(1);
             width += k;
-            loaded.push((k, load::<T>(p, p.shape())?));
+            loaded.push((k, lend::<T>(p, p.shape())?));
         }
         let mut out = Vec::with_capacity(n * width);
         for i in 0..n {

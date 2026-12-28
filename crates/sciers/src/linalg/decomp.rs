@@ -13,7 +13,7 @@ use numers::{Array, Error, Result, broadcast_shapes};
 
 use super::factor::{Trans, cholesky, mirrored, solve_triangular};
 use super::{index, index_array, matrices, shape_text, square};
-use crate::field::{Field, load, owned, push, store, view, with_field, work_dtype};
+use crate::field::{Field, lend, owned, push, store, view, with_field, work_dtype};
 use crate::par;
 
 fn no_convergence(what: &str) -> Error {
@@ -93,7 +93,7 @@ pub fn qr_with(a: &Array, options: QrOptions) -> Result<Qr> {
     let rows = if options.economic { k } else { m };
     let count: usize = batch.iter().product();
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut q, mut r, mut p) = (Vec::new(), Vec::new(), Vec::new());
         par::with(k, |par| {
             for i in 0..count {
@@ -294,7 +294,7 @@ pub fn svd(a: &Array, full_matrices: bool) -> Result<(Array, Array, Array)> {
     };
     let count: usize = batch.iter().product();
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut u, mut s, mut vh) = (Vec::new(), Vec::new(), Vec::new());
         par::with(k, |par| {
             (0..count).try_for_each(|i| {
@@ -319,7 +319,7 @@ pub fn svdvals(a: &Array) -> Result<Array> {
     let (batch, m, n) = matrices(a)?;
     let count: usize = batch.iter().product();
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let mut s = Vec::new();
         par::with(m.min(n), |par| {
             (0..count).try_for_each(|i| {
@@ -462,8 +462,8 @@ pub fn eigh_with(a: &Array, b: Option<&Array>, options: EighOptions) -> Result<E
     let shape = [&batch[..], &[n, n]].concat();
     let inputs: Vec<&Array> = [Some(a), b].into_iter().flatten().collect();
     with_field!(work_dtype(&inputs)?, T => {
-        let av = load::<T>(a, &shape)?;
-        let bv = b.map(|b| load::<T>(b, &shape)).transpose()?;
+        let av = lend::<T>(a, &shape)?;
+        let bv = b.map(|b| lend::<T>(b, &shape)).transpose()?;
         let (mut w, mut v) = (Vec::new(), Vec::new());
         let mut kept = SameCount::default();
         par::with(n, |par| {
@@ -596,7 +596,7 @@ pub fn eig(a: &Array, left: bool, right: bool) -> Result<Eig> {
     let (batch, n) = square(a)?;
     with_field!(work_dtype(&[a])?, T => {
         type C = <T as Field>::Complexified;
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut w, mut vl, mut vr) = (Vec::new(), Vec::<C>::new(), Vec::<C>::new());
         let fail = || no_convergence("Eigenvalues");
         par::with(n, |par| {
@@ -686,8 +686,8 @@ pub fn lstsq(a: &Array, b: &Array, cond: Option<f64>) -> Result<Lstsq> {
     let with = |core: &[usize]| [&batch[..], core].concat();
     let columns: &[usize] = if vector { &[] } else { &[nrhs] };
     with_field!(work_dtype(&[a, b])?, T => {
-        let av = load::<T>(a, &with(&[m, n]))?;
-        let bv = load::<T>(b, &[&with(&[m])[..], columns].concat())?;
+        let av = lend::<T>(a, &with(&[m, n]))?;
+        let bv = lend::<T>(b, &[&with(&[m])[..], columns].concat())?;
         let cond = cond.unwrap_or(2.0 * T::EPS);
         let (mut x, mut residuals) = (Vec::<T>::new(), Vec::<T>::new());
         let (mut rank, mut s) = (Vec::new(), Vec::new());
@@ -782,7 +782,7 @@ pub fn pinv(a: &Array, atol: Option<f64>, rtol: Option<f64>) -> Result<(Array, A
     let count: usize = batch.iter().product();
     with_field!(work_dtype(&[a])?, T => {
         cutoff::<T>(0.0, 0, atol, rtol)?;
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut out, mut rank) = (Vec::new(), Vec::new());
         par::with(m.min(n), |par| {
             (0..count).try_for_each(|i| {
@@ -810,7 +810,7 @@ pub fn pinvh(
     let (batch, n) = square(a)?;
     with_field!(work_dtype(&[a])?, T => {
         cutoff::<T>(0.0, 0, atol, rtol)?;
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut out, mut rank) = (Vec::new(), Vec::new());
         par::with(n, |par| {
             av.chunks_exact((n * n).max(1)).try_for_each(|a| {
@@ -841,7 +841,7 @@ fn basis(a: &Array, rcond: Option<f64>, null: bool) -> Result<Array> {
         (m, Vectors::Thin)
     };
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let mut out = Vec::new();
         let mut columns = SameCount::default();
         par::with(m.min(n), |par| {

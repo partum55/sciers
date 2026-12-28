@@ -1,11 +1,15 @@
 //! Spline interpolation and the geometric transforms, after `ni_interpolation.c` and
 //! `ni_splines.c` of SciPy.
 
+use std::borrow::Cow;
+
 use faer::Par;
 use numers::{Array, DType, Error, Order, Result};
 use rayon::prelude::*;
 
+use super::filters::{WIDTH, one_by_one};
 use super::{Boundary, Mode, cast, check_axis, lines, load, step, strides, wrap};
+use crate::par::simd;
 
 /// The elements that are added around an array before its spline filter in the modes that
 /// continue it by itself.
@@ -56,14 +60,20 @@ fn poles(order: usize) -> &'static [f64] {
     }
 }
 
-/// Turns the values of a line, of more than one element, into the coefficients of the spline
-/// through them.
-fn filter_line(c: &mut [f64], poles: &[f64], mode: Mode) {
+#[inline(always)]
+fn each<const W: usize>(f: impl FnMut(usize)) {
+    (0..W).for_each(f);
+}
+
+/// Turns the values of `W` lines side by side, of more than one element, into the coefficients of
+/// the splines through them.
+fn filter_lines<const W: usize>(c: &mut [[f64; W]], poles: &[f64], mode: Mode) {
     let n = c.len();
+
     let gain: f64 = poles
         .iter()
         .fold(1.0, |g, &z| g * (1.0 - z) * (1.0 - 1.0 / z));
-    for x in c.iter_mut() {
+    for x in c.as_flattened_mut() {
         *x *= gain;
     }
     for &z in poles {
@@ -72,68 +82,78 @@ fn filter_line(c: &mut [f64], poles: &[f64], mode: Mode) {
         match mode {
             Mode::GridWrap => {
                 for i in 1..n {
-                    c[0] += power * c[n - i];
+                    each::<W>(|k| c[0][k] += power * c[n - i][k]);
                     power *= z;
                 }
-                c[0] /= 1.0 - power;
+                each::<W>(|k| c[0][k] /= 1.0 - power);
             }
             Mode::Nearest | Mode::Reflect => {
                 let z_n = z.powf(n as f64);
-                let mut sum = c[0] + z_n * c[n - 1];
+                let mut sum = [0.0; W];
+                each::<W>(|k| sum[k] = c[0][k] + z_n * c[n - 1][k]);
                 for i in 1..n {
-                    sum += power * (c[i] + z_n * c[n - 1 - i]);
+                    each::<W>(|k| sum[k] += power * (c[i][k] + z_n * c[n - 1 - i][k]));
                     power *= z;
                 }
-                c[0] += sum * z / (1.0 - z_n * z_n);
+                each::<W>(|k| c[0][k] += sum[k] * z / (1.0 - z_n * z_n));
             }
             _ => {
                 let z_n_1 = z.powf((n - 1) as f64);
-                c[0] += z_n_1 * c[n - 1];
+                each::<W>(|k| c[0][k] += z_n_1 * c[n - 1][k]);
                 for i in 1..n - 1 {
-                    c[0] += power * (c[i] + z_n_1 * c[n - 1 - i]);
+                    each::<W>(|k| c[0][k] += power * (c[i][k] + z_n_1 * c[n - 1 - i][k]));
                     power *= z;
                 }
-                c[0] /= 1.0 - z_n_1 * z_n_1;
+                each::<W>(|k| c[0][k] /= 1.0 - z_n_1 * z_n_1);
             }
         }
         for i in 1..n {
-            c[i] += z * c[i - 1];
+            each::<W>(|k| c[i][k] += z * c[i - 1][k]);
         }
         // The first value of the pass backward.
         match mode {
             Mode::GridWrap => {
                 let mut power = z;
                 for i in 0..n - 1 {
-                    c[n - 1] += power * c[i];
+                    each::<W>(|k| c[n - 1][k] += power * c[i][k]);
                     power *= z;
                 }
-                c[n - 1] *= z / (power - 1.0);
+                each::<W>(|k| c[n - 1][k] *= z / (power - 1.0));
             }
-            Mode::Nearest | Mode::Reflect => c[n - 1] *= z / (z - 1.0),
-            _ => c[n - 1] = (z * c[n - 2] + c[n - 1]) * z / (z * z - 1.0),
+            Mode::Nearest | Mode::Reflect => each::<W>(|k| c[n - 1][k] *= z / (z - 1.0)),
+            _ => each::<W>(|k| c[n - 1][k] = (z * c[n - 2][k] + c[n - 1][k]) * z / (z * z - 1.0)),
         }
         for i in (0..n - 1).rev() {
-            c[i] = z * (c[i + 1] - c[i]);
+            each::<W>(|k| c[i][k] = z * (c[i + 1][k] - c[i][k]));
         }
     }
 }
 
-fn filtered(
-    data: Vec<f64>,
+fn filtered<'a>(
+    data: Cow<'a, [f64]>,
     shape: &[usize],
     axis: usize,
     order: usize,
     mode: Mode,
-) -> Result<Vec<f64>> {
+) -> Result<Cow<'a, [f64]>> {
     if order < 2 || shape[axis] < 2 {
         return Ok(data);
     }
     let poles = poles(order);
-    lines(&data, shape, axis, (0, 0), Boundary::default(), |x, y| {
-        y.copy_from_slice(x);
-        filter_line(y, poles, mode);
-        Ok(())
-    })
+    let b = Boundary::default();
+    let out = lines(&data, shape, axis, (0, 0), b, WIDTH, |x, y, width| {
+        if width == WIDTH {
+            y.copy_from_slice(x);
+            simd(|| filter_lines::<WIDTH>(y.as_chunks_mut().0, poles, mode));
+            return Ok(());
+        }
+        one_by_one(x, y, width, |x, y| {
+            y.copy_from_slice(x);
+            filter_lines::<1>(y.as_chunks_mut().0, poles, mode);
+            Ok(())
+        })
+    })?;
+    Ok(Cow::Owned(out))
 }
 
 /// The coefficients of the splines through the values along `axis`. Orders 0 and 1 copy them.
@@ -148,7 +168,7 @@ pub fn spline_filter1d(
     let shape = input.shape();
     check_axis(axis, shape.len())?;
     cast(
-        filtered(load(input)?, shape, axis, order, mode)?,
+        filtered(load(input)?, shape, axis, order, mode)?.into_owned(),
         shape,
         output,
     )
@@ -163,10 +183,10 @@ pub fn spline_filter(input: &Array, order: usize, mode: Mode, output: DType) -> 
         data = filtered(data, shape, axis, order, mode)?;
         // As SciPy, each pass rounds to the type of the output.
         if order > 1 && output != DType::F64 {
-            data = load(&cast(data, shape, output)?)?;
+            data = Cow::Owned(load(&cast(data.into_owned(), shape, output)?)?.into_owned());
         }
     }
-    cast(data, shape, output)
+    cast(data.into_owned(), shape, output)
 }
 
 /// The coordinate inside `-1 ..= len` where the spline takes the value that it has at `x`.
@@ -288,7 +308,7 @@ macro_rules! data {
                 $(if let Some(a) = a.as_slice::<$t>() {
                     return Ok(Data::$dtype(a));
                 })*
-                load(a).map(Data::Own)
+                load(a).map(|a| Data::Own(a.into_owned()))
             }
         }
 
@@ -314,13 +334,31 @@ struct Spline<'a> {
     how: Interpolation,
 }
 
+/// The coefficients around a coordinate along one axis: how far each is from the first of the
+/// array, [`OUTSIDE`] for the constant, and its weight.
+#[derive(Clone, Copy, Default)]
+struct Around {
+    offsets: [usize; ORDER + 1],
+    weights: [f64; ORDER + 1],
+}
+
+const OUTSIDE: usize = usize::MAX;
+
 /// What one evaluation needs, kept from one to the next.
-#[derive(Default)]
 struct Scratch {
-    weights: Vec<[f64; ORDER + 1]>,
-    /// Where each element along each axis is; `None` for the constant.
-    offsets: Vec<[Option<usize>; ORDER + 1]>,
-    index: Vec<usize>,
+    /// For each axis.
+    around: Vec<Around>,
+    /// The weights along all axes but the last.
+    outer: Vec<f64>,
+}
+
+impl Scratch {
+    fn new(ndim: usize) -> Self {
+        Scratch {
+            around: vec![Around::default(); ndim],
+            outer: vec![1.0; ndim.saturating_sub(1)],
+        }
+    }
 }
 
 impl<'a> Spline<'a> {
@@ -359,7 +397,8 @@ impl<'a> Spline<'a> {
                     step(&mut index, &outer);
                     from.map_or(cval, |i| data[i])
                 })
-                .collect();
+                .collect::<Vec<f64>>()
+                .into();
             shape = outer;
         }
         for axis in 0..shape.len() {
@@ -367,7 +406,7 @@ impl<'a> Spline<'a> {
         }
         let strides = strides(&shape);
         Ok(Spline {
-            data: Data::Own(data),
+            data: Data::Own(data.into_owned()),
             shape,
             strides,
             padding,
@@ -375,92 +414,110 @@ impl<'a> Spline<'a> {
         })
     }
 
-    /// The value at the coordinates `at` of the input.
-    fn at(&self, at: &[f64], s: &mut Scratch) -> f64 {
-        #[allow(clippy::unnecessary_cast)] // for the slice of `f64`
-        let sum =
-            with_slice!(&self.data, data => self.sum(at, s, data.is_empty(), |i| data[i] as f64));
-        sum
-    }
-
-    /// The sum of the `coefficient`s around `at`, each times its weights.
-    #[inline(always)]
-    fn sum(
-        &self,
-        at: &[f64],
-        s: &mut Scratch,
-        empty: bool,
-        coefficient: impl Fn(usize) -> f64,
-    ) -> f64 {
-        let Interpolation {
-            order, mode, cval, ..
-        } = self.how;
+    /// The coefficients around `x` along axis `d` and their weights; none outside, where the value
+    /// is `cval`.
+    #[inline]
+    fn locate(&self, d: usize, x: f64) -> Option<Around> {
+        let Interpolation { order, mode, .. } = self.how;
         // Modes without a matching spline filter continue the coefficients as `Mirror` does.
         let inner = match mode {
             Mode::Constant | Mode::Wrap => Mode::Mirror,
             m => m,
         };
-        let ndim = self.shape.len();
-        s.weights.resize(ndim, [0.0; ORDER + 1]);
-        s.offsets.resize(ndim, [None; ORDER + 1]);
-        if empty {
-            return cval;
-        }
-        for d in 0..ndim {
-            let n = self.shape[d];
-            let mut x = at[d] + self.padding as f64;
-            let everywhere = matches!(mode, Mode::GridConstant | Mode::Nearest);
-            if !everywhere {
-                x = map_coordinate(x, n, mode);
-                if x <= -1.0 || x.is_nan() {
-                    return cval;
-                }
+        let n = self.shape[d];
+        let mut x = x + self.padding as f64;
+        let everywhere = matches!(mode, Mode::GridConstant | Mode::Nearest);
+        if !everywhere && !(0.0..=(n - 1) as f64).contains(&x) {
+            x = map_coordinate(x, n, mode);
+            if x <= -1.0 || x.is_nan() {
+                return None;
             }
-            let nearest = if order % 2 == 1 { x } else { x + 0.5 };
-            // As x86 converts for SciPy: NaN and what no integer holds are far below the array.
-            let whole = if nearest.abs() < 9e18 {
-                nearest.floor() as isize
+        }
+        let nearest = if order % 2 == 1 { x } else { x + 0.5 };
+        // As x86 converts for SciPy: NaN and what no integer holds are far below the array.
+        let whole = if nearest.abs() < 9e18 {
+            nearest.floor() as isize
+        } else {
+            isize::MIN
+        };
+        let start = whole.saturating_sub(order as isize / 2);
+        let mut around = Around::default();
+        let inside = start >= 0 && start < n.saturating_sub(order) as isize;
+        for (l, offset) in around.offsets[..=order].iter_mut().enumerate() {
+            if inside {
+                *offset = (start as usize + l) * self.strides[d];
+                continue;
+            }
+            let i = start.saturating_add(l as isize);
+            let i = if (0..n as isize).contains(&i) {
+                i as usize
+            } else if mode == Mode::GridConstant {
+                *offset = OUTSIDE;
+                continue;
             } else {
-                isize::MIN
+                let i = map_coordinate(i as f64, n, inner) as isize;
+                i.clamp(0, n as isize - 1) as usize
             };
-            let start = whole.saturating_sub(order as isize / 2);
-            for (l, offset) in s.offsets[d][..=order].iter_mut().enumerate() {
-                let i = start.saturating_add(l as isize);
-                let i = if (0..n as isize).contains(&i) {
-                    Some(i as usize)
-                } else if mode == Mode::GridConstant {
-                    None
-                } else {
-                    let i = map_coordinate(i as f64, n, inner) as isize;
-                    Some(i.clamp(0, n as isize - 1) as usize)
-                };
-                *offset = i.map(|i| i * self.strides[d]);
-            }
-            if order > 0 {
-                s.weights[d] = weights(x, order);
+            *offset = i * self.strides[d];
+        }
+        if order > 0 {
+            around.weights = weights(x, order);
+        }
+        Some(around)
+    }
+
+    /// The value at the coordinate of the input that `at` gives for each axis.
+    #[inline]
+    fn at(&self, at: impl Fn(usize) -> f64, s: &mut Scratch) -> f64 {
+        if self.shape.contains(&0) {
+            return self.how.cval;
+        }
+        for (d, place) in s.around.iter_mut().enumerate() {
+            match self.locate(d, at(d)) {
+                Some(a) => *place = a,
+                None => return self.how.cval,
             }
         }
-        s.index.clear();
-        s.index.resize(ndim, 0);
+        self.sum(s)
+    }
+
+    /// The sum of the coefficients around a point, each times its weights.
+    fn sum(&self, s: &mut Scratch) -> f64 {
+        #[allow(clippy::unnecessary_cast)] // for the slice of `f64`
+        let sum = with_slice!(&self.data, data => self.sum_of(s, |i| data[i] as f64));
+        sum
+    }
+
+    #[inline(always)]
+    fn sum_of(&self, s: &mut Scratch, coefficient: impl Fn(usize) -> f64) -> f64 {
+        let Interpolation { order, cval, .. } = self.how;
+        let Some((last, outer)) = s.around.split_last() else {
+            return coefficient(0);
+        };
         let mut total = 0.0;
-        for _ in 0..(order + 1).pow(ndim as u32) {
-            let mut from = Some(0);
-            for (offsets, &k) in s.offsets.iter().zip(&s.index) {
-                from = from.zip(offsets[k]).map(|(a, b)| a + b);
-            }
-            let mut x = from.map_or(cval, &coefficient);
-            if order > 0 {
-                for (w, &k) in s.weights.iter().zip(&s.index) {
-                    x *= w[k];
+        for i in 0..(order + 1).pow(outer.len() as u32) {
+            // The digits of `i` to the base `order + 1` are the places along the outer axes.
+            let (mut place, mut outside, mut rest) = (0, false, i);
+            for (a, w) in outer.iter().zip(&mut s.outer).rev() {
+                let k = rest % (order + 1);
+                rest /= order + 1;
+                match a.offsets[k] {
+                    OUTSIDE => outside = true,
+                    offset => place += offset,
                 }
+                *w = a.weights[k];
             }
-            total += x;
-            for k in s.index.iter_mut().rev() {
-                if *k < order {
-                    *k += 1;
-                    break;
+            for k in 0..=order {
+                let at = last.offsets[k];
+                let mut x = if outside || at == OUTSIDE {
+                    cval
+                } else {
+                    coefficient(place + at)
+                };
+                if order > 0 {
+                    x = s.outer.iter().fold(x, |x, w| x * w) * last.weights[k];
                 }
-                *k = 0;
+                total += x;
             }
         }
         total
@@ -487,22 +544,25 @@ fn rounded(mut x: f64, dtype: DType) -> f64 {
 /// The number of points in a part of the output that a thread takes at once.
 const PART: usize = 4096;
 
-/// The values of the spline at the points that `place` gives for each element of an output of
-/// `shape`, on threads for large ones.
+/// An output of `shape` whose elements are what `value` gives for their indices and their places
+/// in row-major order, on threads for large ones.
 fn evaluate(
     spline: &Spline<'_>,
     shape: &[usize],
     output: DType,
-    place: impl Fn(usize, &mut [f64]) + Sync,
+    value: impl Fn(&[usize], usize, &mut Scratch) -> f64 + Sync,
 ) -> Result<Array> {
     let n = shape.iter().product::<usize>();
     let mut values = vec![0.0; n];
     let part = |(p, values): (usize, &mut [f64])| {
-        let mut scratch = Scratch::default();
-        let mut at = vec![0.0; spline.shape.len()];
+        let mut scratch = Scratch::new(spline.shape.len());
+        let first = p * PART;
+        let mut index: Vec<usize> = (strides(shape).iter().zip(shape))
+            .map(|(&apart, &n)| first / apart % n)
+            .collect();
         for (i, v) in values.iter_mut().enumerate() {
-            place(p * PART + i, &mut at);
-            *v = rounded(spline.at(&at, &mut scratch), output);
+            *v = rounded(value(&index, first + i, &mut scratch), output);
+            step(&mut index, shape);
         }
     };
     // As many points as the elements of a matrix whose factorization is worth the threads.
@@ -529,10 +589,8 @@ pub fn map_coordinates(
     let at = load(coordinates)?;
     let n = at.len() / ndim;
     let spline = Spline::new(input, how)?;
-    evaluate(&spline, &shape[1..], output, |i, x| {
-        for (d, x) in x.iter_mut().enumerate() {
-            *x = at[d * n + i];
-        }
+    evaluate(&spline, &shape[1..], output, |_, i, s| {
+        spline.at(|d| at[d * n + i], s)
     })
 }
 
@@ -552,15 +610,12 @@ pub fn affine_transform(
         return Err(super::invalid("no proper affine matrix provided"));
     }
     let spline = Spline::new(input, how)?;
-    let apart = strides(shape);
-    evaluate(&spline, shape, output, |i, x| {
-        for (d, x) in x.iter_mut().enumerate() {
-            let mut sum = offset[d];
-            for (l, (&a, &n)) in apart.iter().zip(shape).enumerate() {
-                sum += (i / a % n) as f64 * matrix[d * out + l];
-            }
-            *x = sum;
-        }
+    evaluate(&spline, shape, output, |index, _, s| {
+        let place = |d: usize| {
+            let row = &matrix[d * out..][..out];
+            (index.iter().zip(row)).fold(offset[d], |sum, (&i, a)| sum + i as f64 * a)
+        };
+        spline.at(place, s)
     })
 }
 
@@ -583,16 +638,34 @@ pub fn zoom_shift(
         ));
     }
     let spline = Spline::new(input, how)?;
-    let apart = strides(shape);
-    evaluate(&spline, shape, output, |i, x| {
-        for (d, x) in x.iter_mut().enumerate() {
-            let k = (i / apart[d] % shape[d]) as f64 + shift[d];
-            *x = if grid_mode {
-                (k + 0.5) * zoom[d] - 0.5
-            } else {
-                k * zoom[d]
+    if spline.shape.contains(&0) {
+        return evaluate(&spline, shape, output, |_, _, _| how.cval);
+    }
+    // An axis does not depend on the others.
+    let places: Vec<Vec<Option<Around>>> = (0..ndim)
+        .map(|d| {
+            let place = |k| {
+                let k = k as f64 + shift[d];
+                spline.locate(
+                    d,
+                    if grid_mode {
+                        (k + 0.5) * zoom[d] - 0.5
+                    } else {
+                        k * zoom[d]
+                    },
+                )
             };
+            (0..shape[d]).map(place).collect()
+        })
+        .collect();
+    evaluate(&spline, shape, output, |index, _, s| {
+        for ((room, places), &k) in s.around.iter_mut().zip(&places).zip(index) {
+            match places[k] {
+                Some(a) => *room = a,
+                None => return how.cval,
+            }
         }
+        spline.sum(s)
     })
 }
 
@@ -608,13 +681,13 @@ pub fn geometric_transform(
     // A copy, as the function may write to the input.
     let input = input.copy(Order::C);
     let spline = Spline::new(&input, how)?;
-    let mut scratch = Scratch::default();
+    let mut scratch = Scratch::new(input.ndim());
     let mut index = vec![0; shape.len()];
     let mut at = vec![0.0; input.ndim()];
     let mut values = Vec::with_capacity(shape.iter().product());
     for _ in 0..shape.iter().product::<usize>() {
         mapping(&index, &mut at)?;
-        values.push(rounded(spline.at(&at, &mut scratch), output));
+        values.push(rounded(spline.at(|d| at[d], &mut scratch), output));
         step(&mut index, shape);
     }
     cast(values, shape, output)

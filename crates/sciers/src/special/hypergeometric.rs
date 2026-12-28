@@ -20,6 +20,7 @@ use super::{iv, jv};
 #[derive(Clone, Copy)]
 struct Dd(f64, f64);
 
+#[inline(always)]
 fn two_sum(a: f64, b: f64) -> Dd {
     let s = a + b;
     let v = s - a;
@@ -27,21 +28,25 @@ fn two_sum(a: f64, b: f64) -> Dd {
 }
 
 impl Dd {
+    #[inline(always)]
     fn add(self, o: Dd) -> Dd {
         let s = two_sum(self.0, o.0);
         two_sum(s.0, s.1 + self.1 + o.1)
     }
 
+    #[inline(always)]
     fn mul(self, o: Dd) -> Dd {
         let p = self.0 * o.0;
         let e = self.0.mul_add(o.0, -p) + self.0 * o.1 + self.1 * o.0;
         two_sum(p, e)
     }
 
+    #[inline(always)]
     fn times(self, x: f64) -> Dd {
         self.mul(Dd(x, 0.0))
     }
 
+    #[inline(always)]
     fn div(self, o: Dd) -> Dd {
         let q = self.0 / o.0;
         let r = self.add(o.times(-q));
@@ -60,14 +65,73 @@ struct Value {
 /// The most terms of a series.
 const TERMS: usize = 100_000;
 
+/// The terms after the `k`th, `term`, in plain numbers, for a sum of the size `size` next to which
+/// they are so small that their errors do not count. `None` if they grow above that again.
+#[inline(always)]
+fn small_terms<const COMPLEX: bool>(
+    num: &[f64],
+    den: &[f64],
+    z: c64,
+    k: f64,
+    term: (f64, f64),
+    size: f64,
+) -> Option<(f64, f64)> {
+    let (mut re, mut im) = term;
+    let (mut sum_re, mut sum_im) = (0.0, 0.0);
+    let mut k = k;
+    for _ in 0..TERMS {
+        k += 1.0;
+        let (mut up, mut down) = (1.0, k + 1.0);
+        for &a in num {
+            up *= a + k;
+        }
+        for &b in den {
+            down *= b + k;
+        }
+        let ratio = up / down;
+        if COMPLEX {
+            (re, im) = (
+                ratio * (re * z.re - im * z.im),
+                ratio * (re * z.im + im * z.re),
+            );
+        } else {
+            re *= ratio * z.re;
+        }
+        sum_re += re;
+        sum_im += im;
+        let m = re.abs() + im.abs();
+        if m <= 1e-19 * size {
+            return Some((sum_re, sum_im));
+        }
+        if !(m <= SMALL * size) {
+            break;
+        }
+    }
+    None
+}
+
+/// Of terms that are this small next to the sum, the last digits do not count.
+const SMALL: f64 = 1.5e-5;
+
 /// The series `sum_k prod (num)_k / prod (den)_k * z^k / k!`. It ends where a factor of `num`
 /// is 0; a factor of `den` must not be 0 before that.
 fn series(num: &[f64], den: &[f64], z: c64) -> Value {
+    // With the fused multiplication of the processor, which without is a call.
+    let arch = faer::traits::pulp::Arch::new();
+    if z.im == 0.0 {
+        arch.dispatch(|| sum_series::<false>(num, den, z))
+    } else {
+        arch.dispatch(|| sum_series::<true>(num, den, z))
+    }
+}
+
+#[inline(always)]
+fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
     let zero = Dd(0.0, 0.0);
     let (mut re, mut im) = (Dd(1.0, 0.0), zero);
     let (mut sum_re, mut sum_im) = (re, im);
     let (mut big, mut before, mut exp2) = (1.0f64, 1.0f64, 0.0);
-    let complex = z.im != 0.0;
+    let mut plain = true;
     // Terms that have become small can grow again until `k` is past the negative parameters.
     let past = num
         .iter()
@@ -89,17 +153,18 @@ fn series(num: &[f64], den: &[f64], z: c64) -> Value {
             down = down.mul(two_sum(b, k));
         }
         let ratio = up.div(down);
-        (re, im) = (re.mul(ratio), im.mul(ratio));
-        if complex {
+        re = re.mul(ratio);
+        if COMPLEX {
+            im = im.mul(ratio);
             (re, im) = (
                 re.times(z.re).add(im.times(-z.im)),
                 re.times(z.im).add(im.times(z.re)),
             );
+            sum_im = sum_im.add(im);
         } else {
-            (re, im) = (re.times(z.re), im.times(z.re));
+            re = re.times(z.re);
         }
         sum_re = sum_re.add(re);
-        sum_im = sum_im.add(im);
         let m = re.0.abs() + im.0.abs();
         big = big.max(m);
         let size = sum_re.0.abs() + sum_im.0.abs();
@@ -112,6 +177,14 @@ fn series(num: &[f64], den: &[f64], z: c64) -> Value {
         }
         if k > past && m <= before && (m <= 1e-19 * size || m <= 1e-35 * big) {
             break;
+        }
+        if plain && k > past && m <= before && m <= SMALL * size {
+            if let Some(rest) = small_terms::<COMPLEX>(num, den, z, k, (re.0, im.0), size) {
+                sum_re = sum_re.add(Dd(rest.0, 0.0));
+                sum_im = sum_im.add(Dd(rest.1, 0.0));
+                break;
+            }
+            plain = false;
         }
         before = m;
         if m > 1e200 {
@@ -424,7 +497,6 @@ pub fn hyp1f1(a: f64, b: f64, x: f64) -> f64 {
     chyp1f1(a, b, real(x)).re
 }
 
-/// `2F1` and its derivative at `z` by the series, `|z| < 1`.
 /// A polynomial `F(-m, b; c; z)` as `(c - b)_m / (c)_m F(-m, b; b - c - m + 1; 1 - z)`,
 /// DLMF 15.8.7, whose terms can cancel less.
 fn hyp2f1_reflected(a: f64, b: f64, c: f64, z: c64) -> (c64, f64) {
@@ -520,19 +592,21 @@ fn hyp2f1_inverse(a: f64, b: f64, c: f64, z: c64) -> (c64, f64) {
 fn hyp2f1_around_one(a: f64, b: f64, c: f64, z: c64) -> (c64, f64) {
     // `1 - z` of the other side of the line, also for a zero imaginary part.
     let (d, w) = (c - a - b, c64::new(1.0 - z.re, -z.im));
+    // Both terms are large next to an integer `d`, by as much as the rounding of `d` counts.
+    let rounded = 2e-16 * (a.abs() + b.abs() + c.abs()) / (d - d.round()).abs();
     let first = gamma_ratio(c, d, c - a, c - b);
     let first = if first == 0.0 {
         (real(0.0), 0.0)
     } else {
         let (v, err) = hyp2f1_series(a, b, 1.0 - d, w);
-        (v * first, err)
+        (v * first, err + rounded)
     };
     let second = gamma_ratio(c, -d, a, b);
     let second = if second == 0.0 {
         (real(0.0), 0.0)
     } else {
         let (v, err) = hyp2f1_series(c - a, c - b, d + 1.0, w);
-        (w.powf(d) * v * second, err)
+        (w.powf(d) * v * second, err + rounded)
     };
     two_terms(first, second)
 }

@@ -177,16 +177,20 @@ impl Rbf {
             monomial(&system.unit(self.y.row(system.points[i])), &self.powers[j])
         });
         let of = |i: usize| self.y.row(system.points[i]);
-        let a = Mat::from_fn(p + r, p + r, |i, j| match (i < p, j < p) {
-            (true, true) => {
-                let r = distance(of(i), of(j), self.options.epsilon);
-                let more = if i == j {
-                    self.smoothing[system.points[i]]
-                } else {
-                    0.0
-                };
-                self.options.kernel.of(r) + more
+        // The kernel of all pairs, of which one half is enough.
+        let mut pairs = vec![0.0; p * p];
+        let rows = pairs.chunks_exact_mut(p.max(1)).collect();
+        crate::par::for_each(rows, 8 * p * p, |i, row: &mut [f64]| {
+            for (j, k) in row[..=i].iter_mut().enumerate() {
+                *k = self
+                    .options
+                    .kernel
+                    .of(distance(of(i), of(j), self.options.epsilon));
             }
+            row[i] += self.smoothing[system.points[i]];
+        });
+        let a = Mat::from_fn(p + r, p + r, |i, j| match (i < p, j < p) {
+            (true, true) => pairs[i.max(j) * p + i.min(j)],
             (true, false) => poly[(i, j - p)],
             (false, true) => poly[(j, i - p)],
             (false, false) => 0.0,

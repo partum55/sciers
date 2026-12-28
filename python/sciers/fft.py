@@ -6,6 +6,7 @@ nothing, and ``plan`` is not supported, as in SciPy.
 """
 
 import contextlib as _contextlib
+import functools as _functools
 import operator as _operator
 import os as _os
 import sys as _sys
@@ -395,6 +396,11 @@ def ifftshift(x, axes=None):
     return _nm.fft.ifftshift(x, axes)
 
 
+# As in SciPy, which remembers the last ones.
+_next_fast_len = _functools.lru_cache(_fft.next_fast_len)
+_prev_fast_len = _functools.lru_cache(_fft.prev_fast_len)
+
+
 def _target(target):
     target = _operator.index(target)
     if target < 0:
@@ -406,12 +412,12 @@ def _target(target):
 
 def next_fast_len(target, real=False):
     """The smallest length from ``target`` on with no prime factor above 11, or above 5 if ``real``."""
-    return _fft.next_fast_len(_target(target), bool(real))
+    return _next_fast_len(_target(target), bool(real))
 
 
 def prev_fast_len(target, real=False):
     """The largest length up to ``target`` with no prime factor above 11, or above 5 if ``real``."""
-    return _fft.prev_fast_len(_target(target), bool(real))
+    return _prev_fast_len(_target(target), bool(real))
 
 
 # Backends. There is one, which SciPy calls "scipy": the functions here.

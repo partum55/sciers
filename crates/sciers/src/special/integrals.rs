@@ -5,7 +5,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use faer::c64;
 
 use super::elementary::continued_fraction;
-use super::gamma::{EULER, rgamma};
+use super::gamma::{EULER, poly, rgamma};
 
 /// The arithmetic-geometric mean of 1 and `b`, and the sum of `2^(n - 1) c(n)^2` over its steps,
 /// where `c(0)^2` is `m = 1 - b^2`.
@@ -156,6 +156,47 @@ pub fn expi(x: f64) -> f64 {
     sum + (EULER + x.ln())
 }
 
+// Fitted to values of mpmath by Remez's exchange, to relative errors below `2^-54`, lowest power
+// first. Up to `x = 4`, as functions of `x^2`: `Si(x) / x` and `(Ci(x) - ln(x) - EULER) / x^2`.
+// Beyond, as functions of `1 / x^2`: `x f(x)` and `x^2 g(x)`, the auxiliary functions with
+// `Si = pi / 2 - f cos - g sin` and `Ci = f sin - g cos`.
+#[rustfmt::skip]
+const SI: ([f64; 6], [f64; 6]) = ([
+    1.0, -0.04134703298008614, 0.0009769454905220612, -9.757594211211416e-06, 4.62591811617845e-08,
+    -8.39168130457641e-11,
+], [
+    1.0, 0.014208522575469503, 9.964118915904203e-05, 4.4182765163828245e-07, 1.279977951793012e-09,
+    2.0326900118674527e-12,
+]);
+#[rustfmt::skip]
+const CI: ([f64; 6], [f64; 6]) = ([
+    -0.25, 0.007228992588859345, -0.00011850183562893617, 8.983131486205537e-07,
+    -3.3812408694514524e-09, 5.0631079475451814e-12,
+], [
+    1.0, 0.012750696311229295, 7.936042955768432e-05, 3.080253330606632e-07, 7.66950088336642e-10,
+    1.019359504988348e-12,
+]);
+#[rustfmt::skip]
+const SICI_F: ([f64; 11], [f64; 11]) = ([
+    1.0, 948.9886066233581, 326118.1842839395, 52691042.66712515, 4355627973.498907,
+    188127235570.44836, 4164729330307.8984, 44469225584912.086, 202060521526853.94,
+    298688959062636.9, 63041602520571.86,
+], [
+    1.0, 950.9886066233574, 327996.1614971951, 53324931.26351683, 4455050320.062984,
+    195958979837.48636, 4477867419712.406, 50601161040239.77, 255844854806812.97,
+    474309110037999.25, 198959491433548.34,
+]);
+#[rustfmt::skip]
+const SICI_G: ([f64; 12], [f64; 12]) = ([
+    1.0, 1303.9377122045134, 633476.6648476205, 149549130.08322984, 18786562601.195976,
+    1294443199493.7446, 48703490175069.086, 966351741739717.8, 9394138297464594.0,
+    3.885341156613676e+16, 5.029482605107409e+16, 6323346722294892.0,
+], [
+    1.0, 1309.937712204513, 641216.2911208557, 153244275.30443466, 19635321504.365128,
+    1396662111701.35, 55312953183621.81, 1192727590306173.0, 1.3309573556132796e+16,
+    6.9976682940382776e+16, 1.4503118368283453e+17, 7.81809731604398e+16,
+]);
+
 /// The sine and the cosine integral, the latter of `|x|`.
 pub fn sici(x: f64) -> (f64, f64) {
     if x.is_nan() {
@@ -168,30 +209,16 @@ pub fn sici(x: f64) -> (f64, f64) {
     let (s, c) = if t.is_infinite() {
         (FRAC_PI_2, if x > 0.0 { 0.0 } else { f64::NAN })
     } else if t > 4.0 {
-        // The continued fraction of the exponential integral at i t.
-        let terms = |k: f64| (c64::new(-k * k, 0.0), c64::new(2.0 * k + 1.0, t));
-        let e = continued_fraction(c64::new(1.0, t), terms, |z| z.re.abs() + z.im.abs());
+        let y = 1.0 / t;
+        let w = y * y;
+        let f = y * (poly(&SICI_F.0, w) / poly(&SICI_F.1, w));
+        let g = w * (poly(&SICI_G.0, w) / poly(&SICI_G.1, w));
         let (sin, cos) = t.sin_cos();
-        let e = c64::new(cos, -sin) / e;
-        (FRAC_PI_2 + e.im, -e.re)
+        (FRAC_PI_2 - (f * cos + g * sin), f * sin - g * cos)
     } else {
-        let (mut s, mut c, mut power, mut k) = (0.0, 0.0, 1.0f64, 1.0);
-        while power > 1e-18 {
-            // x^k / k!, with the signs of sine and cosine.
-            power *= t / k;
-            let sign = if (k as u64 / 2).is_multiple_of(2) {
-                1.0
-            } else {
-                -1.0
-            };
-            if k % 2.0 == 1.0 {
-                s += sign * power / k;
-            } else {
-                c += sign * power / k;
-            }
-            k += 1.0;
-        }
-        (s, c + (EULER + t.ln()))
+        let z = t * t;
+        let c = z * (poly(&CI.0, z) / poly(&CI.1, z));
+        (t * (poly(&SI.0, z) / poly(&SI.1, z)), c + (EULER + t.ln()))
     };
     (s.copysign(x), c)
 }

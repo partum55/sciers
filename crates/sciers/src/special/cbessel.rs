@@ -7,6 +7,7 @@ use std::ops::{Mul, Sub};
 
 use faer::c64;
 
+use super::airy::airy_middle;
 use super::amos::{self, csqrt};
 use super::bessel::{iv, jv, kv};
 use super::gamma::{cos_pi, sin_pi};
@@ -244,13 +245,19 @@ pub fn cairye(z: c64) -> [c64; 4] {
 
 /// The Airy functions `Ai`, `Ai'`, `Bi` and `Bi'` of a real argument.
 pub fn airy(x: f64) -> [f64; 4] {
+    if x.abs() <= 100.0 {
+        return airy_middle(x, false);
+    }
     cairy(c64::new(x, 0.0)).map(|w| w.re)
 }
 
 /// [`cairye`] of a real argument; `Ai` and `Ai'` are NaN for `x < 0`.
 pub fn airye(x: f64) -> [f64; 4] {
-    let z = c64::new(x, 0.0);
-    let [ai, aip, bi, bip] = cairye(z).map(|w| w.re);
+    let [ai, aip, bi, bip] = if x.abs() <= 100.0 {
+        airy_middle(x, true)
+    } else {
+        cairye(c64::new(x, 0.0)).map(|w| w.re)
+    };
     if x < 0.0 {
         [f64::NAN, f64::NAN, bi, bip]
     } else {

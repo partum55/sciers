@@ -78,11 +78,25 @@ def _into(result, out):
     return out
 
 
+_quick = {}
+
+
 def _call(name, *args, has_complex=False, takes_complex=False, out=None):
     """The function of the core of that name. With several results, ``out`` is a tuple of arrays."""
+    if out is None and not _errors.state.active:
+        quick = _quick.get((name, takes_complex))
+        if quick is None:
+            quick = _quick[name, takes_complex] = _special.Quick(name, takes_complex, 0).call
+        result = quick(args)
+        if result is not None:
+            return result
+    return _slow_call(name, args, has_complex, takes_complex, out)
+
+
+def _slow_call(name, args, has_complex, takes_complex, out):
     arrays = _arrays(name, args, has_complex, takes_complex)
     result = _special.call(name, arrays)
-    if _errors.active():
+    if _errors.state.active:
         _errors.check(name, arrays, result[0] if isinstance(result, tuple) else result)
     if isinstance(result, tuple):
         out = (None,) * len(result) if out is None else out
@@ -95,15 +109,21 @@ def _elementwise(name, args, doc, has_complex=False, takes_complex=False, result
     of arrays. ``order`` says how many of the first are real.
     """
     args = args.split()
+    # Plain arrays and numbers go straight to the core, which gives None for all else.
+    quick, state = _special.Quick(name, takes_complex, int(order)).call, _errors.state
 
     def f(*values, out=None):
+        if out is None and not state.active:
+            result = quick(values)
+            if result is not None:
+                return result
         if results == 1 and len(values) == len(args) + 1 and out is None:
             *values, out = values
         if len(values) != len(args):
             raise TypeError(f"{name}() takes {len(args)} positional arguments but {len(values)} were given")
         if order and any(_nm.asarray(v).dtype.kind == "c" for v in values[:int(order)]):
             raise TypeError(f"{name}() takes a real order")
-        return _call(name, *values, has_complex=has_complex, takes_complex=takes_complex, out=out)
+        return _slow_call(name, values, has_complex, takes_complex, out)
 
     kind = _inspect.Parameter
     f.__signature__ = _inspect.Signature([*(kind(a, kind.POSITIONAL_ONLY) for a in args),
@@ -247,7 +267,7 @@ def lambertw(z, k=0, tol=1e-8):
     """
     k = _nm.asarray(k, dtype=_nm.int64)
     result = _special.lambertw(z, k)[()]
-    if _errors.active() and ((_nm.asarray(z) == 0) & (k != 0)).any():
+    if _errors.state.active and ((_nm.asarray(z) == 0) & (k != 0)).any():
         _errors.emit("lambertw", "singular", "singularity")
     return result
 

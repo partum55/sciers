@@ -1,5 +1,7 @@
 //! Convolution and correlation of n-dimensional arrays, and deconvolution.
 
+use std::borrow::Cow;
+
 use numers::complex::conj;
 use numers::fft::{Norm, fftn, irfftn, rfftn};
 use numers::layout::Order;
@@ -10,7 +12,7 @@ use rayon::prelude::*;
 
 use super::{contiguous, op};
 use crate::fft::next_fast_len;
-use crate::field::{Field, load, store, with_field, work_dtype};
+use crate::field::{Field, lend, store, with_field, work_dtype};
 use crate::par;
 use crate::special::lambertw;
 
@@ -80,7 +82,7 @@ const BLOCK: usize = 2048;
 
 /// Adds the convolution of the rows `x` and `h`, from element `s` on, to `out`.
 fn add_row<T: Elem>(out: &mut [T], x: &[T], h: &[T], s: usize) {
-    let block = |first: usize, out: &mut [T]| {
+    let sums = |first: usize, out: &mut [T]| {
         for (j, &h) in h.iter().enumerate() {
             let low = j.saturating_sub(s).max(first);
             let high = (x.len() + j).saturating_sub(s).min(first + out.len());
@@ -91,6 +93,12 @@ fn add_row<T: Elem>(out: &mut [T], x: &[T], h: &[T], s: usize) {
                     .for_each(|(o, &x)| o.add_product(x, h));
             }
         }
+    };
+    let block = |first, out: &mut [T]| {
+        par::simd(
+            #[inline(always)]
+            || sums(first, out),
+        );
     };
     // Threads are asked for only where there are blocks to share among them.
     let work = match out.len() > BLOCK {
@@ -218,10 +226,13 @@ macro_rules! with_elem {
     };
 }
 
-fn elements<T: Elem>(a: &Array) -> Result<Vec<T>> {
-    Ok(a.astype(T::DTYPE)?
-        .to_vec::<T>()
-        .expect("cast to this dtype"))
+/// The elements in row-major order, where they are if they are so already.
+fn elements<T: Elem>(a: &Array) -> Result<Cow<'_, [T]>> {
+    if let Some(x) = a.as_slice::<T>() {
+        return Ok(Cow::Borrowed(x));
+    }
+    let a = a.astype(T::DTYPE)?;
+    Ok(Cow::Owned(a.to_vec::<T>().expect("cast to this dtype")))
 }
 
 /// [`part`] of arrays, in the dtype of their product.
@@ -327,7 +338,7 @@ pub fn choose_conv_method(x: &Array, h: &Array, mode: ConvolveMode) -> Result<Me
     let (dx, dh) = (x.dtype(), h.dtype());
     if (dx.is_integer() || dh.is_integer()) && !x.is_empty() && !h.is_empty() {
         let largest = |a: &Array| -> Result<f64> {
-            let v = load::<f64>(a, a.shape())?;
+            let v = lend::<f64>(a, a.shape())?;
             Ok(v.iter().fold(0.0, |m, x| x.abs().max(m)))
         };
         let terms = x.len().min(h.len()) as f64;
@@ -571,7 +582,7 @@ fn overlap_add(a: &Array, axis: usize, step: usize) -> Result<Array> {
     merged.splice(axis..axis + 2, [len]);
     fn add<T: Field>(a: &Array, dims: [usize; 6], merged: &[usize]) -> Result<Array> {
         let [before, count, block, after, step, len] = dims;
-        let data = load::<T>(a, a.shape())?;
+        let data = lend::<T>(a, a.shape())?;
         let mut out = vec![T::zero(); before * len * after];
         for (i, run) in data.chunks_exact(after.max(1)).enumerate() {
             let (outer, b, j) = (i / block / count, i / block % count, i % block);
@@ -786,15 +797,15 @@ pub fn deconvolve(signal: &Array, divisor: &Array) -> Result<(Array, Array)> {
     }
     let dtype = work_dtype(&[signal, divisor, &Array::zeros(DType::F64, &[0], Order::C)?])?;
     fn divide<T: Field>(signal: &Array, divisor: &Array) -> Result<Array> {
-        let num = load::<T>(signal, signal.shape())?;
-        let den = load::<T>(divisor, divisor.shape())?;
+        let num = lend::<T>(signal, signal.shape())?;
+        let den = lend::<T>(divisor, divisor.shape())?;
         if den[0] == T::zero() {
             return Err(Error::Value(
                 "filter coefficient a[0] == 0 not supported yet".into(),
             ));
         }
         let den: Vec<T> = den.iter().map(|&a| a.over(den[0])).collect();
-        let lead = load::<T>(divisor, divisor.shape())?[0];
+        let lead = lend::<T>(divisor, divisor.shape())?[0];
         let len = num.len() - den.len() + 1;
         let mut q: Vec<T> = Vec::with_capacity(len);
         for i in 0..len {

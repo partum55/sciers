@@ -7,6 +7,7 @@ use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, PI};
 
 use faer::c64;
 
+use super::bessel_whole::{i0, i0e, i1, i1e, j0, j1, k0e, k1e, y0, y1};
 use super::elementary::continued_fraction;
 use super::gamma::{RGAMMA1, cos_pi, gamma, rgamma, sin_pi, stirling_error};
 
@@ -361,6 +362,19 @@ fn is_whole(v: f64) -> bool {
     v == v.floor()
 }
 
+/// The function of the whole order `v` from those of the orders 0 and 1, by the recurrence
+/// `f(n + 1) = s f(n - 1) + 2 n / x f(n)`, where it is stable.
+fn upwards(v: f64, x: f64, s: f64, zero: f64, one: f64) -> f64 {
+    let (mut now, mut next) = (zero, one);
+    for n in 1..=v as u64 {
+        (now, next) = (next, 2.0 * n as f64 / x * next + s * now);
+        if now.is_infinite() {
+            break;
+        }
+    }
+    now
+}
+
 /// Bessel's function of the first kind, of real order. NaN for `x < 0` unless `v` is an integer.
 pub fn jv(v: f64, x: f64) -> f64 {
     if v.is_nan() || x.is_nan() {
@@ -400,6 +414,15 @@ pub fn jv(v: f64, x: f64) -> f64 {
         let (s, c) = (sin_pi(-v), cos_pi(-v));
         return (if c == 0.0 { 0.0 } else { c * j }) - s * y;
     }
+    if v == 0.0 {
+        return j0(x);
+    }
+    if v == 1.0 {
+        return j1(x);
+    }
+    if is_whole(v) && v <= x.min(STEPS) && !far(v, x) {
+        return upwards(v, x, -1.0, j0(x), j1(x));
+    }
     jy(v, x).0
 }
 
@@ -432,11 +455,20 @@ pub fn yv(v: f64, x: f64) -> f64 {
         let (s, c) = (sin_pi(-v), cos_pi(-v));
         return s * j + if c == 0.0 { 0.0 } else { c * y };
     }
+    if is_whole(v) && v <= STEPS && (v < 2.0 || !far(v, x)) {
+        return upwards(v, x, -1.0, y0(x), y1(x));
+    }
     jy(v, x).1
 }
 
 /// `exp(-|x|) * iv(v, x)`
 pub fn ive(v: f64, x: f64) -> f64 {
+    if v == 0.0 {
+        return i0e(x);
+    }
+    if v.abs() == 1.0 {
+        return i1e(x);
+    }
     first_modified(v, x, 0.0)
 }
 
@@ -465,6 +497,11 @@ fn first_modified(v: f64, x: f64, e: f64) -> f64 {
     if x.is_infinite() {
         return 0.0;
     }
+    if x > 1e17 * a.max(1.0) * a.max(1.0) {
+        // The order no longer counts, DLMF 10.40.1.
+        let value = i0e(x);
+        return Lifted { value, lifts: 0.0 }.times_exp(e);
+    }
     let (i, k) = ik(a, x);
     let i = i.times_exp(e);
     if v < 0.0 && !is_whole(v) {
@@ -477,6 +514,12 @@ fn first_modified(v: f64, x: f64, e: f64) -> f64 {
 /// The modified Bessel function of the first kind, of real order. NaN for `x < 0` unless `v` is an
 /// integer.
 pub fn iv(v: f64, x: f64) -> f64 {
+    if v == 0.0 {
+        return i0(x);
+    }
+    if v.abs() == 1.0 {
+        return i1(x);
+    }
     if x.is_infinite() && !v.is_nan() {
         return if x > 0.0 {
             x
@@ -503,70 +546,15 @@ fn second_modified(v: f64, x: f64, e: f64) -> f64 {
     if x.is_infinite() {
         return 0.0;
     }
-    ik(v.abs(), x).1.times_exp(e)
+    let v = v.abs();
+    if is_whole(v) && v <= 20.0 && !(v > 1.0 && far(v, x)) {
+        let value = upwards(v, x, 1.0, k0e(x), k1e(x));
+        return Lifted { value, lifts: 0.0 }.times_exp(e);
+    }
+    ik(v, x).1.times_exp(e)
 }
 
 /// The modified Bessel function of the second kind, of real order, for `x >= 0`.
 pub fn kv(v: f64, x: f64) -> f64 {
     second_modified(v, x, -x)
-}
-
-/// [`jv`] of order 0.
-pub fn j0(x: f64) -> f64 {
-    jv(0.0, x)
-}
-
-/// [`jv`] of order 1.
-pub fn j1(x: f64) -> f64 {
-    jv(1.0, x)
-}
-
-/// [`yv`] of order 0.
-pub fn y0(x: f64) -> f64 {
-    yv(0.0, x)
-}
-
-/// [`yv`] of order 1.
-pub fn y1(x: f64) -> f64 {
-    yv(1.0, x)
-}
-
-/// [`iv`] of order 0.
-pub fn i0(x: f64) -> f64 {
-    iv(0.0, x)
-}
-
-/// [`ive`] of order 0.
-pub fn i0e(x: f64) -> f64 {
-    ive(0.0, x)
-}
-
-/// [`iv`] of order 1.
-pub fn i1(x: f64) -> f64 {
-    iv(1.0, x)
-}
-
-/// [`ive`] of order 1.
-pub fn i1e(x: f64) -> f64 {
-    ive(1.0, x)
-}
-
-/// [`kv`] of order 0.
-pub fn k0(x: f64) -> f64 {
-    kv(0.0, x)
-}
-
-/// [`kve`] of order 0.
-pub fn k0e(x: f64) -> f64 {
-    kve(0.0, x)
-}
-
-/// [`kv`] of order 1.
-pub fn k1(x: f64) -> f64 {
-    kv(1.0, x)
-}
-
-/// [`kve`] of order 1.
-pub fn k1e(x: f64) -> f64 {
-    kve(1.0, x)
 }

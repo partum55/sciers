@@ -381,3 +381,14 @@ def test_det_of_a_singular_matrix_with_huge_pivots():
 def test_lu_of_an_empty_matrix(shape, arguments):
     ours, theirs = sl.lu(nm.zeros(shape), **arguments), sp.lu(np.zeros(shape), **arguments)
     assert [x.shape for x in ours] == [x.shape for x in theirs]
+
+
+@pytest.mark.parametrize("dtype", ["f4", "f8", "c8", "c16"])
+@pytest.mark.parametrize("shape", [(3,), (3, 3), (50, 50)])
+def test_norm_where_squares_are_no_numbers(shape, dtype):
+    size = np.prod(shape)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for v in (1e30, 1e-30) if dtype in ("f4", "c8") else (1e200, 1e-200, 1.0):
+            np.testing.assert_allclose(sl.norm(np.full(shape, v, dtype)), v * size**0.5, rtol=1e-6)
+        assert np.isnan(sl.norm(np.full(shape, np.nan, dtype), check_finite=False))

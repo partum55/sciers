@@ -7,7 +7,7 @@ use numers::{Array, Result};
 
 use super::factor::{Lu, Trans, identity};
 use super::square;
-use crate::field::{Field, load, norm1, owned, push, store, view, with_field, work_dtype};
+use crate::field::{Field, lend, norm1, owned, push, store, view, with_field, work_dtype};
 use crate::par;
 
 /// Norms up to which the Padé approximant of each degree is accurate to double precision.
@@ -223,7 +223,7 @@ pub fn expm(a: &Array) -> Result<Array> {
     with_field!(work_dtype(&[a])?, T => {
         // In double precision throughout: the constants above are for it.
         type W = <T as Field>::Wide;
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let mut out = Vec::with_capacity(av.len());
         par::with(n, |par| {
             for a in av.chunks_exact((n * n).max(1)) {

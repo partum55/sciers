@@ -6,6 +6,7 @@ import numers as _nm
 from numers.linalg import LinAlgError
 
 from .._sciers import _linalg, _schur
+from . import blas as _blas
 
 __all__ = ["LinAlgError", "LinAlgWarning", "cho_factor", "cho_solve", "cholesky", "det", "eig", "eigh", "eigvals",
            "eigvalsh", "expm", "inv", "lstsq", "lu", "lu_factor", "lu_solve", "norm", "null_space",
@@ -315,6 +316,9 @@ def pinvh(a, atol=None, rtol=None, lower=True, return_rank=False, check_finite=T
     return (x, rank[()]) if return_rank else x
 
 
+_NRM2 = {"f": "snrm2", "F": "scnrm2", "D": "dznrm2"}
+
+
 def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     """``numers.linalg.norm``, which refuses infinities and NaNs if ``check_finite``.
 
@@ -323,9 +327,8 @@ def norm(a, ord=None, axis=None, keepdims=False, check_finite=True):
     a = _nm.asarray(a)
     if check_finite:
         _linalg.check_finite(a)
-    if a.ndim == 1 and a.size and a.dtype.kind in "fc" and ord in (None, 2) and axis is None and not keepdims:
-        top = abs(a).max()
-        if 0 < top < _nm.inf:
-            wide = a.astype(complex if a.dtype.kind == "c" else float) / float(top)
-            return abs(a[:1]).dtype.type(float(top) * float(_nm.linalg.norm(wide)))
+    if (a.size and a.dtype.kind in "fc" and axis is None and not keepdims
+            and (ord is None or a.ndim == 1 and ord == 2 or a.ndim == 2 and ord == "fro")):
+        result = getattr(_blas, _NRM2.get(a.dtype.char, "dnrm2"))(a.ravel(order="K"))
+        return (a.real if a.dtype.kind == "c" else a).dtype.type(result)
     return _nm.linalg.norm(a, ord=ord, axis=axis, keepdims=keepdims)

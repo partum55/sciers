@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-28
+
+sciers 0.5.2 is about speed: `special`, distributions, filters, sparse arrays and small calls into BLAS and LAPACK. With
+numers 2.3.0 the Fourier transforms and what uses them are faster too.
+
+### Changed
+
+- `special`: calls on small arrays and numbers take 1 to 2 microseconds instead of 4 to 6, and large arrays are computed on several
+  threads. `j0`, `j1`, `y0`, `y1`, `i0`, `i1`, `k0`, `k1` and the scaled ones are 10 to 40 times as fast and have about half of the
+  error, `jv`, `yv`, `iv` and `kv` of small whole orders follow them. `erf`, `erfc`, `ndtr`, `log_ndtr`, `ndtri_exp`, `dawsn`,
+  `erfi`, `gamma`, `gammaln`, `digamma`, `zeta` and `sici` are 2 to 10 times as fast, `airy` and `airye` of real numbers 40 times
+  and to the last digits also far from 0, `pbdv` of orders 0 to 30, `hyp2f1`, `hyp1f1` and the inverses `betaincinv`, `fdtri` and
+  `stdtrit` 2 times and more. `softmax`, `log_softmax` and `logsumexp` use the vector instructions of numers.
+- `linalg.blas` and `linalg.lapack`: calls with plain arrays of the right type and no keywords cost a third of what they did, for
+  LAPACK those of the twelve most common families.
+- `linalg.norm` of vectors and Frobenius norms, `cholesky`, the filters, interpolation and label statistics of `ndimage`, `medfilt`,
+  `medfilt2d`, `order_filter`, direct `convolve` and `correlate`, elements and rows of sparse arrays, and `chebyshev` and `minkowski`
+  are up to 30 times as fast.
+- `stats`: the methods of distributions with numbers as parameters give their values in one pass, 3 to 6 times as fast for
+  small arrays. Summary statistics no longer copy contiguous input. Discrete distributions compute each value once for arrays
+  with many equal numbers.
+- `interpolate.sproot` stops at the number of roots asked for, 4 times as fast. `integrate.simpson`, `trapezoid` and `romb`,
+  `signal.lfilter` without feedback, `resample_poly` and `sepfir2d`, the constructor of `RBFInterpolator`, `optimize.root_scalar`,
+  small sparse arrays and `fft.next_fast_len` are 1.3 to 5 times as fast.
+
+### Fixed
+
+- `special`: Bessel functions at the largest and smallest numbers. `i0`, `i1` and `iv` at 1e308 were 0 and are infinite, `y0`, `y1`,
+  `k0` and `kv` at 5e-324 were NaN, `i0e`, `i1e`, `ive`, `k0e` and `k1e` at 1e308 were 0. `airy` far from 0 had lost up to three digits.
+- `signal.lfilter` with a single coefficient in `a`: a NaN or an infinity in the signal no longer spoils all of the output after it,
+  as in SciPy.
+- `stats.argus.var` for `chi` over 20 had lost up to 12 digits.
+- `linalg.blas`: `sbmv`, `hbmv`, `tbmv` and `tbsv` of a band matrix without rows raise an error, not a panic.
+- Small factorizations inside `linalg.qz`, `ordqz`, `solve_continuous_are`, `sparse.linalg.eigsh`, `gmres` and `optimize.minimize`
+  (`COBYLA`, `COBYQA`) ran on a second pool of threads, which `SCIERS_NUM_THREADS` did not limit and which a process has not after `fork`.
+
 ## [0.5.1] - 2026-12-27
 
 ### Changed

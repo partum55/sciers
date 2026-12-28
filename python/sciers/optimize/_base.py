@@ -427,7 +427,7 @@ def root_scalar(f, args=(), method=None, bracket=None, fprime=None, fprime2=None
         def checked(x, *args):
             y = f(x, *args)
             nan["calls"] += 1
-            if _nm.isnan(y).any():
+            if _math.isnan(y) if isinstance(y, float) else _nm.isnan(y).any():
                 nan["x"] = x
             return y
 

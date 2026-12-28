@@ -30,7 +30,7 @@ pub use lsq::*;
 use numers::dtype::Item;
 use numers::{Array, Complex, DType, Error, Result, promote_types};
 
-use crate::field::{Field, load, store, work_dtype};
+use crate::field::{Field, lend, load, store, work_dtype};
 use crate::sparse::Compressed;
 
 /// A matrix that is known by what it does to vectors.
@@ -91,7 +91,7 @@ impl LinearOperator for Array {
 
     fn norm1_shifted(&self, mu: Complex<f64>) -> Result<Option<f64>> {
         let (m, n) = LinearOperator::shape(self);
-        let a = load::<faer::c64>(self, &[m, n])?;
+        let a = lend::<faer::c64>(self, &[m, n])?;
         let mu = faer::c64::new(mu.re, mu.im);
         let column = |j: usize| {
             (0..m)
@@ -103,7 +103,7 @@ impl LinearOperator for Array {
 
     fn trace(&self) -> Result<Option<Complex<f64>>> {
         let (m, n) = LinearOperator::shape(self);
-        let a = load::<faer::c64>(self, &[m, n])?;
+        let a = lend::<faer::c64>(self, &[m, n])?;
         let sum: faer::c64 = (0..m.min(n)).map(|i| a[i * n + i]).sum();
         Ok(Some(Complex {
             re: sum.re,
@@ -122,7 +122,7 @@ fn compressed_norm1(a: &Compressed, mu: Complex<f64>, transposed: bool) -> Resul
             .expect("cast to int64"))
     };
     let (p, j) = (indices(a.indptr())?, indices(a.indices())?);
-    let x = load::<faer::c64>(a.data(), &[j.len()])?;
+    let x = lend::<faer::c64>(a.data(), &[j.len()])?;
     let mu = faer::c64::new(mu.re, mu.im);
     let mut sums = vec![0.0; if transposed { rows } else { cols }];
     let mut diagonal = vec![false; rows.min(cols)];
@@ -147,7 +147,7 @@ fn compressed_norm1(a: &Compressed, mu: Complex<f64>, transposed: bool) -> Resul
 
 fn compressed_trace(a: &Compressed) -> Result<Complex<f64>> {
     let d = a.diagonal(0)?;
-    let sum: faer::c64 = load::<faer::c64>(&d, &[d.len()])?.into_iter().sum();
+    let sum: faer::c64 = lend::<faer::c64>(&d, &[d.len()])?.iter().sum();
     Ok(Complex {
         re: sum.re,
         im: sum.im,
