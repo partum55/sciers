@@ -475,7 +475,7 @@ impl<'a> Spline<'a> {
             let padding = self.padding as f64;
             let (x, y) = (at(0) + padding, at(1) + padding);
             let (i, j) = (x as usize, y as usize);
-            if x >= 0.0 && y >= 0.0 && i + 1 < rows && j + 1 < cols {
+            if x >= 0.0 && y >= 0.0 && i < rows - 1 && j < cols - 1 {
                 let (p, q) = (1.0 - (x - i as f64), 1.0 - (y - j as f64));
                 let place = i * cols + j;
                 #[allow(clippy::unnecessary_cast)] // for the slice of `f64`

@@ -495,3 +495,13 @@ def test_many_regions_that_join_late():
     x[3, 5:9] = False
     check("label", x)
     check("label", x[::-1])
+
+
+@pytest.mark.parametrize("order", range(6))
+def test_map_coordinates_beyond_every_integer(order):
+    data = np.arange(12.0).reshape(3, 4)
+    for far in (np.inf, -np.inf, np.nan, 2.0**64, -(2.0**64), 1e300):
+        at = np.indices(data.shape).astype(float)
+        at[0, 1, 1] = at[1, 2, 2] = far
+        got = np.asarray(ours.map_coordinates(data, at, order=order))
+        np.testing.assert_allclose(got, theirs.map_coordinates(data, at, order=order), atol=1e-12)
