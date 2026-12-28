@@ -1,4 +1,4 @@
-//! Threads for faer.
+//! Threads and vector instructions.
 
 use std::sync::OnceLock;
 
@@ -55,4 +55,10 @@ pub(crate) fn for_each<T: Send>(items: Vec<T>, work: usize, f: impl Fn(usize, T)
         Par::Seq => items.into_iter().enumerate().for_each(|(i, x)| f(i, x)),
         _ => items.into_par_iter().enumerate().for_each(|(i, x)| f(i, x)),
     })
+}
+
+/// `f`, compiled for the vector instructions of this processor.
+#[inline(always)]
+pub(crate) fn simd<R>(f: impl FnOnce() -> R) -> R {
+    faer::traits::pulp::Arch::new().dispatch(f)
 }

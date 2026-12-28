@@ -7,6 +7,7 @@ use numers::{Array, Result};
 
 use super::linear_sum_assignment;
 use super::vector::{elements, value};
+use crate::field::mul;
 
 /// A permutation that the search has found.
 pub struct QuadraticAssignment {
@@ -269,13 +270,15 @@ pub fn quadratic_assignment_faq(
     );
     let a22 = part(&a, &perm_a, unseeded, unseeded);
     let b22 = part(&b, &perm_b, unseeded, unseeded);
-    let constant = &a21 * b21.transpose() + a12.transpose() * &b12;
+    let constant = mul(a21.as_ref(), b21.transpose()) + mul(a12.transpose(), b12.as_ref());
     let sign = if options.maximize { -1.0 } else { 1.0 };
     let mut iterations = 0;
     while iterations < options.max_iterations {
         iterations += 1;
         // The gradient, and the permutation that it points to.
-        let gradient = &constant + &a22 * &p * b22.transpose() + a22.transpose() * &p * &b22;
+        let left = mul(mul(a22.as_ref(), p.as_ref()).as_ref(), b22.transpose());
+        let right = mul(mul(a22.transpose(), p.as_ref()).as_ref(), b22.as_ref());
+        let gradient = &constant + left + right;
         let cols = assignment(&gradient, options.maximize)?;
         let mut q = Mat::<f64>::zeros(free, free);
         for (i, &j) in cols.iter().enumerate() {
@@ -283,10 +286,10 @@ pub fn quadratic_assignment_faq(
         }
         // The objective on the line from q to p is a x^2 + b x + c.
         let r = &p - &q;
-        let ra21 = r.transpose() * &a21;
-        let ra12 = r.transpose() * a12.transpose();
-        let ar22 = a22.transpose() * &r;
-        let br22 = &b22 * r.transpose();
+        let ra21 = mul(r.transpose(), a21.as_ref());
+        let ra12 = mul(r.transpose(), a12.transpose());
+        let ar22 = mul(a22.transpose(), r.as_ref());
+        let br22 = mul(b22.as_ref(), r.transpose());
         let linear = total(free, seeds, |i, j| ra21[(i, j)] * b21[(i, j)])
             + total(free, seeds, |i, j| ra12[(i, j)] * b12[(j, i)])
             + total(free, free, |i, j| ar22[(i, j)] * b22[(j, cols[i])])

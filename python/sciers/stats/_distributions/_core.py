@@ -21,7 +21,7 @@ def call(distribution, method, *args):
     return _stats_distributions.call(distribution, method, [_nm.asarray(a, dtype=_nm.float64) for a in args])
 
 
-def _method(name, distribution, method, parameters):
+def _method(name, distribution, method, parameters, discrete):
     """A method of ``parameters`` that calls the core."""
     if method in ("stats", "entropy") and not parameters:
         def f(self):
@@ -34,6 +34,9 @@ def _method(name, distribution, method, parameters):
     kind = _inspect.Parameter.POSITIONAL_OR_KEYWORD
     signature = f.__signature__ = _inspect.Signature([_inspect.Parameter(p, kind) for p in ("self", *parameters)])
     f.__name__ = name
+    # The public method for one set of parameters.
+    located = _stats_distributions.Located.find(distribution, method, discrete)
+    f.located = located and located.call
     return f
 
 
@@ -54,7 +57,7 @@ def from_core(shapes="", without=""):
             if name not in vars(cls) and name not in without.split():
                 if name in ("_ppf", "_isf"):
                     parameters = ["q", *shapes]
-                setattr(cls, name, _method(name, distribution, method, parameters))
+                setattr(cls, name, _method(name, distribution, method, parameters, discrete))
         return cls
 
     return decorate

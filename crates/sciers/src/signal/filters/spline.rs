@@ -36,20 +36,28 @@ pub fn sepfir2d(input: &Array, hrow: &Array, hcol: &Array) -> Result<Array> {
         let x = load::<T>(input, input.shape())?;
         let filter = |h: &Array| load::<T>(h, h.shape());
         let (hrow, hcol) = (filter(hrow)?, filter(hcol)?);
-        // Along the line of `len` elements that `at` gives.
-        let convolve = |h: &[T], len: usize, i: usize, at: &dyn Fn(usize) -> T| {
-            let half = (h.len() / 2) as isize;
-            h.iter().enumerate().fold(T::zero(), |sum, (k, &h)| {
-                sum + h * at(mirrored(i as isize + half - k as isize, len))
-            })
+        // `out[i] += h * x[i]`: all sums at once, each in the order of the coefficients.
+        let add = |out: &mut [T], x: &[T], h: T| {
+            crate::par::simd(|| out.iter_mut().zip(x).for_each(|(o, &x)| *o += h * x))
         };
-        let mut rows = Vec::with_capacity(m * n);
-        for line in x.chunks(n.max(1)) {
-            rows.extend((0..n).map(|i| convolve(&hrow, n, i, &|j| line[j])));
+        let half = hrow.len() / 2;
+        let mut rows = vec![T::zero(); m * n];
+        let mut wide = vec![T::zero(); n + 2 * half];
+        for (out, line) in rows.chunks_mut(n.max(1)).zip(x.chunks(n.max(1))) {
+            for (j, w) in wide.iter_mut().enumerate() {
+                *w = line[mirrored(j as isize - half as isize, n)];
+            }
+            for (k, &h) in hrow.iter().enumerate() {
+                add(out, &wide[2 * half - k..], h);
+            }
         }
-        let mut out = Vec::with_capacity(m * n);
-        for i in 0..m {
-            out.extend((0..n).map(|j| convolve(&hcol, m, i, &|r| rows[r * n + j])));
+        let half = (hcol.len() / 2) as isize;
+        let mut out = vec![T::zero(); m * n];
+        for (i, out) in out.chunks_mut(n.max(1)).enumerate() {
+            for (k, &h) in hcol.iter().enumerate() {
+                let r = mirrored(i as isize + half - k as isize, m);
+                add(out, &rows[r * n..][..n], h);
+            }
         }
         store::<T>(out, &[m, n])
     })

@@ -11,7 +11,7 @@ use super::vector::{
     norm_inf, operate, step, times, value,
 };
 use super::{Bounds, Callback, VectorFn};
-use crate::field::{load, store};
+use crate::field::{lend, store};
 use crate::integrate::Pattern;
 use crate::linalg::decomp::{Vectors, svd_one};
 use crate::par;
@@ -783,7 +783,7 @@ fn in_circle([b00, b01, b11]: [f64; 3], [g0, g1]: [f64; 2], delta: f64) -> Resul
         -b - d,
     ];
     let roots = numers::poly::roots(&array(&coefficients))?;
-    let roots = load::<faer::c64>(&roots, roots.shape())?;
+    let roots = lend::<faer::c64>(&roots, roots.shape())?;
     let at = |t: f64| {
         let q = 1.0 + t * t;
         [delta * (2.0 * t / q), delta * ((1.0 - t * t) / q)]

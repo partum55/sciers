@@ -3,13 +3,15 @@
 use numers::{Array, Error};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
+use sciers::special::{Function, MAX_ARGS};
 use sciers::stats::distributions::multivariate::{
     normal_probability, patefield, t_probability, unit_diagonal,
 };
-use sciers::stats::distributions::{function, poisson_binomial};
+use sciers::stats::distributions::{self, Kind, function, poisson_binomial};
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
+use crate::special::{double, is_array, number};
 
 type Out<'py> = PyResult<Bound<'py, PyAny>>;
 
@@ -30,6 +32,88 @@ fn call<'py>(py: Python<'py>, distribution: &str, method: &str, args: Vec<Arg>) 
     }
     let out = out.into_iter().map(|a| to_python(py, a));
     Ok(PyTuple::new(py, out.collect::<PyResult<Vec<_>>>()?)?.into_any())
+}
+
+/// A method of a distribution for one set of parameters.
+#[pyclass(frozen)]
+struct Located {
+    f: Function,
+    kind: Kind,
+    log: bool,
+    discrete: bool,
+}
+
+#[pymethods]
+impl Located {
+    /// `None` if there is no such method.
+    #[staticmethod]
+    fn find(distribution: &str, method: &str, discrete: bool) -> Option<Self> {
+        let (kind, log) = Kind::of(method)?;
+        let f = function(distribution, method)?;
+        Some(Located {
+            f,
+            kind,
+            log,
+            discrete,
+        })
+    }
+
+    /// The values at `x`, a plain array or a number, for allowed parameters that are numbers.
+    /// `None` for all else, and where a finite argument leaves the range of floats on the way.
+    fn call<'py>(
+        &self,
+        x: &Bound<'py, PyAny>,
+        shapes: &Bound<'py, PyTuple>,
+        loc: &Bound<'py, PyAny>,
+        scale: &Bound<'py, PyAny>,
+        support: (f64, f64),
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let py = x.py();
+        if shapes.len() + 1 != self.f.arity() {
+            return Ok(None);
+        }
+        let mut values = [0.0; MAX_ARGS];
+        for (to, a) in values.iter_mut().zip(shapes.iter_borrowed()) {
+            let Some((a, _)) = number(&a)? else {
+                return Ok(None);
+            };
+            *to = a;
+        }
+        let (Some((loc, _)), Some((scale, _))) = (number(loc)?, number(scale)?) else {
+            return Ok(None);
+        };
+        if scale <= 0.0 || scale.is_nan() || loc.is_nan() {
+            return Ok(None);
+        }
+        let f = distributions::Located {
+            kind: self.kind,
+            log: self.log,
+            f: self.f,
+            discrete: self.discrete,
+            shapes: &values[..shapes.len()],
+            loc,
+            scale,
+            support,
+        };
+        if let Some((x, _)) = number(x)? {
+            let (y, fits) = f.value(x);
+            return fits.then(|| double(py, y)).transpose();
+        }
+        if !is_array(x)? {
+            return Ok(None);
+        }
+        let x = x.extract::<Arg>()?.0;
+        if x.ndim() == 0 {
+            return Ok(None);
+        }
+        let y = match x.len() < 100 {
+            true => f.at(&x),
+            false => py.detach(|| f.at(&x)),
+        };
+        y.map_err(|e| to_py(py, e))?
+            .map(|y| to_python(py, y))
+            .transpose()
+    }
 }
 
 /// The probability of `k[i]`, or of at most `k[i]`, successes of tries with the probabilities in
@@ -203,6 +287,7 @@ fn to_unit_diagonal<'py>(py: Python<'py>, m: Arg) -> Out<'py> {
 
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_stats_distributions")?;
+    m.add_class::<Located>()?;
     m.add_function(wrap_pyfunction!(call, &m)?)?;
     m.add_function(wrap_pyfunction!(poisson_binom, &m)?)?;
     m.add_function(wrap_pyfunction!(probabilities, &m)?)?;

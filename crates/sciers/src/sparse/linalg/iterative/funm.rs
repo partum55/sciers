@@ -6,7 +6,7 @@ use numers::dtype::Item;
 use numers::{Array, Complex, DType, Error, Result};
 
 use super::{LinearOperator, apply, axpy, dot, dtype_of, nrm2, real, scale, vector, zeros};
-use crate::field::{Field, load, store, with_field};
+use crate::field::{Field, lend, store, with_field};
 
 /// How [`funm_multiply_krylov`] works.
 #[derive(Clone, Copy, Debug)]
@@ -137,7 +137,7 @@ fn funm_impl<T: Field>(
         };
         let value = f(&small)?;
         complex |= value.dtype().is_complex();
-        let value = load::<c64>(&value, &[size, size])?;
+        let value = lend::<c64>(&value, &[size, size])?;
         let mut norm = 0.0;
         for (j, basis) in v.iter().take(size - begin).enumerate() {
             let weight = value[(begin + j) * size] * bnorm;

@@ -51,6 +51,25 @@ fn df2t<T: Field>(b: &[T], a: &[T], x: &mut [T], z: &mut [T]) {
     }
 }
 
+/// [`df2t`] of a filter without feedback: the same sums, for many outputs at once.
+fn fir<T: Field>(b: &[T], x: &mut [T], z: &mut [T]) {
+    let k = z.len();
+    let mut sums = Vec::new();
+    for x in x.chunks_mut(1024.max(k)) {
+        sums.clear();
+        sums.extend_from_slice(z);
+        sums.resize(k + x.len(), T::zero());
+        crate::par::simd(|| {
+            for (j, &b) in b.iter().enumerate().rev() {
+                let sums = sums[j..].iter_mut().zip(&*x);
+                sums.for_each(|(s, &x)| *s += b * x);
+            }
+        });
+        x.copy_from_slice(&sums[..x.len()]);
+        z.copy_from_slice(&sums[x.len()..]);
+    }
+}
+
 /// The number of runs along `axis` of an array of `shape`, and the shape with that axis last and of
 /// length `len`.
 fn lanes(shape: &[usize], axis: usize, len: usize) -> (usize, Vec<usize>) {
@@ -104,6 +123,7 @@ pub fn lfilter(
         return Err(value("x must be at least 1-D".into()));
     }
     let axis = axis_of(axis, x.ndim())?;
+    let feedback = size(a) > 1;
     with_field!(dtype, T => {
         let (b, a) = coefficients::<T>(b, a)?;
         let order = b.len() - 1;
@@ -112,7 +132,9 @@ pub fn lfilter(
         let (count, z_shape) = lanes(x.shape(), axis, order);
         let mut z = state::<T>(zi, x.shape(), axis, order)?;
         for i in 0..count {
-            df2t(&b, &a, &mut data[i * len..][..len], &mut z[i * order..][..order]);
+            let (x, z) = (&mut data[i * len..][..len], &mut z[i * order..][..order]);
+            // A NaN in the signal stays in the output of a longer `a`, even of zeros, as in SciPy.
+            if feedback { df2t(&b, &a, x, z) } else { fir(&b, x, z) }
         }
         Ok((from_rows(data, &shape, axis)?, from_rows(z, &z_shape, axis)?))
     })

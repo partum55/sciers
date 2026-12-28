@@ -5,7 +5,7 @@ use faer::MatMut;
 use numers::{Array, Result};
 
 use super::solver::{Jacobian, System, call};
-use crate::field::{Field, load, store, view};
+use crate::field::{Field, lend, store, view};
 use crate::integrate::{by, value};
 use crate::linalg::factor::{BandLu, Lu, Trans};
 use crate::par;
@@ -654,7 +654,7 @@ impl<T: Field> Newton<T> {
                 j.shape()
             )));
         }
-        let rows = load::<T>(j, j.shape())?;
+        let rows = lend::<T>(j, j.shape())?;
         let rows = view(&rows, height, n);
         for (k, x) in self.j.iter_mut().enumerate() {
             *x = rows[(k % height, k / height)];

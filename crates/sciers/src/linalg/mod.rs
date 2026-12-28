@@ -32,7 +32,7 @@ mod structured;
 use faer::{Mat, MatMut, MatRef};
 use numers::{Array, DType, Error, Result, broadcast_shapes};
 
-use crate::field::{Field, load, owned, push, store, view, with_field, work_dtype};
+use crate::field::{Field, lend, owned, push, store, view, with_field, work_dtype};
 use crate::par;
 pub use decomp::{
     Eig, Eigh, EighOptions, Lstsq, Problem, Qr, QrOptions, Subset, eig, eigh, eigh_with, lstsq,
@@ -215,7 +215,7 @@ impl Systems {
     ) -> Result<Array> {
         let shape = self.b_shape();
         // One vector goes to every matrix of the stack.
-        let b = load::<T>(b, &shape)?;
+        let b = lend::<T>(b, &shape)?;
         let size = self.n * self.nrhs;
         let mut out = Vec::with_capacity(b.len());
         if size > 0 {
@@ -255,7 +255,7 @@ pub fn solve_with(a: &Array, b: &Array, options: SolveOptions) -> Result<Solutio
     let sys = Systems::new(a, a_batch, n, b)?;
     with_field!(work_dtype(&[a, b])?, T => {
         // A matrix that is used for several right-hand sides is factored for each.
-        let av = load::<T>(a, &sys.with(&[n, n]))?;
+        let av = lend::<T>(a, &sys.with(&[n, n]))?;
         let mut rcond = Vec::new();
         let x = par::with(n, |par| {
             sys.solve::<T>(b, |i, x| {
@@ -288,7 +288,7 @@ pub fn inv(a: &Array) -> Result<Array> {
 pub fn inv_with(a: &Array, options: SolveOptions) -> Result<Solution> {
     let (_, n) = square(a)?;
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let mut rcond = Vec::new();
         let mut out = Vec::with_capacity(av.len());
         if n > 0 {
@@ -318,7 +318,7 @@ pub fn det(a: &Array) -> Result<Array> {
         if n == 0 {
             return store(vec![<W as Field>::one(); count], batch);
         }
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let dets = par::with(n, |par| {
             av.chunks_exact(n * n)
                 .map(|a| {
@@ -362,7 +362,7 @@ pub fn lu(a: &Array) -> Result<Lu> {
     let (batch, m, n) = matrices(a)?;
     let k = m.min(n);
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut p, mut l, mut u) = (Vec::new(), Vec::new(), Vec::new());
         par::with(k, |par| {
             for a in av.chunks_exact((m * n).max(1)) {
@@ -401,7 +401,7 @@ pub fn lu_factor(a: &Array) -> Result<LuFactor> {
     let (batch, m, n) = matrices(a)?;
     let k = m.min(n);
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let (mut lu, mut piv) = (Vec::with_capacity(av.len()), Vec::new());
         let mut zero_pivot = None;
         par::with(k, |par| {
@@ -450,7 +450,7 @@ pub fn lu_solve(lu: &Array, piv: &Array, b: &Array, trans: Trans) -> Result<Arra
         .to_vec::<i64>()
         .expect("cast to this dtype");
     with_field!(work_dtype(&[lu, b])?, T => {
-        let luv = load::<T>(lu, &sys.with(&[n, n]))?;
+        let luv = lend::<T>(lu, &sys.with(&[n, n]))?;
         par::with(n, |par| {
             sys.solve::<T>(b, |i, x| {
                 let mut rows: Vec<usize> = (0..n).collect();
@@ -480,7 +480,7 @@ pub fn solve_triangular(
     let (a_batch, n) = square(a)?;
     let sys = Systems::new(a, a_batch, n, b)?;
     with_field!(work_dtype(&[a, b])?, T => {
-        let av = load::<T>(a, &sys.with(&[n, n]))?;
+        let av = lend::<T>(a, &sys.with(&[n, n]))?;
         par::with(n, |par| {
             sys.solve::<T>(b, |i, x| {
                 let a = view(&av[i * n * n..][..n * n], n, n);
@@ -514,7 +514,7 @@ pub fn solve_banded((kl, ku): (usize, usize), ab: &Array, b: &Array) -> Result<A
     }
     let sys = Systems::new(ab, ab_batch, n, b)?;
     with_field!(work_dtype(&[ab, b])?, T => {
-        let abv = load::<T>(ab, &sys.with(&[rows, n]))?;
+        let abv = lend::<T>(ab, &sys.with(&[rows, n]))?;
         sys.solve::<T>(b, |i, x| {
             let ab = view(&abv[i * rows * n..][..rows * n], rows, n);
             // Diagonals that lie outside the matrix hold nothing.
@@ -531,31 +531,34 @@ pub fn solve_banded((kl, ku): (usize, usize), ab: &Array, b: &Array) -> Result<A
 fn cholesky_of(a: &Array, lower: bool, clean: bool) -> Result<Array> {
     let (_, n) = square(a)?;
     with_field!(work_dtype(&[a])?, T => {
-        let av = load::<T>(a, a.shape())?;
+        let av = lend::<T>(a, a.shape())?;
         let mut out = Vec::with_capacity(av.len());
         par::with(n, |par| {
             for (s, a) in av.chunks_exact((n * n).max(1)).enumerate() {
-                let a: MatRef<'_, T> = view(a, n, n);
-                let l = Mat::from_fn(n, n, |i, j| match (i >= j, lower) {
-                    (false, _) => T::zero(),
-                    (true, true) => a[(i, j)],
-                    (true, false) => a[(j, i)].conj(),
-                });
+                let m: MatRef<'_, T> = view(a, n, n);
+                // Only the lower triangle counts.
+                let l = if lower { owned(m) } else { m.adjoint().to_owned() };
                 let l = factor::cholesky(l, par).map_err(|k| {
                     Error::LinAlg(format!(
                         "{k}-th leading minor of the array is not positive definite (slice {s})"
                     ))
                 })?;
-                let c = Mat::from_fn(n, n, |i, j| {
-                    if i == j || (i > j) == lower {
-                        if lower { l[(i, j)] } else { l[(j, i)].conj() }
-                    } else if clean {
-                        T::zero()
-                    } else {
-                        a[(i, j)]
+                let start = out.len();
+                push(&mut out, if lower { l.as_ref() } else { l.transpose() });
+                for (i, (c, a)) in (out[start..].chunks_exact_mut(n))
+                    .zip(a.chunks_exact(n))
+                    .enumerate()
+                {
+                    let (own, other) = if lower { (0..i + 1, i + 1..n) } else { (i..n, 0..i) };
+                    if !lower {
+                        c[own].iter_mut().for_each(|x| *x = x.conj());
                     }
-                });
-                push(&mut out, c.as_ref());
+                    if clean {
+                        c[other].fill(T::zero());
+                    } else {
+                        c[other.clone()].copy_from_slice(&a[other]);
+                    }
+                }
             }
             Ok(())
         })?;
@@ -582,7 +585,7 @@ pub fn cho_solve(c: &Array, lower: bool, b: &Array) -> Result<Array> {
     let (c_batch, n) = square(c)?;
     let sys = Systems::new(c, c_batch, n, b)?;
     with_field!(work_dtype(&[c, b])?, T => {
-        let cv = load::<T>(c, &sys.with(&[n, n]))?;
+        let cv = lend::<T>(c, &sys.with(&[n, n]))?;
         par::with(n, |par| {
             sys.solve::<T>(b, |i, mut x| {
                 let c = view(&cv[i * n * n..][..n * n], n, n);

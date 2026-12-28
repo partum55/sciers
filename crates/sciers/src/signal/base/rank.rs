@@ -5,11 +5,14 @@ use std::cmp::Ordering;
 use numers::layout::Order;
 use numers::math_fn::ConvolveMode;
 use numers::{Array, DType, Error, Result};
-use rayon::prelude::*;
 
 use super::conv::{Method, correlate, next};
 use crate::field::load;
+use crate::ndimage::strides;
 use crate::par;
+
+/// How many elements a thread takes at a time.
+const PART: usize = 1024;
 
 /// For every element of `a`, the element of `rank` among those of its neighbourhood, sorted:
 /// `footprint` is true, in row-major order, where an element of the box of `size` around it
@@ -22,55 +25,60 @@ fn rank_filter(a: &Array, size: &[usize], footprint: &[bool], rank: usize) -> Re
         rank: usize,
         cmp: impl Fn(&T, &T) -> Ordering + Sync,
     ) -> Result<Array> {
-        let data = a
-            .astype(T::DTYPE)?
-            .to_vec::<T>()
-            .expect("cast to this dtype");
         let shape = a.shape();
-        let mut offsets = Vec::new();
+        // The array with zeros around it, so that the elements of a window are always as far apart.
+        let half: Vec<usize> = size.iter().map(|n| n / 2).collect();
+        let outer: Vec<usize> = shape.iter().zip(&half).map(|(n, h)| n + 2 * h).collect();
+        let apart = strides(&outer);
+        let place = |at: &[usize]| -> usize { at.iter().zip(&apart).map(|(i, a)| i * a).sum() };
+        let a = a.astype(T::DTYPE)?;
+        let data = a.to_vec::<T>().expect("cast to this dtype");
+        if data.is_empty() {
+            return Array::from_vec(data, shape);
+        }
+        let row = shape.last().copied().unwrap_or(1);
+        // Where the first window of each row begins.
+        let mut rows = Vec::with_capacity(data.len() / row);
         let mut at = vec![0; size.len()];
+        for i in 0..data.len() / row {
+            if i > 0 {
+                next(&mut at[..size.len() - 1], &shape[..size.len() - 1]);
+            }
+            rows.push(place(&at));
+        }
+        let middle = place(&half);
+        let mut padded = vec![T::default(); outer.iter().product()];
+        for (&first, x) in rows.iter().zip(data.chunks_exact(row)) {
+            padded[first + middle..][..row].copy_from_slice(x);
+        }
+        let mut offsets = Vec::new();
+        at.fill(0);
         for (i, &inside) in footprint.iter().enumerate() {
             if i > 0 {
                 next(&mut at, size);
             }
             if inside {
-                let from_middle = |(&i, &n): (&usize, &usize)| i as isize - (n / 2) as isize;
-                offsets.push(at.iter().zip(size).map(from_middle).collect::<Vec<_>>());
+                offsets.push(place(&at));
             }
         }
         let one = |i: usize, window: &mut Vec<T>| {
-            let mut index = vec![0; shape.len()];
-            let mut rest = i;
-            for (index, &n) in index.iter_mut().zip(shape).rev() {
-                (*index, rest) = (rest % n, rest / n);
-            }
+            let first = rows[i / row] + i % row;
             window.clear();
-            window.extend(offsets.iter().map(|offset| {
-                let mut linear = 0;
-                for ((&i, &n), &o) in index.iter().zip(shape).zip(offset) {
-                    match i.checked_add_signed(o).filter(|&i| i < n) {
-                        Some(i) => linear = linear * n + i,
-                        None => return T::default(),
-                    }
-                }
-                data[linear]
-            }));
+            window.extend(offsets.iter().map(|o| padded[first + o]));
             *window.select_nth_unstable_by(rank, &cmp).1
         };
         let mut out = vec![T::default(); data.len()];
-        let work = ((data.len() * offsets.len()) as f64).sqrt() as usize;
-        par::with(work, |p| match p {
-            faer::Par::Seq => {
-                let mut window = Vec::new();
+        // Some comparisons for each element of the windows.
+        par::for_each(
+            out.chunks_mut(PART).collect(),
+            data.len() * offsets.len() * 4,
+            |part, out| {
+                let mut window = Vec::with_capacity(offsets.len());
                 for (i, out) in out.iter_mut().enumerate() {
-                    *out = one(i, &mut window);
+                    *out = one(part * PART + i, &mut window);
                 }
-            }
-            _ => out
-                .par_iter_mut()
-                .enumerate()
-                .for_each_init(Vec::new, |window, (i, out)| *out = one(i, window)),
-        });
+            },
+        );
         Array::from_vec(out, shape)
     }
     macro_rules! of {

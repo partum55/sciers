@@ -12,7 +12,7 @@ use faer::linalg::matmul::matmul;
 use faer::{Accum, Mat, MatRef, Par};
 use numers::{Array, Error, Result};
 
-use crate::field::{Field, load};
+use crate::field::{Field, lend};
 
 pub use decomp::{
     Cossin, Ldl, cossin, diagsvd, eig_banded, eigh_tridiagonal, ldl, matrix_balance,
@@ -53,7 +53,7 @@ fn dims(a: &Array) -> Result<(usize, usize)> {
 /// The matrix `a` in the element type `T`.
 fn matrix<T: Field>(a: &Array) -> Result<Mat<T>> {
     let (m, n) = dims(a)?;
-    let data = load::<T>(a, a.shape())?;
+    let data = lend::<T>(a, a.shape())?;
     Ok(Mat::from_fn(m, n, |i, j| data[i * n + j]))
 }
 

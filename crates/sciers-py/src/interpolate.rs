@@ -112,15 +112,18 @@ fn ppoly_integrate(py: Python<'_>, p: Poly, a: f64, b: f64, extrapolate: Mode) -
 }
 
 #[pyfunction]
+#[pyo3(signature = (p, y, discontinuity, extrapolate, enough=None))]
 fn ppoly_solve(
     py: Python<'_>,
     p: Poly,
     y: f64,
     discontinuity: bool,
     extrapolate: bool,
+    enough: Option<usize>,
 ) -> PyResult<Vec<Bound<'_, PyAny>>> {
     let p = p.get();
-    let roots = run(py, || p.solve(y, discontinuity, extrapolate))?;
+    let enough = enough.unwrap_or(usize::MAX);
+    let roots = run(py, || p.solve_first(y, discontinuity, extrapolate, enough))?;
     roots.into_iter().map(|r| vector(py, r)).collect()
 }
 

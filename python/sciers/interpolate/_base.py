@@ -900,7 +900,8 @@ def sproot(tck, mest=10):
         raise TypeError("Invalid input data. t1<=..<=t4<t5<..<tn-3<=..<=tn must hold.")
     spline = PPoly.from_spline((t, c, k))
     spline = PPoly.construct_fast(spline.c[:, 3:len(t) - 4], t[3:len(t) - 3], True)
-    roots, low, high = spline.roots(), t[3], t[len(t) - 4]
+    # Three more than are asked for, as many as may lie beyond an end.
+    roots, low, high = _interpolate.ppoly_solve(spline._poly, 0.0, True, True, max(mest, 0) + 4)[0], t[3], t[len(t) - 4]
     # A root at an end may come out beyond it.
     slack = 1e-14 * (high - low)
     roots = _nm.clip(roots[(roots >= low - slack) & (roots <= high + slack)], low, high)

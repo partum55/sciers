@@ -1069,13 +1069,14 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
 
         if len(self.indptr) != major_dim + 1:
             raise ValueError('index pointer has invalid length')
-        if len(self.indices) < self.nnz:
+        nnz = self.nnz
+        if len(self.indices) < nnz:
             raise ValueError('indices array has fewer than nnz elements')
-        if len(self.data) < self.nnz:
+        if len(self.data) < nnz:
             raise ValueError('data array has fewer than nnz elements')
 
-        self.indices = _prune_array(self.indices[:self.nnz])
-        self.data = _prune_array(self.data[:self.nnz])
+        self.indices = _prune_array(self.indices if len(self.indices) == nnz else self.indices[:nnz])
+        self.data = _prune_array(self.data if len(self.data) == nnz else self.data[:nnz])
 
     def resize(self, *shape):
         shape = check_shape(shape, allow_nd=self._allow_nd)

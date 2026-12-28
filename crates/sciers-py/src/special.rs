@@ -1,9 +1,11 @@
 //! `sciers._sciers._special`: what `sciers/special.py` calls.
 
-use numers::{Array, Complex, Error, Item};
+use numers::{Array, Complex, DType, Error, Item};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
-use sciers::special::{self, BesselZeros, Family, Function};
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyFloat, PyInt, PyTuple};
+use sciers::special::{self, BesselZeros, Family, Function, MAX_ARGS};
 
 use crate::bridge::{Arg, to_python};
 use crate::error::to_py;
@@ -37,6 +39,152 @@ fn call<'py>(py: Python<'py>, name: &str, args: Vec<Arg>) -> Out<'py> {
     }
     let out = out.into_iter().map(|a| to_python(py, a));
     Ok(PyTuple::new(py, out.collect::<PyResult<Vec<_>>>()?)?.into_any())
+}
+
+/// A function of `scipy.special` for the arguments that need no care.
+#[pyclass(frozen)]
+struct Quick {
+    real: Function,
+    complex: Option<Function>,
+    /// How many of the first arguments are real.
+    order: usize,
+}
+
+/// The types `numers.Array` and `numers.float64`, and 1 as `numers.float32` and `numers.float64`.
+fn numers(py: Python<'_>) -> PyResult<&[Py<PyAny>; 4]> {
+    static NUMERS: PyOnceLock<[Py<PyAny>; 4]> = PyOnceLock::new();
+    NUMERS.get_or_try_init(py, || {
+        let numers = py.import("numers")?;
+        let (array, double) = (numers.getattr("Array")?, numers.getattr("float64")?);
+        let ones = (
+            numers.getattr("float32")?.call1((1.0,))?,
+            double.call1((1.0,))?,
+        );
+        Ok([array, double, ones.0, ones.1].map(Bound::unbind))
+    })
+}
+
+/// Whether an object is a `numers.Array`, and no subclass.
+pub fn is_array(a: &Bound<'_, PyAny>) -> PyResult<bool> {
+    Ok(a.get_type().is(&numers(a.py())?[0]))
+}
+
+/// The number that a `numers.float64` (which the second value tells), a float or a small int is.
+pub fn number(a: &Bound<'_, PyAny>) -> PyResult<Option<(f64, bool)>> {
+    let double = a.get_type().is(&numers(a.py())?[1]);
+    let plain = a.is_exact_instance_of::<PyFloat>()
+        || a.is_exact_instance_of::<PyInt>() && a.extract::<i32>().is_ok();
+    (double || plain)
+        .then(|| Ok((a.extract::<f64>()?, double)))
+        .transpose()
+}
+
+/// `x` as a `numers.float64`. A product with 1 is made in half the time that the type takes.
+pub fn double<'py>(py: Python<'py>, x: f64) -> Out<'py> {
+    numers(py)?[3].bind(py).mul(x)
+}
+
+/// An array, or the scalar that is in one without axes.
+fn give(py: Python<'_>, a: Array) -> Out<'_> {
+    match (a.ndim(), a.as_slice::<f64>(), a.as_slice::<f32>()) {
+        (0, Some(x), _) => double(py, x[0]),
+        (0, _, Some(x)) => numers(py)?[2].bind(py).mul(x[0]),
+        (0, ..) => to_python(py, a)?.get_item(PyTuple::empty(py)),
+        _ => to_python(py, a),
+    }
+}
+
+#[pymethods]
+impl Quick {
+    /// The function of this name. `complex` says that it takes complex numbers.
+    #[new]
+    fn new(name: &str, complex: bool, order: usize) -> PyResult<Self> {
+        let missing = || PyValueError::new_err(format!("there is no function {name}"));
+        let complex = complex.then(|| Function::named_complex(name)).flatten();
+        Ok(Quick {
+            real: Function::named(name).ok_or_else(missing)?,
+            complex,
+            order,
+        })
+    }
+
+    /// The results for plain arrays, floats and small integers, else `None`: masked arrays and other
+    /// subclasses, lists, scalars of numers other than `float64`, and what is an error.
+    fn call<'py>(&self, args: &Bound<'py, PyTuple>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let py = args.py();
+        if args.len() != self.real.arity() || args.is_empty() {
+            return Ok(None);
+        }
+        // The numbers among the arguments. Those of Python do not count for the precision.
+        let mut numbers = [None; MAX_ARGS];
+        let mut double = false;
+        for (to, a) in numbers.iter_mut().zip(args.iter_borrowed()) {
+            if let Some((x, is_double)) = number(&a)? {
+                double |= is_double;
+                *to = Some(x);
+            }
+        }
+        if numbers[..args.len()].iter().all(|x| x.is_some()) {
+            let x = numbers.map(|x| x.unwrap_or(0.0));
+            if let Some(y) = self.real.number(&x[..args.len()]) {
+                return self::double(py, y).map(Some);
+            }
+        }
+        let (mut single, mut complex) = (false, false);
+        let mut arrays = Vec::with_capacity(args.len());
+        for (i, a) in args.iter_borrowed().enumerate() {
+            let a = match numbers[i] {
+                Some(x) => Array::from_vec(vec![x], &[]).map_err(|e| to_py(py, e))?,
+                None if is_array(&a)? => a.extract::<Arg>()?.0,
+                None => return Ok(None),
+            };
+            match a.dtype() {
+                _ if numbers[i].is_some() => {}
+                DType::F16 | DType::F32 => single = true,
+                DType::F64 | DType::I64 | DType::I32 => double = true,
+                DType::C64 if i >= self.order => (complex, single) = (true, true),
+                DType::C128 if i >= self.order => (complex, double) = (true, true),
+                _ => return Ok(None),
+            }
+            arrays.push(a);
+        }
+        if single && !double {
+            for (a, x) in arrays.iter_mut().zip(numbers) {
+                let Some(x) = x else { continue };
+                if x.is_finite() && (x as f32).is_infinite() {
+                    return Ok(None);
+                }
+                *a = Array::from_vec(vec![x as f32], &[]).map_err(|e| to_py(py, e))?;
+            }
+        }
+        let f = match (complex, &self.complex) {
+            (false, _) => &self.real,
+            (true, Some(f)) => f,
+            (true, None) => return Ok(None),
+        };
+        let mut args = [&arrays[0]; MAX_ARGS];
+        for (to, a) in args.iter_mut().zip(&arrays) {
+            *to = a;
+        }
+        let args = &args[..arrays.len()];
+        // Letting other threads run costs as much as a few elements do.
+        let r = match arrays.iter().all(|a| a.len() < 100) {
+            true => f.call_all(args),
+            false => py.detach(|| f.call_all(args)),
+        };
+        // The other way words the errors.
+        let Ok(mut out) = r else { return Ok(None) };
+        Ok(Some(match out.len() {
+            1 => give(py, out.remove(0))?,
+            _ => {
+                let out = out
+                    .into_iter()
+                    .map(|a| give(py, a))
+                    .collect::<PyResult<Vec<_>>>()?;
+                PyTuple::new(py, out)?.into_any()
+            }
+        }))
+    }
 }
 
 /// The kinds of errors that SciPy reports for these values, as names and words.
@@ -209,6 +357,7 @@ fn jnjnp_zeros(py: Python<'_>, count: usize) -> PyResult<Bound<'_, PyTuple>> {
 
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_special")?;
+    m.add_class::<Quick>()?;
     m.add_function(wrap_pyfunction!(call, &m)?)?;
     m.add_function(wrap_pyfunction!(real_zeros, &m)?)?;
     m.add_function(wrap_pyfunction!(complex_zeros, &m)?)?;

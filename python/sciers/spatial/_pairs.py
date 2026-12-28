@@ -40,6 +40,8 @@ def minkowski(u, v, p=2, w=None):
         else:
             root_w = _nm.power(w, 1 / p)
         u_v = root_w * u_v
+    if isinstance(p, (int, float)) and p not in (0, 1, 2, _math.inf) and u_v.ndim == 1 and u_v.dtype == _nm.float64:
+        return (abs(u_v)**p).sum()**(1 / p)  # what `norm` computes, by the faster loop of the power
     return _nm.linalg.norm(u_v, ord=p, axis=-1)
 
 
@@ -133,13 +135,19 @@ def mahalanobis(u, v, VI):
     return _nm.sqrt(_nm.dot(_nm.dot(delta, VI), delta))
 
 
+def _largest(x):
+    """``max(x)`` as Python has it, which passes over NaNs after the first element."""
+    top = x.max() if x.size else _nm.nan
+    return max(x) if _nm.isnan(top) else top
+
+
 def chebyshev(u, v, w=None):
     """The largest absolute difference, among the elements with a weight above zero."""
     u, v = _validate_vector(u), _validate_vector(v)
     if w is not None:
         w = _validate_weights(w)
-        return max((w > 0) * abs(u - v))
-    return max(abs(u - v))
+        return _largest((w > 0) * abs(u - v))
+    return _largest(abs(u - v))
 
 
 def braycurtis(u, v, w=None):

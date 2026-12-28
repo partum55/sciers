@@ -47,6 +47,7 @@ pub use qmc::{
 pub use reduce::{
     FAILED, INSIDE, NanPolicy, OUTSIDE, PRECISION, Reduced, SMALL, Statistic, TOO_BIG, reduce,
 };
+pub(crate) use summary::sum;
 pub use summary::{Circle, Summary, Within};
 pub use survival::{Survival, logrank, survival};
 pub use tables::{

@@ -19,10 +19,12 @@
 //! its simplest ones, the error is small next to the size of the function around, not next to
 //! the result.
 
+mod airy;
 mod amos;
 mod amos_tables;
 mod bessel;
 mod bessel_integrals;
+mod bessel_whole;
 mod cbessel;
 mod cgamma;
 mod combinatorics;
@@ -52,6 +54,8 @@ mod tridiagonal;
 mod wright;
 mod zeros;
 
+use std::time::Instant;
+
 use faer::{c32, c64};
 use numers::{Array, DType, Error, Result, broadcast_many};
 use rayon::prelude::*;
@@ -59,10 +63,11 @@ use rayon::prelude::*;
 use crate::field::{Field, load, store, work_dtype};
 use crate::par;
 
-pub use bessel::{i0, i0e, i1, i1e, iv, ive, j0, j1, jv, k0, k0e, k1, k1e, kv, kve, y0, y1, yv};
+pub use bessel::{iv, ive, jv, kv, kve, yv};
 pub use bessel_integrals::{
     it2i0k0, it2j0y0, it2struve0, itairy, iti0k0, itj0y0, itmodstruve0, itstruve0,
 };
+pub use bessel_whole::{i0, i0e, i1, i1e, j0, j1, k0, k0e, k1, k1e, y0, y1};
 pub use cbessel::{
     airy, airye, cairy, cairye, civ, cive, cjv, cjve, ckv, ckve, cspherical_in, cspherical_in_d,
     cspherical_jn, cspherical_jn_d, cspherical_kn, cspherical_kn_d, cspherical_yn, cspherical_yn_d,
@@ -175,61 +180,104 @@ pub enum Function {
     },
 }
 
-/// From this many elements on, threads share the work.
-const PARALLEL: usize = 4096;
-
-/// The elements of arrays, broadcast together, and their shape.
-fn columns<T: Field>(args: &[&Array]) -> Result<(Vec<Vec<T>>, Vec<usize>)> {
-    let shapes: Vec<&[usize]> = args.iter().map(|a| a.shape()).collect();
-    let shape = broadcast_many(&shapes)?.to_vec();
-    let columns = args.iter().map(|a| load::<T>(a, &shape));
-    Ok((columns.collect::<Result<_>>()?, shape))
+/// The elements of an array, broadcast to the shape of a call: read where they are if they lie in
+/// order, and once if there is one.
+enum Column<'a, T> {
+    One(T),
+    Double(&'a [f64]),
+    Single(&'a [f32]),
+    Own(Vec<T>),
 }
 
-/// `f(i)` for `0..n`, on threads if there are many.
+impl<'a, T: Field> Column<'a, T> {
+    fn new(a: &'a Array, shape: &[usize]) -> Result<Self> {
+        if a.len() == 1 {
+            return Ok(Column::One(load::<T>(a, a.shape())?[0]));
+        }
+        if a.shape() == shape {
+            if let Some(x) = a.as_slice::<f64>() {
+                return Ok(Column::Double(x));
+            }
+            if let Some(x) = a.as_slice::<f32>() {
+                return Ok(Column::Single(x));
+            }
+        }
+        load(a, shape).map(Column::Own)
+    }
+
+    #[inline(always)]
+    fn at(&self, i: usize) -> T {
+        match self {
+            Column::One(x) => *x,
+            Column::Double(x) => T::parts(x[i], 0.0),
+            Column::Single(x) => T::parts(f64::from(x[i]), 0.0),
+            Column::Own(x) => x[i],
+        }
+    }
+}
+
+/// `f(i)` for `0..n`, on threads if that takes long, which the first ones tell.
 fn fill<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
-    par::with(
-        if n >= PARALLEL { usize::MAX } else { 0 },
-        |par| match par {
-            faer::Par::Seq => (0..n).map(f).collect(),
-            _ => (0..n)
+    /// The first ones, of which the second half is timed.
+    const FIRST: usize = 64;
+    /// Nanoseconds that pay for waking the threads, and for a task of one.
+    const LONG: f64 = 5e4;
+    const TASK: f64 = 1.2e4;
+    let mut out = Vec::with_capacity(n);
+    if n <= FIRST {
+        out.extend((0..n).map(f));
+        return out;
+    }
+    out.extend((0..FIRST / 2).map(&f));
+    let start = Instant::now();
+    out.extend((FIRST / 2..FIRST).map(&f));
+    let each = start.elapsed().as_nanos() as f64 / (FIRST / 2) as f64;
+    let long = each * (n - FIRST) as f64 > LONG;
+    par::with(if long { usize::MAX } else { 0 }, |par| match par {
+        faer::Par::Seq => out.extend((FIRST..n).map(f)),
+        _ => out.par_extend(
+            (FIRST..n)
                 .into_par_iter()
-                .with_min_len(PARALLEL / 8)
-                .map(f)
-                .collect(),
-        },
-    )
+                .with_min_len((TASK / each) as usize + 1)
+                .map(f),
+        ),
+    });
+    out
 }
 
-/// The results of `f` for every row of the columns.
-fn rows<T: Field>(
-    columns: &[Vec<T>],
+/// The array of `shape` with the elements `f(i)`, in the precision of `N`.
+pub(crate) fn elements<N: Field>(
+    shape: &[usize],
+    f: impl Fn(usize) -> f64 + Sync + Send,
+) -> Result<Vec<Array>> {
+    let y = fill(shape.iter().product(), |i| N::parts(f(i), 0.0).item());
+    Ok(vec![Array::from_vec(y, shape)?])
+}
+
+/// One array for each of the results of `f` for every row of the columns, in the precision of `N`.
+fn arrays<T: Field, N: Field>(
+    columns: &[Column<T>],
+    shape: &[usize],
     results: usize,
     f: fn(&[T], &mut [T]),
-) -> Vec<[T; MAX_RESULTS]> {
-    fill(columns[0].len(), |i| {
+) -> Result<Vec<Array>> {
+    let row = |i: usize| {
         let mut x = [T::zero(); MAX_ARGS];
         for (x, column) in x.iter_mut().zip(columns) {
-            *x = column[i];
+            *x = column.at(i);
         }
         let mut y = [T::zero(); MAX_RESULTS];
         f(&x[..columns.len()], &mut y[..results]);
         y
-    })
-}
-
-/// One array for each of the results, of the precision of `N`.
-fn arrays<W: Field, N: Field>(
-    rows: &[[W; MAX_RESULTS]],
-    results: usize,
-    shape: &[usize],
-) -> Result<Vec<Array>> {
-    (0..results)
-        .map(|k| {
-            let values = rows.iter().map(|y| N::parts(y[k].re(), y[k].im()));
-            store(values.collect::<Vec<N>>(), shape)
-        })
-        .collect()
+    };
+    let item = |y: &T| N::parts(y.re(), y.im()).item();
+    let n = shape.iter().product();
+    if results == 1 {
+        return Ok(vec![Array::from_vec(fill(n, |i| item(&row(i)[0])), shape)?]);
+    }
+    let rows = fill(n, row);
+    let result = |k: usize| Array::from_vec(rows.iter().map(|y| item(&y[k])).collect(), shape);
+    (0..results).map(result).collect()
 }
 
 impl Function {
@@ -250,6 +298,29 @@ impl Function {
             Function::Real { results, .. } | Function::Complex { results, .. } => results,
             _ => 1,
         }
+    }
+
+    /// The function of these numbers, if it is real and has one result.
+    pub fn number(&self, x: &[f64]) -> Option<f64> {
+        Some(match (*self, x) {
+            (Function::One(f), &[a]) => f(a),
+            (Function::Two(f), &[a, b]) => f(a, b),
+            (Function::Three(f), &[a, b, c]) => f(a, b, c),
+            (Function::Four(f), &[a, b, c, d]) => f(a, b, c, d),
+            (
+                Function::Real {
+                    args,
+                    results: 1,
+                    f,
+                },
+                x,
+            ) if x.len() == args => {
+                let mut y = [0.0];
+                f(x, &mut y);
+                y[0]
+            }
+            _ => return None,
+        })
     }
 
     /// The function of every element of the arrays, broadcast together, if it has one result.
@@ -276,40 +347,56 @@ impl Function {
             )));
         }
         let single = matches!(work_dtype(args)?, DType::F32 | DType::C64);
-        if let Function::Complex { results, f, .. } = *self {
-            let (v, shape) = columns::<c64>(args)?;
-            let y = rows(&v, results, f);
-            return match single {
-                true => arrays::<c64, c32>(&y, results, &shape),
-                false => arrays::<c64, c64>(&y, results, &shape),
-            };
-        }
-        if let Some(a) = args.iter().find(|a| a.dtype().is_complex()) {
+        let complex = matches!(self, Function::Complex { .. });
+        if let Some(a) = args.iter().find(|a| a.dtype().is_complex() && !complex) {
             return Err(Error::Type(format!(
                 "the function is not implemented for dtype {}",
                 a.dtype()
             )));
         }
-        let (v, shape) = columns::<f64>(args)?;
-        let n = v[0].len();
-        let out = match *self {
-            Function::One(f) => fill(n, |i| f(v[0][i])),
-            Function::Two(f) => fill(n, |i| f(v[0][i], v[1][i])),
-            Function::Three(f) => fill(n, |i| f(v[0][i], v[1][i], v[2][i])),
-            Function::Four(f) => fill(n, |i| f(v[0][i], v[1][i], v[2][i], v[3][i])),
-            Function::Real { results, f, .. } => {
-                let y = rows(&v, results, f);
-                return match single {
-                    true => arrays::<f64, f32>(&y, results, &shape),
-                    false => arrays::<f64, f64>(&y, results, &shape),
-                };
-            }
-            Function::Complex { .. } => unreachable!("returned above"),
+        let mut shape = args[0].shape();
+        let together;
+        if args.iter().any(|a| a.shape() != shape) {
+            let shapes: Vec<&[usize]> = args.iter().map(|a| a.shape()).collect();
+            together = broadcast_many(&shapes)?;
+            shape = &together;
+        }
+        match (complex, single) {
+            (true, true) => self.complex::<c32>(args, shape),
+            (true, false) => self.complex::<c64>(args, shape),
+            (false, true) => self.real::<f32>(args, shape),
+            (false, false) => self.real::<f64>(args, shape),
+        }
+    }
+
+    /// The results of a [`Function::Complex`], in the precision of `N`.
+    fn complex<N: Field>(&self, args: &[&Array], shape: &[usize]) -> Result<Vec<Array>> {
+        let Function::Complex { results, f, .. } = *self else {
+            unreachable!("only called for these")
         };
-        Ok(vec![match single {
-            true => store(out.into_iter().map(|x| x as f32).collect(), &shape)?,
-            false => store(out, &shape)?,
-        }])
+        let v = args.iter().map(|a| Column::new(a, shape));
+        arrays::<c64, N>(&v.collect::<Result<Vec<_>>>()?, shape, results, f)
+    }
+
+    /// The results of a function of real numbers, in the precision of `N`.
+    fn real<N: Field>(&self, args: &[&Array], shape: &[usize]) -> Result<Vec<Array>> {
+        if let (Function::One(f), Some(x)) = (*self, args[0].as_slice::<f64>()) {
+            return elements::<N>(shape, |i| f(x[i]));
+        }
+        let v = args.iter().map(|a| Column::new(a, shape));
+        let v = &v.collect::<Result<Vec<Column<f64>>>>()?[..];
+        match (*self, v) {
+            (Function::One(f), [a]) => elements::<N>(shape, |i| f(a.at(i))),
+            (Function::Two(f), [a, b]) => elements::<N>(shape, |i| f(a.at(i), b.at(i))),
+            (Function::Three(f), [a, b, c]) => {
+                elements::<N>(shape, |i| f(a.at(i), b.at(i), c.at(i)))
+            }
+            (Function::Four(f), [a, b, c, d]) => {
+                elements::<N>(shape, |i| f(a.at(i), b.at(i), c.at(i), d.at(i)))
+            }
+            (Function::Real { results, f, .. }, v) => arrays::<f64, N>(v, shape, results, f),
+            _ => unreachable!("the arguments are counted, and complex functions apart"),
+        }
     }
 
     /// The function of this name in `scipy.special` for complex arguments, if there is one.

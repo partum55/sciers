@@ -131,6 +131,7 @@ def _band(f, k, a):
     a, rows, n = f.matrix("a", a)
     k = f.whole("k", k)
     f.check(0 <= k <= max(rows, 1) - 1, "k>=0&&k<=lda-1", "k", k)
+    f.check(rows >= 1, "shape(a,0)>=k+1", "a")  # SciPy reads what is not there
     return k, a, n
 
 

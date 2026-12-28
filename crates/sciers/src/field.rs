@@ -1,6 +1,7 @@
 //! The four element types that linear algebra computes in, and the way between
 //! [`numers::Array`] and faer's matrices.
 
+use std::borrow::Cow;
 use std::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 
 use faer::diag::DiagMut;
@@ -44,6 +45,10 @@ pub trait Field:
     const EPS: f64;
 
     fn of(x: Self::Item) -> Self;
+    /// These numbers themselves, if both types are one.
+    fn same(_: &[Self::Item]) -> Option<&[Self]> {
+        None
+    }
     fn item(self) -> Self::Item;
     fn widen(self) -> Self::Wide;
     /// Drops the imaginary part of `im` for real numbers, and rounds to the precision.
@@ -129,6 +134,9 @@ macro_rules! real {
             const EPS: f64 = <$t>::EPSILON as f64 / 2.0;
             fn of(x: $t) -> Self {
                 x
+            }
+            fn same(x: &[$t]) -> Option<&[$t]> {
+                Some(x)
             }
             fn item(self) -> $t {
                 self
@@ -273,16 +281,26 @@ macro_rules! with_field {
 }
 pub(crate) use with_field;
 
-/// The elements of `a`, broadcast to `shape`, in row-major order.
-pub(crate) fn load<T: Field>(a: &Array, shape: &[usize]) -> Result<Vec<T>> {
+/// The elements of `a`, broadcast to `shape`, in row-major order: in place where they are.
+pub(crate) fn lend<'a, T: Field>(a: &'a Array, shape: &[usize]) -> Result<Cow<'a, [T]>> {
+    if a.shape() == shape
+        && let Some(x) = a.as_slice::<T::Item>().and_then(T::same)
+    {
+        return Ok(Cow::Borrowed(x));
+    }
     let a = a.astype(T::Item::DTYPE)?.broadcast_to(shape)?;
-    Ok(match a.as_slice::<T::Item>() {
+    Ok(Cow::Owned(match a.as_slice::<T::Item>() {
         Some(s) => s.iter().map(|&x| T::of(x)).collect(),
         None => {
             let v = a.to_vec::<T::Item>().expect("cast to this dtype");
             v.into_iter().map(T::of).collect()
         }
-    })
+    }))
+}
+
+/// [`lend`] for those that need elements of their own.
+pub(crate) fn load<T: Field>(a: &Array, shape: &[usize]) -> Result<Vec<T>> {
+    Ok(lend(a, shape)?.into_owned())
 }
 
 /// The array of `shape` with these elements in row-major order.
@@ -309,6 +327,22 @@ pub(crate) fn push<T: Field>(out: &mut Vec<T>, m: MatRef<'_, T>) {
 pub(crate) fn owned<T: Field>(m: MatRef<'_, T>) -> Mat<T> {
     let mut out = Mat::zeros(m.nrows(), m.ncols());
     copy(m, out.as_mut());
+    out
+}
+
+/// `a @ b`. The operator of faer would take the threads of its own pool, also for the smallest matrices.
+pub(crate) fn mul<T: Field>(a: MatRef<'_, T>, b: MatRef<'_, T>) -> Mat<T> {
+    let mut out = Mat::zeros(a.nrows(), b.ncols());
+    crate::par::with(a.nrows().max(b.ncols()), |par| {
+        faer::linalg::matmul::matmul(
+            &mut out,
+            faer::Accum::Replace,
+            a,
+            b,
+            <T as Field>::one(),
+            par,
+        )
+    });
     out
 }
 
