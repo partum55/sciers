@@ -511,3 +511,31 @@ def test_sproot_of_many_roots(mest):
         warnings.simplefilter("ignore")
         ours, theirs = (m.sproot(m.splrep(x, np.sin(4 * x)), mest) for m in (si, sp))
     np.testing.assert_allclose(np.asarray(ours), theirs, rtol=1e-12)
+
+
+@pytest.mark.parametrize("n", [5, 12, 400])
+@pytest.mark.parametrize("k", [1, 2, 3, 4, 5])
+def test_quick_ways_of_splines(n, k):
+    if n <= k:
+        return
+    x = np.linspace(-3, 5, n) + RNG.uniform(0, 3 / n, n)
+    y = np.sin(3 * x) + 0.3
+    ours, theirs = si.splrep(x, y, k=k), sp.splrep(x, y, k=k)
+    for a, b in zip(ours, theirs, strict=True):
+        close(a, b, 1e-7)
+    ends = [x[0] - 1, x[0], x[1], 0.5 * (x[0] + x[-1]), x[-2], x[-1], x[-1] + 2]
+    for a in ends:
+        for b in ends:
+            assert si.splint(a, b, theirs) == pytest.approx(sp.splint(a, b, theirs), rel=1e-11, abs=1e-12)
+            for extrapolate in (True, False, "periodic"):
+                f, g = si.BSpline(*theirs).integrate(a, b, extrapolate), sp.BSpline(*theirs).integrate(a, b, extrapolate)
+                np.testing.assert_allclose(np.asarray(f), g, rtol=1e-6, atol=1e-10)
+    for at in (x[:3], x[-1:], x[2] + 0.001):
+        for a, b in zip(si.spalde(at, theirs), sp.spalde(at, theirs), strict=True):
+            np.testing.assert_allclose(np.asarray(a), b, rtol=1e-8, atol=1e-8)
+    if k == 3:
+        for mest in (0, 2, 500):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                roots, zeros = np.asarray(si.sproot(theirs, mest)), sp.PPoly.from_spline(theirs).roots(extrapolate=False)
+            np.testing.assert_allclose(roots, zeros[:mest], rtol=1e-11, atol=1e-12)

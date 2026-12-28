@@ -54,6 +54,7 @@ def seterr(**kwargs):
     state.actions = new
     # Looking for errors takes time, so it is done only if one could show.
     state.active = any(action != "ignore" for kind, action in new.items() if kind != "memory")
+    _special.report(state.active)
     return old
 
 

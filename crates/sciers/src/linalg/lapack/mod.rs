@@ -56,6 +56,7 @@ use super::Trans;
 use super::blas::Element;
 pub use super::blas::Value;
 use mat::{Mat, Num};
+pub(in crate::linalg) use sym::ldl;
 
 /// Families with functions for all four element types.
 const BOTH: &str = "\
@@ -113,22 +114,26 @@ pub fn call(
     routine.call(ints, scalars, arrays)
 }
 
-/// What [`Routine::plain`] knows: the family, the kinds of its arrays, and `ints` for the defaults of SciPy.
+/// What [`Routine::plain_with`] knows: the family, the kinds of its arguments, `ints` for the defaults of SciPy, and where
+/// among them `lower` is, if it can be given.
 ///
 /// The arrays are `m`, any matrix, `s`, a square one of `n` rows, `p`, `n` pivots, and `b`, `n` rows of right-hand sides.
-const PLAIN: [(&str, &str, &[i64]); 12] = [
-    ("getrf", "m", &[]),
-    ("getrs", "spb", &[0]),
-    ("getri", "sp", &[]),
-    ("gesv", "sb", &[]),
-    ("potrf", "s", &[0, 1]),
-    ("potri", "s", &[0]),
-    ("potrs", "sb", &[0]),
-    ("posv", "sb", &[0]),
-    ("trtri", "s", &[0, 0]),
-    ("trtrs", "sb", &[0, 0, 0]),
-    ("sytrf", "s", &[0]),
-    ("syev", "s", &[1, 0]),
+/// A number is `x`.
+type Plain = (&'static str, &'static str, &'static [i64], Option<usize>);
+const PLAIN: [Plain; 13] = [
+    ("getrf", "m", &[], None),
+    ("getrs", "spb", &[0], None),
+    ("getri", "sp", &[], None),
+    ("gesv", "sb", &[], None),
+    ("lartg", "xx", &[], None),
+    ("potrf", "s", &[0, 1], Some(0)),
+    ("potri", "s", &[0], Some(0)),
+    ("potrs", "sb", &[0], Some(0)),
+    ("posv", "sb", &[0], Some(0)),
+    ("trtri", "s", &[0, 0], Some(0)),
+    ("trtrs", "sb", &[0, 0, 0], Some(0)),
+    ("sytrf", "s", &[0], Some(0)),
+    ("syev", "s", &[1, 0], Some(1)),
 ];
 
 /// A function of LAPACK that is found once and called often.
@@ -136,7 +141,7 @@ const PLAIN: [(&str, &str, &[i64]); 12] = [
 pub struct Routine {
     family: &'static str,
     dtype: DType,
-    plain: Option<(&'static str, &'static [i64])>,
+    plain: Option<Plain>,
 }
 
 impl Routine {
@@ -150,7 +155,7 @@ impl Routine {
                     'c' => DType::C64,
                     _ => DType::C128,
                 };
-                let plain = PLAIN.iter().find(|p| p.0 == family).map(|p| (p.1, p.2));
+                let plain = PLAIN.iter().find(|p| p.0 == family).copied();
                 (
                     name,
                     Routine {
@@ -193,16 +198,40 @@ impl Routine {
         }
     }
 
-    /// The function of its arrays with the defaults of SciPy for all other arguments. `None` if they are empty, not of its
-    /// type or not of sizes that go together, or if this does not know the family.
+    /// [`Routine::plain_with`] with no numbers and the default for `lower`.
     ///
     /// # Errors
     /// As for [`call`].
     pub fn plain(self, arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
-        let Some((kinds, ints)) = self.plain.filter(|p| p.0.len() == arrays.len()) else {
+        self.plain_with(&[], arrays, None)
+    }
+
+    /// The function of its numbers and arrays with `lower` and the defaults of SciPy for all other arguments. `None` if
+    /// arrays are empty, not of its type or not of sizes that go together, or if this does not know the family.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn plain_with(
+        self,
+        scalars: &[Complex<f64>],
+        arrays: &[&Array],
+        lower: Option<i64>,
+    ) -> Result<Option<Vec<Value>>> {
+        let Some((_, kinds, ints, place)) = self.plain else {
             return Ok(None);
         };
-        let n = arrays[0].shape().first().copied().unwrap_or(0);
+        let (numbers, kinds) = kinds.split_at(kinds.bytes().take_while(|&k| k == b'x').count());
+        if numbers.len() != scalars.len() || kinds.len() != arrays.len() {
+            return Ok(None);
+        }
+        let mut all = [0; 3];
+        all[..ints.len()].copy_from_slice(ints);
+        match (lower, place) {
+            (Some(x), Some(i)) => all[i] = x,
+            (Some(_), None) => return Ok(None),
+            _ => {}
+        }
+        let n = arrays.first().and_then(|a| a.shape().first().copied());
         let fits = kinds.bytes().zip(arrays).all(|(kind, a)| {
             let whole = matches!(a.dtype(), DType::I32 | DType::I64);
             let typed = if kind == b'p' {
@@ -215,7 +244,7 @@ impl Routine {
                 && match (kind, a.shape()) {
                     (b'm', [_, _]) => true,
                     (b's', &[m, k]) => m == k,
-                    (b'p', &[m]) | (b'b', &[m] | &[m, _]) => m == n,
+                    (b'p', &[m]) | (b'b', &[m] | &[m, _]) => Some(m) == n,
                     _ => false,
                 }
         });
@@ -223,7 +252,7 @@ impl Routine {
             return Ok(None);
         }
         let arrays: Vec<_> = arrays.iter().copied().map(Some).collect();
-        self.call(ints, &[], &arrays).map(Some)
+        self.call(&all[..ints.len()], scalars, &arrays).map(Some)
     }
 }
 

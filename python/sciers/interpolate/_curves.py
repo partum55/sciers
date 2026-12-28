@@ -65,7 +65,7 @@ def generate_knots(x, y, *, w=None, xb=None, xe=None, k=3, s=0, nest=None, bc_ty
         if periodic and k > 1:
             yield _interpolate.periodic_spline(x, _nm.zeros(x.shape), k)[0]
         else:
-            yield _nm.asarray(_interpolate.not_a_knot(x.tolist(), k)).astype(dtype)
+            yield _nm.asarray(_interpolate.not_a_knot(x, k)).astype(dtype)
         return
     x, y, w, how = _checked(x, y, w, k, s, xb, xe, nest, periodic, (1, 2))
     yield from _interpolate_more.knot_sets(x, y, w, how)

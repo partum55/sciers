@@ -106,7 +106,7 @@ impl Lame {
             return None;
         }
         let index = (place - 1) as usize;
-        let value = eigenvalue(&diagonal, &upper, &lower, index);
+        let value = eigenvalue(&diagonal, &upper, &lower, index, f64::NAN);
         let mut coefficients = eigenvector(&diagonal, &upper, &lower, value);
         // The highest coefficient is `(-h2)^(size - 1)`.
         let scale = (-h2).powi(size as i32 - 1) / coefficients[size - 1];

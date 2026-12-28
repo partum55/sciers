@@ -45,7 +45,7 @@ mod level3;
 
 use std::borrow::Cow;
 
-use numers::{Array, Complex, DType, Error, Result};
+use numers::{Array, Complex, DType, Error, Order, Result};
 
 use super::Trans;
 pub(super) use crate::par::simd;
@@ -230,19 +230,53 @@ impl Routine {
         }
     }
 
-    /// The function of its scalars and then its arrays, in the order of SciPy, with the defaults
+    /// [`Routine::plain_with`] with the default for `lower`.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn plain(self, scalars: &[Complex<f64>], arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
+        self.plain_with(scalars, arrays, None)
+    }
+
+    /// The function of its scalars and its arrays, in the order of SciPy, with `lower` and the defaults
     /// for all other arguments. `None` if the arrays are not of its type, or not of sizes that go
     /// together, or if it is not of the common families that this knows.
     ///
     /// # Errors
     /// As for [`call`].
-    pub fn plain(self, scalars: &[Complex<f64>], arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
+    pub fn plain_with(
+        self,
+        scalars: &[Complex<f64>],
+        arrays: &[&Array],
+        lower: Option<i64>,
+    ) -> Result<Option<Vec<Value>>> {
         if arrays
             .iter()
             .any(|a| a.dtype() != self.dtype || a.is_empty())
         {
             return Ok(None);
         }
+        let triangular = matches!(
+            self.family,
+            "symv"
+                | "sbmv"
+                | "hbmv"
+                | "hemv"
+                | "trsv"
+                | "trmv"
+                | "syr"
+                | "her"
+                | "symm"
+                | "hemm"
+                | "trsm"
+                | "trmm"
+                | "syrk"
+                | "herk"
+        );
+        if lower.is_some() && !triangular {
+            return Ok(None);
+        }
+        let lower = lower.unwrap_or(0);
         let zero = Complex::new(0.0, 0.0);
         let mut shapes = [&[][..]; 2];
         for (to, a) in shapes.iter_mut().zip(arrays) {
@@ -270,7 +304,7 @@ impl Routine {
                 self.call(&ints, &[*a0, zero], &[Some(a), Some(x), None])
             }
             ("symv" | "hemv", [a0], [a, x], [&[m, n], &[k]]) if n == k && m == n => {
-                let ints = [0, whole(n), 0, 1, 0, 1];
+                let ints = [lower, whole(n), 0, 1, 0, 1];
                 self.call(&ints, &[*a0, zero], &[Some(a), Some(x), None])
             }
             ("gemm", [a0], [a, b], [&[m, k], &[l, n]]) if k == l => {
@@ -278,19 +312,43 @@ impl Routine {
                 self.call(&ints, &[*a0, zero], &[Some(a), Some(b), None])
             }
             ("symm" | "hemm", [a0], [a, b], [&[m, k], &[l, n]]) if m == k && k == l => {
-                let ints = [0, 0, whole(m), whole(n)];
+                let ints = [0, lower, whole(m), whole(n)];
                 self.call(&ints, &[*a0, zero], &[Some(a), Some(b), None])
             }
             ("trsm" | "trmm", [_], [a, b], [&[m, k], &[l, n]]) if m == k && k == l => {
-                let ints = [0, 0, 0, 0, whole(m), whole(n), whole(m), whole(m)];
+                let ints = [0, lower, 0, 0, whole(m), whole(n), whole(m), whole(m)];
                 self.call(&ints, scalars, &[Some(a), Some(b)])
             }
             ("trsv" | "trmv", [], [a, x], [&[m, n], &[k]]) if m == n && n == k => {
-                self.call(&[0, 0, 0, whole(n), 0, 1], &[], &[Some(a), Some(x)])
+                self.call(&[lower, 0, 0, whole(n), 0, 1], &[], &[Some(a), Some(x)])
             }
             ("syrk" | "herk", [a0], [a], [&[n, k], _]) => {
-                let ints = [0, 0, whole(n), whole(k)];
+                let ints = [0, lower, whole(n), whole(k)];
                 self.call(&ints, &[*a0, zero], &[Some(a), None])
+            }
+            ("gbmv", [m, n, kl, ku, a0], [a, x], [&[rows, cols], &[k]])
+                if [n.re, x.len() as f64] == [k as f64, cols as f64]
+                    && [m, kl, ku]
+                        .iter()
+                        .all(|x| x.re >= 0.0 && x.re.fract() == 0.0)
+                    && kl.re + ku.re + 1.0 <= m.re.min(rows as f64) =>
+            {
+                let ints = [m.re, n.re, kl.re, ku.re].map(|x| x as i64);
+                let ints = [0, ints[0], ints[1], ints[2], ints[3], 0, 1, 0, 1];
+                self.call(&ints, &[*a0, zero], &[Some(a), Some(x), None])
+            }
+            ("sbmv" | "hbmv", [k, a0], [a, x], [&[rows, cols], &[n]])
+                if n == cols && k.re.fract() == 0.0 && (0.0..rows as f64).contains(&k.re) =>
+            {
+                let ints = [lower, whole(n), k.re as i64, 0, 1, 0, 1];
+                self.call(&ints, &[*a0, zero], &[Some(a), Some(x), None])
+            }
+            ("rotg", [_, _], [], _) => self.call(&[], scalars, &[]),
+            ("rot", [_, _], [x, y], [&[n], &[m]]) if n == m => {
+                self.call(&[whole(n), 0, 1, 0, 1], scalars, &[Some(x), Some(y)])
+            }
+            ("syr" | "her", [_], [x], [&[n], _]) => {
+                self.call(&[lower, whole(n), 0, 1], scalars, &[Some(x), None])
             }
             _ => return Ok(None),
         };
@@ -350,23 +408,42 @@ impl Args<'_> {
         shape: &[usize],
         f: impl FnOnce(&mut [T]),
     ) -> Result<Value> {
-        let array = self.arrays.get(i).ok_or_else(wrong_count)?;
-        let mut data;
-        let mut reversed;
-        if let Some(a) = array {
-            data = self.input::<T>(i)?.into_owned();
-            reversed = a.shape().to_vec();
-        } else {
-            let len = shape.iter().try_fold(1usize, |n, &m| n.checked_mul(m));
-            data = Vec::new();
-            len.and_then(|n| data.try_reserve_exact(n).ok().map(|()| n))
-                .map(|n| data.resize(n, T::ZERO))
-                .ok_or_else(|| Error::Memory(format!("no memory for an array of {shape:?}")))?;
-            reversed = shape.to_vec();
-            reversed.reverse();
-        }
-        f(&mut data);
-        Ok(Value::Array(Array::from_vec(data, &reversed)?.t()))
+        let mut out = match self.arrays.get(i).ok_or_else(wrong_count)? {
+            Some(a) => a.try_copy(Order::C)?,
+            None => {
+                let mut reversed = shape.to_vec();
+                reversed.reverse();
+                Array::zeros(T::DTYPE, &reversed, Order::C)
+                    .map_err(|_| Error::Memory(format!("no memory for an array of {shape:?}")))?
+            }
+        };
+        f(out.as_mut_slice().expect("new and in C order"));
+        Ok(Value::Array(out.t()))
+    }
+
+    /// Array `i` if all of its elements are the vector, one after the other.
+    fn whole<T: Element>(&self, i: usize, at: Steps) -> Option<&Array> {
+        let a = self.arrays.get(i)?.as_ref()?;
+        (at.inc == 1 && at.n == a.len() && a.as_slice::<T>().is_some()).then_some(a)
+    }
+
+    /// [`Args::change`] by a function of the old elements that writes the new ones.
+    fn replace<T: Element>(
+        &self,
+        i: usize,
+        at: Steps,
+        f: impl Fn(&[T], &mut [T]),
+    ) -> Result<Value> {
+        let Some(a) = self.whole::<T>(i, at) else {
+            return self.change(i, at, |y| {
+                let old = y.to_vec();
+                f(&old, y)
+            });
+        };
+        let mut out = Array::empty(T::DTYPE, a.shape(), Order::C)?;
+        let new = out.as_mut_slice().expect("new and in C order");
+        f(a.as_slice().expect("looked at in `whole`"), new);
+        Ok(Value::Array(out.t()))
     }
 
     /// Changes elements of array `i` as [`Args::vector`] gives them. Of no array, it is as long as they need.
@@ -451,6 +528,13 @@ fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Vec<Value>> {
         }
         "rot" | "rotm" | "swap" => {
             let (at_x, at_y) = two(args.ints()?);
+            if family == "swap"
+                && let (Some(x), Some(y)) = (args.whole::<T>(0, at_x), args.whole::<T>(1, at_y))
+                && x.shape() == y.shape()
+            {
+                let copy = |a: &Array| Ok(Value::Array(a.try_copy(Order::C)?.t()));
+                return Ok(vec![copy(y)?, copy(x)?]);
+            }
             // The two arrays change together: `y` as an array of its own, `x` in the end.
             let mut x = args.vector::<T>(0, at_x)?.into_owned();
             let y = if family == "rot" {
@@ -470,9 +554,11 @@ fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Vec<Value>> {
             let [a] = args.scalars::<T, 1>()?;
             // As in the reference BLAS, nothing happens if the increment is negative.
             let at = Steps::new(if incx < 0 { 0 } else { n }, offx, incx);
-            vec![args.change(0, at, |x| match family {
-                "scal" => scal(a, x),
-                _ => scal_real(a.re(), x),
+            vec![args.replace(0, at, |x, out| match family {
+                "scal" => level1::map(x, x, out, move |x, _| a * x),
+                _ => level1::map(x, x, out, move |x, _| {
+                    T::new(a.re() * x.re(), a.re() * x.im())
+                }),
             })?]
         }
         "copy" | "axpy" => {
@@ -481,8 +567,11 @@ fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Vec<Value>> {
             if family == "copy" {
                 return Ok(vec![args.change(1, at_y, |y| y.copy_from_slice(&x))?]);
             }
-            let [a] = args.scalars()?;
-            vec![args.change(1, at_y, |y| axpy(a, &x, y))?]
+            let [a] = args.scalars::<T, 1>()?;
+            vec![args.replace(1, at_y, |y, out| match a == T::ZERO {
+                true => out.copy_from_slice(y),
+                false => level1::map(&x, y, out, move |x, y| y + a * x),
+            })?]
         }
         "dot" | "dotc" => {
             let (at_x, at_y) = two(args.ints()?);

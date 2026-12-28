@@ -3,13 +3,11 @@
 
 use std::borrow::Cow;
 
-use faer::Par;
 use numers::{Array, DType, Error, Order, Result};
-use rayon::prelude::*;
 
 use super::filters::{WIDTH, one_by_one};
 use super::{Boundary, Mode, cast, check_axis, lines, load, step, strides, wrap};
-use crate::par::simd;
+use crate::par::{for_each, simd};
 
 /// The elements that are added around an array before its spline filter in the modes that
 /// continue it by itself.
@@ -141,18 +139,18 @@ fn filtered<'a>(
     }
     let poles = poles(order);
     let b = Boundary::default();
-    let out = lines(&data, shape, axis, (0, 0), b, WIDTH, |x, y, width| {
-        if width == WIDTH {
-            y.copy_from_slice(x);
-            simd(|| filter_lines::<WIDTH>(y.as_chunks_mut().0, poles, mode));
-            return Ok(());
+    let out = lines(&data, shape, axis, (0, 0), b, WIDTH, false, || {
+        |x: &[f64], y: &mut [f64], width: usize| {
+            if width == WIDTH {
+                y.copy_from_slice(x);
+                return simd(|| filter_lines::<WIDTH>(y.as_chunks_mut().0, poles, mode));
+            }
+            one_by_one(x, y, width, |x, y| {
+                y.copy_from_slice(x);
+                filter_lines::<1>(y.as_chunks_mut().0, poles, mode);
+            });
         }
-        one_by_one(x, y, width, |x, y| {
-            y.copy_from_slice(x);
-            filter_lines::<1>(y.as_chunks_mut().0, poles, mode);
-            Ok(())
-        })
-    })?;
+    });
     Ok(Cow::Owned(out))
 }
 
@@ -472,6 +470,25 @@ impl<'a> Spline<'a> {
         if self.shape.contains(&0) {
             return self.how.cval;
         }
+        if let (1, &[rows, cols]) = (self.how.order, &self.shape[..]) {
+            // Between four elements of an image, by far the most common, with the sums in the same order.
+            let padding = self.padding as f64;
+            let (x, y) = (at(0) + padding, at(1) + padding);
+            let (i, j) = (x as usize, y as usize);
+            if x >= 0.0 && y >= 0.0 && i < rows - 1 && j < cols - 1 {
+                let (p, q) = (1.0 - (x - i as f64), 1.0 - (y - j as f64));
+                let place = i * cols + j;
+                #[allow(clippy::unnecessary_cast)] // for the slice of `f64`
+                return with_slice!(&self.data, data => {
+                    let near = |k: usize, w: f64| {
+                        let pair = &data[place + k..place + k + 2];
+                        (pair[0] as f64 * w * q, pair[1] as f64 * w * (1.0 - q))
+                    };
+                    let ((a, b), (c, d)) = (near(0, p), near(cols, 1.0 - p));
+                    0.0 + a + b + c + d
+                });
+            }
+        }
         for (d, place) in s.around.iter_mut().enumerate() {
             match self.locate(d, at(d)) {
                 Some(a) => *place = a,
@@ -542,7 +559,7 @@ fn rounded(mut x: f64, dtype: DType) -> f64 {
 }
 
 /// The number of points in a part of the output that a thread takes at once.
-const PART: usize = 4096;
+const PART: usize = 1024;
 
 /// An output of `shape` whose elements are what `value` gives for their indices and their places
 /// in row-major order, on threads for large ones.
@@ -554,7 +571,7 @@ fn evaluate(
 ) -> Result<Array> {
     let n = shape.iter().product::<usize>();
     let mut values = vec![0.0; n];
-    let part = |(p, values): (usize, &mut [f64])| {
+    let part = |p: usize, values: &mut [f64]| {
         let mut scratch = Scratch::new(spline.shape.len());
         let first = p * PART;
         let mut index: Vec<usize> = (strides(shape).iter().zip(shape))
@@ -565,11 +582,8 @@ fn evaluate(
             step(&mut index, shape);
         }
     };
-    // As many points as the elements of a matrix whose factorization is worth the threads.
-    crate::par::with(n.isqrt(), |par| match par {
-        Par::Seq => values.chunks_mut(PART).enumerate().for_each(part),
-        _ => values.par_chunks_mut(PART).enumerate().for_each(part),
-    });
+    let terms = (spline.how.order + 1).pow(spline.shape.len() as u32);
+    for_each(values.chunks_mut(PART).collect(), n * terms * 4, part);
     cast(values, shape, output)
 }
 

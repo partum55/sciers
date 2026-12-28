@@ -3,7 +3,7 @@
 //! All written from the mathematics:
 //! - [`eigh_tridiagonal`] finds a subset of the eigenvalues by bisection with Sturm sequences, and
 //!   their eigenvectors by inverse iteration (Golub & Van Loan, "Matrix Computations", 8.4).
-//! - [`ldl`] is the Bunch-Kaufman factorization with partial pivoting (Golub & Van Loan 4.4).
+//! - [`ldl`] is the Bunch-Kaufman factorization of [`lapack`].
 //! - [`cossin`] takes the singular value decompositions of the blocks, and splits the cosines
 //!   at `1 / sqrt(2)` so that small sines come out accurately (C. Van Loan, "Computing the CS and
 //!   the generalized singular value decompositions", Numer. Math. 46, 1985).
@@ -16,14 +16,17 @@ use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::{self, ComputeEigenvectors};
 use faer::{Mat, MatMut, Par};
 use numers::ufunc::{self, Arg, Ufunc};
-use numers::{Array, DType, Error, Order, Result};
+use numers::{Array, Complex, DType, Error, Order, Result};
 
 use super::update::givens;
 use super::{adjoint, dims, invalid, length, matrix, product};
 use crate::field::{Field, load, push, store, with_field, work_dtype};
+use crate::linalg::blas::nrm2;
 use crate::linalg::decomp::{Vectors, qr_one, svd_one};
 use crate::linalg::factor::{BandLu, Trans};
-use crate::linalg::{Eigh, EighOptions, QrOptions, Subset, eigh_with, orth, qr_with, svd, svdvals};
+use crate::linalg::{
+    Eigh, EighOptions, QrOptions, Subset, eigh_with, lapack, orth, qr_with, svd, svdvals,
+};
 use crate::par;
 
 /// The array of a matrix.
@@ -261,6 +264,87 @@ impl Tridiagonal {
     }
 }
 
+/// The eigenvalues of a symmetric tridiagonal matrix with the diagonal `d`, whose elements are
+/// about 1 at most, ascending in `d`. `e`, the elements beside the diagonal, is overwritten.
+/// `false`, for `d` without meaning, if the iterations do not converge.
+///
+/// The QL algorithm on the squares of `e`, which needs no square roots in its sweeps: B. N. Parlett,
+/// "The Symmetric Eigenvalue Problem", section 8.15, the variant of Pal, Walker and Kahan.
+pub(in crate::linalg) fn tridiagonal_values(d: &mut [f64], e: &mut [f64]) -> bool {
+    let n = d.len();
+    let negligible = |e2: f64, a: f64, b: f64| {
+        e2 <= f64::EPSILON.powi(2) / 4.0 * (a * b).abs() + f64::MIN_POSITIVE
+    };
+    e.iter_mut().for_each(|e| *e *= *e);
+    let (mut start, mut left) = (0, 30 * n);
+    while start < n {
+        // The block that ends before the next negligible element.
+        let cut = (start..n - 1).find(|&i| negligible(e[i], d[i], d[i + 1]));
+        let end = cut.unwrap_or(n - 1);
+        let (d, e) = (&mut d[start..=end], &mut e[start..end]);
+        start = end + 1;
+        // The sweeps find first what is at the top, which should be the smaller end.
+        if d[d.len() - 1].abs() < d[0].abs() {
+            d.reverse();
+            e.reverse();
+        }
+        let (mut l, last) = (0, d.len() - 1);
+        while l < last {
+            let cut = (l..last).find(|&i| negligible(e[i], d[i], d[i + 1]));
+            let m = cut.unwrap_or(last);
+            if m < last {
+                e[m] = 0.0;
+            }
+            if m == l {
+                l += 1;
+                continue;
+            }
+            let root = e[l].sqrt();
+            if m == l + 1 {
+                // A block of two: the larger eigenvalue, and the smaller one from the determinant.
+                let (a, b) = (d[l], d[m]);
+                let big = 0.5 * (a + b + (a - b).hypot(2.0 * root).copysign(a + b));
+                let (high, low) = if a.abs() > b.abs() { (a, b) } else { (b, a) };
+                let small = match big == 0.0 {
+                    true => 0.0,
+                    false => high / big * low - root / big * root,
+                };
+                (d[l], d[m], e[l]) = (big, small, 0.0);
+                l += 2;
+                continue;
+            }
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+            let half = (d[l + 1] - d[l]) / (2.0 * root);
+            let shift = d[l] - root / (half + half.hypot(1.0).copysign(half));
+            let (mut c, mut s) = (1.0, 0.0);
+            let mut gamma = d[m] - shift;
+            let mut p = gamma * gamma;
+            for i in (l..m).rev() {
+                let square = e[i];
+                let r = p + square;
+                if i + 1 < m {
+                    e[i + 1] = s * r;
+                }
+                let before = (c, gamma);
+                (c, s) = (p / r, square / r);
+                gamma = c * (d[i] - shift) - s * before.1;
+                d[i + 1] = before.1 + (d[i] - gamma);
+                p = match c == 0.0 {
+                    true => before.0 * square,
+                    false => gamma * gamma / c,
+                };
+            }
+            e[l] = s * p;
+            d[l] = shift + gamma;
+        }
+    }
+    d.sort_unstable_by(f64::total_cmp);
+    true
+}
+
 /// All eigenvalues of the tridiagonal matrix, and its eigenvectors if `vectors`, by faer's QR
 /// algorithm or divide and conquer.
 fn whole_tridiagonal<T: Field>(
@@ -270,6 +354,13 @@ fn whole_tridiagonal<T: Field>(
     par: Par,
 ) -> Result<(Vec<T>, Option<Mat<T>>)> {
     let n = d.len();
+    if !vectors {
+        let wide = |x: &[T]| x.iter().map(|x| x.re()).collect::<Vec<f64>>();
+        let mut w = wide(d);
+        if tridiagonal_values(&mut w, &mut wide(e)) {
+            return Ok((w.into_iter().map(|w| T::parts(w, 0.0)).collect(), None));
+        }
+    }
     let mut w = vec![T::zero(); n];
     // `faer` finds the vectors too faster than the values alone, so up to an order whose vectors
     // take little memory it is asked for both.
@@ -375,124 +466,6 @@ pub struct Ldl {
     pub perm: Array,
 }
 
-/// Factors `P a P^T = l d l^H` in place, from and into the lower triangle of `a`: the diagonal
-/// blocks of `d`, and `l` without its unit diagonal below them. Returns the blocks' sizes (2 at
-/// the first column of a block of order 2, 0 at its second) and the row of `a` at each row.
-fn bunch_kaufman<T: Field>(a: &mut Mat<T>, hermitian: bool) -> (Vec<u8>, Vec<usize>) {
-    let n = a.nrows();
-    let conj = |x: T| if hermitian { x.conj() } else { x };
-    let real = |x: T| if hermitian { T::parts(x.re(), 0.0) } else { x };
-    let size = |x: T| x.re().abs() + x.im().abs();
-    let alpha = (1.0 + 17f64.sqrt()) / 8.0;
-    let mut blocks = vec![1u8; n];
-    let mut perm: Vec<usize> = (0..n).collect();
-    let mut k = 0;
-    while k < n {
-        a[(k, k)] = real(a[(k, k)]);
-        let diag = size(a[(k, k)]);
-        let (mut col_max, mut at) = (0.0, k);
-        for i in k + 1..n {
-            if size(a[(i, k)]) > col_max {
-                (col_max, at) = (size(a[(i, k)]), i);
-            }
-        }
-        let mut pivot = k;
-        let mut two = false;
-        if col_max > 0.0 && diag < alpha * col_max {
-            let row = (k..at).map(|j| size(a[(at, j)]));
-            let column = (at + 1..n).map(|i| size(a[(i, at)]));
-            let row_max = row.chain(column).fold(0.0f64, f64::max);
-            if diag >= alpha * col_max * (col_max / row_max) {
-            } else if size(real(a[(at, at)])) >= alpha * row_max {
-                pivot = at;
-            } else {
-                pivot = at;
-                two = true;
-            }
-        }
-        // Swap rows and columns `to` and `pivot` of the matrix, and the rows of `l`.
-        let to = k + usize::from(two);
-        if pivot != to {
-            for j in 0..k {
-                let x = a[(to, j)];
-                a[(to, j)] = a[(pivot, j)];
-                a[(pivot, j)] = x;
-            }
-            for i in pivot + 1..n {
-                let x = a[(i, to)];
-                a[(i, to)] = a[(i, pivot)];
-                a[(i, pivot)] = x;
-            }
-            for j in to + 1..pivot {
-                let x = conj(a[(j, to)]);
-                a[(j, to)] = conj(a[(pivot, j)]);
-                a[(pivot, j)] = x;
-            }
-            a[(pivot, to)] = conj(a[(pivot, to)]);
-            let x = a[(to, to)];
-            a[(to, to)] = real(a[(pivot, pivot)]);
-            a[(pivot, pivot)] = real(x);
-            if two {
-                let x = a[(to, k)];
-                a[(to, k)] = a[(pivot, k)];
-                a[(pivot, k)] = x;
-            }
-            perm.swap(to, pivot);
-        }
-        if !two {
-            let d = real(a[(k, k)]);
-            if d != T::zero() {
-                let w: Vec<T> = a.col_as_slice(k)[k + 1..].to_vec();
-                let inverse = T::one().over(d);
-                for x in &mut a.col_as_slice_mut(k)[k + 1..] {
-                    *x *= inverse;
-                }
-                for j in k + 1..n {
-                    let f = conj(w[j - k - 1]) * inverse;
-                    for (x, &w) in a.col_as_slice_mut(j)[j..].iter_mut().zip(&w[j - k - 1..]) {
-                        *x -= w * f;
-                    }
-                }
-            }
-            k += 1;
-        } else {
-            blocks[k] = 2;
-            blocks[k + 1] = 0;
-            a[(k + 1, k + 1)] = real(a[(k + 1, k + 1)]);
-            // `l = w @ inv(d)`, computed through ratios that cannot overflow.
-            let s = a[(k + 1, k)];
-            let p = a[(k + 1, k + 1)].over(s);
-            let q = a[(k, k)].over(conj(s));
-            let t = T::one().over(q * p - T::one());
-            let w0: Vec<T> = a.col_as_slice(k)[k + 2..].to_vec();
-            let w1: Vec<T> = a.col_as_slice(k + 1)[k + 2..].to_vec();
-            let (low, high) = (t.over(conj(s)), t.over(s));
-            let l0: Vec<T> = w0
-                .iter()
-                .zip(&w1)
-                .map(|(&a, &b)| (a * p - b) * low)
-                .collect();
-            let l1: Vec<T> = w0
-                .iter()
-                .zip(&w1)
-                .map(|(&a, &b)| (b * q - a) * high)
-                .collect();
-            for j in k + 2..n {
-                let i = j - k - 2;
-                let (f0, f1) = (conj(w0[i]), conj(w1[i]));
-                let column = &mut a.col_as_slice_mut(j)[j..];
-                for (x, (&l0, &l1)) in column.iter_mut().zip(l0[i..].iter().zip(&l1[i..])) {
-                    *x -= l0 * f0 + l1 * f1;
-                }
-            }
-            a.col_as_slice_mut(k)[k + 2..].copy_from_slice(&l0);
-            a.col_as_slice_mut(k + 1)[k + 2..].copy_from_slice(&l1);
-            k += 2;
-        }
-    }
-    (blocks, perm)
-}
-
 /// `scipy.linalg.ldl`: the factors of a symmetric matrix, or of a Hermitian one if `hermitian`,
 /// of which the `lower` (or upper) triangle is read.
 pub fn ldl(a: &Array, lower: bool, hermitian: bool) -> Result<Ldl> {
@@ -500,46 +473,15 @@ pub fn ldl(a: &Array, lower: bool, hermitian: bool) -> Result<Ldl> {
     if m != n {
         return Err(invalid("The input array \"a\" should be square."));
     }
-    with_field!(work_dtype(&[a])?, T => {
-        let mut a = matrix::<T>(a)?;
-        // The upper triangle is the lower one of the matrix with its order reversed.
-        let at = |i: usize| if lower { i } else { n - 1 - i };
-        if !lower {
-            a = Mat::from_fn(n, n, |i, j| a[(at(i), at(j))]);
-        }
-        let (blocks, order) = bunch_kaufman(&mut a, hermitian);
-        let conj = |x: T| if hermitian { x.conj() } else { x };
-        let mut d = Mat::<T>::zeros(n, n);
-        let mut l = Mat::<T>::zeros(n, n);
-        let mut k = 0;
-        while k < n {
-            let width = usize::from(blocks[k]);
-            for j in k..k + width {
-                d[(j, j)] = a[(j, j)];
-                l[(j, j)] = T::one();
-                for i in k + width..n {
-                    l[(i, j)] = a[(i, j)];
-                }
-            }
-            if width == 2 {
-                d[(k + 1, k)] = a[(k + 1, k)];
-                d[(k, k + 1)] = conj(a[(k + 1, k)]);
-            }
-            k += width;
-        }
-        let mut row = vec![0; n];
-        for (i, &o) in order.iter().enumerate() {
-            row[o] = i;
-        }
-        let lu = Mat::from_fn(n, n, |i, j| l[(row[at(i)], at(j))]);
-        let d = Mat::from_fn(n, n, |i, j| d[(at(i), at(j))]);
-        let perm: Vec<i64> = (0..n).map(|i| at(order[at(i)]) as i64).collect();
-        Ok(Ldl {
-            lu: array(&lu)?,
-            d: array(&d)?,
-            perm: Array::from_vec(perm, &[n])?,
-        })
-    })
+    let dtype = work_dtype(&[a])?;
+    let a = a.astype(dtype)?;
+    let [lu, d, perm] = match dtype {
+        DType::F32 => lapack::ldl::<f32>(&a, lower, hermitian),
+        DType::F64 => lapack::ldl::<f64>(&a, lower, hermitian),
+        DType::C64 => lapack::ldl::<Complex<f32>>(&a, lower, hermitian),
+        _ => lapack::ldl::<Complex<f64>>(&a, lower, hermitian),
+    }?;
+    Ok(Ldl { lu, d, perm })
 }
 
 /// `scipy.linalg.polar`: `(u, p)` with `u` unitary (or with orthonormal rows or columns) and `p`
@@ -862,28 +804,23 @@ pub fn orthogonal_procrustes(a: &Array, b: &Array) -> Result<(Array, Array)> {
     Ok((r, scale))
 }
 
-fn norm(values: impl Iterator<Item = f64> + Clone) -> f64 {
-    let top = values.clone().fold(0.0, f64::max);
-    if top == 0.0 || !top.is_finite() {
-        return values.fold(top, f64::hypot);
-    }
-    top * values.map(|x| (x / top) * (x / top)).sum::<f64>().sqrt()
-}
-
 /// Scales rows and columns `lo..=hi` of `a` by powers of 2, as `d^-1 a d`, until their 2-norms
 /// are of a size. `d` receives the factors.
 pub(in crate::linalg) fn balance<T: Field>(a: &mut Mat<T>, d: &mut [f64], lo: usize, hi: usize) {
     let n = a.nrows();
     let small = f64::MIN_POSITIVE / f64::EPSILON;
     let big = 1.0 / small;
+    let largest = |x: &[f64]| x.iter().fold(0.0f64, |m, &x| m.max(x));
+    // The magnitudes in a column and a row.
+    let (mut col, mut row) = (vec![0.0; n], vec![0.0; n]);
     let mut converged = false;
     while !converged {
         converged = true;
         for i in lo..=hi {
-            let mut c = norm((lo..=hi).map(|j| a[(j, i)].modulus()));
-            let mut r = norm((lo..=hi).map(|j| a[(i, j)].modulus()));
-            let mut ca = (0..=hi).fold(0.0f64, |m, j| m.max(a[(j, i)].modulus()));
-            let mut ra = (lo..n).fold(0.0f64, |m, j| m.max(a[(i, j)].modulus()));
+            (0..=hi).for_each(|j| col[j] = a[(j, i)].modulus());
+            (lo..n).for_each(|j| row[j] = a[(i, j)].modulus());
+            let (mut c, mut r) = (nrm2(&col[lo..=hi]), nrm2(&row[lo..=hi]));
+            let (mut ca, mut ra) = (largest(&col[..=hi]), largest(&row[lo..]));
             if c == 0.0 || r == 0.0 || !(c + r).is_finite() {
                 continue;
             }

@@ -98,6 +98,42 @@ def csr_dense(M, N, ap, aj, ax):
     return _s.to_dense(_m(M, N, ap, aj, ax))
 
 
+# The same into new arrays.
+
+
+def matvec(M, N, ptr, ind, data, x, transpose=False):
+    return _s.matmul_dense(_m(M, N, ptr, ind, data), x, transpose)
+
+
+def binop(M, N, a, b, name):
+    return _s.binop(_m(M, N, *a), _m(M, N, *b), name)
+
+
+def matmat_size(M, K, N, a, b):
+    return _s.matmul_size(_m(M, K, *a, a[1]), _m(K, N, *b, b[1]))
+
+
+def matmat(M, K, N, a, b, size):
+    return _s.matmul(_m(M, K, *a), _m(K, N, *b), size)
+
+
+def tocsc(M, N, ptr, ind, data):
+    return _s.transposed(_m(M, N, ptr, ind, data))
+
+
+def tocsr(M, N, row, col, data):
+    return _s.coo_to_compressed(M, N, row, col, data)
+
+
+def diagonal(k, M, N, ptr, ind, data):
+    return _s.diagonal(_m(M, N, ptr, ind, data), k)
+
+
+def stack_side_by_side(rows, blocks):
+    """``blocks`` are ``(columns, indptr, indices, data)``."""
+    return _s.hstack([_m(rows, *block) for block in blocks])
+
+
 def _between(start, stop, ap, aj, ax):
     """These rows alone, as the core looks at all of what it is given."""
     ap = ap[start:stop + 1]

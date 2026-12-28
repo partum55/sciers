@@ -51,6 +51,20 @@ pub fn dot(x: &[f64], y: &[f64]) -> f64 {
     x.iter().zip(y).map(|(x, y)| x * y).sum()
 }
 
+/// The sum of products in eight sums, which a processor adds at once.
+#[inline(always)]
+pub fn fast_dot(x: &[f64], y: &[f64]) -> f64 {
+    let ((a, x), (b, y)) = (x.as_chunks::<8>(), y.as_chunks::<8>());
+    let rest = dot(x, y);
+    let mut sums = [0.0; 8];
+    for (a, b) in a.iter().zip(b) {
+        for i in 0..8 {
+            sums[i] += a[i] * b[i];
+        }
+    }
+    sums.iter().sum::<f64>() + rest
+}
+
 /// The Euclidean norm.
 pub fn norm(x: &[f64]) -> f64 {
     dot(x, x).sqrt()

@@ -40,7 +40,7 @@ def minkowski(u, v, p=2, w=None):
         else:
             root_w = _nm.power(w, 1 / p)
         u_v = root_w * u_v
-    if isinstance(p, (int, float)) and p not in (0, 1, 2, _math.inf) and u_v.ndim == 1 and u_v.dtype == _nm.float64:
+    if isinstance(p, (int, float)) and p not in (0, 1, 2, _math.inf) and u_v.ndim == 1 and u_v.dtype.kind == "f":
         return (abs(u_v)**p).sum()**(1 / p)  # what `norm` computes, by the faster loop of the power
     return _nm.linalg.norm(u_v, ord=p, axis=-1)
 

@@ -3,7 +3,7 @@
 use numers::{Array, Order};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyFloat, PyTuple};
 use sciers::integrate::{
     self, Event, IvpOptions, IvpStatus, Jacobian, Method, OdeSolver, QuadOptions, QuadStatus,
     SolverStatus, Spacing, StepOptions, System, Weight,
@@ -96,6 +96,7 @@ fn quad<'py>(
     weight: Option<(String, f64, f64)>,
     most_cycles: usize,
     moments: Vec<[f64; 25]>,
+    args: Vec<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let caller = Caller::new(py);
     let options = QuadOptions {
@@ -105,7 +106,15 @@ fn quad<'py>(
         points,
     };
     let mut moments = moments;
-    let mut f = |x| caller.number(&f, x);
+    // The point, and what comes after it.
+    let mut given = [vec![py.None().into_bound(py)], args].concat();
+    let mut f = |x: f64| {
+        let mut call = || {
+            given[0] = PyFloat::new(py, x).into_any();
+            to_number(&f.call1(PyTuple::new(py, &given)?)?)
+        };
+        caller.keep(call())
+    };
     let q = match weight {
         None => integrate::quad(&mut f, a, b, &options),
         Some((name, p, q)) => {

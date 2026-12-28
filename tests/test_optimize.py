@@ -533,3 +533,13 @@ def test_curve_fit():
             g.curve_fit(model, T, Y, maxfev=3)
         with pytest.warns(g.OptimizeWarning, match="Covariance of the parameters could not be estimated"):
             g.curve_fit(lambda t, a, b: a * np.asarray(t) + b, [1, 2], [1, 2])
+
+
+@pytest.mark.parametrize(("m", "n"), [(40, 30), (30, 40), (120, 90)])
+def test_larger_nnls(m, n):
+    rng = np.random.default_rng(m)
+    A, b = rng.normal(size=(m, n)), rng.normal(size=m)
+    (x, r), (y, s) = so.nnls(A, b), sp.nnls(A, b)
+    assert r == pytest.approx(s, rel=1e-12)
+    if m >= n:
+        np.testing.assert_allclose(np.asarray(x), y, atol=1e-12)

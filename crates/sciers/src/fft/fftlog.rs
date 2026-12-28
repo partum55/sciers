@@ -7,6 +7,7 @@ use numers::fft::{Norm, irfft, rfft};
 use numers::{Array, Complex, DType, Error, Result};
 
 use crate::field::{load, work_dtype};
+use crate::par::for_each;
 use crate::special::poch;
 
 /// `log(gamma(z))`, on a branch that is not always the principal one, which no caller here can
@@ -105,15 +106,25 @@ fn transform(a: &Array, dln: f64, mu: f64, offset: f64, bias: f64, inverse: bool
     // u_m = (kr)^(-i 2 pi m / (n dln)) U_mu(bias + i 2 pi m / (n dln)),
     // with U_mu(x) = 2^x gamma((mu + 1 + x) / 2) / gamma((mu + 1 - x) / 2).
     let (xp, xm) = ((mu + 1.0 + bias) / 2.0, (mu + 1.0 - bias) / 2.0);
-    let mut u: Vec<c64> = (0..=n / 2)
-        .map(|m| {
-            let y = PI * m as f64 / (n as f64 * dln);
-            let (v, w) = (loggamma(c64::new(xm, y)), loggamma(c64::new(xp, y)));
-            let re = w.re - v.re + LN_2 * bias;
-            let im = w.im + v.im + 2.0 * y * (LN_2 - offset);
-            c64::new(re, im).exp()
-        })
-        .collect();
+    let mut u = vec![c64::new(0.0, 0.0); n / 2 + 1];
+    let coefficient = |m: usize| {
+        let y = PI * m as f64 / (n as f64 * dln);
+        let v = loggamma(c64::new(xm, y));
+        let w = if xm == xp {
+            v
+        } else {
+            loggamma(c64::new(xp, y))
+        };
+        let re = w.re - v.re + LN_2 * bias;
+        let im = w.im + v.im + 2.0 * y * (LN_2 - offset);
+        c64::new(re, im).exp()
+    };
+    // A logarithm takes as long as some 100 products.
+    for_each(u.chunks_mut(256).collect(), n * 100, |i, part| {
+        for (j, u) in part.iter_mut().enumerate() {
+            *u = coefficient(256 * i + j);
+        }
+    });
     // The last coefficient of an even length is real.
     if n % 2 == 0 {
         u[n / 2].im = 0.0;

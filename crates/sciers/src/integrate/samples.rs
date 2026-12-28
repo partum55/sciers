@@ -1,6 +1,6 @@
 //! Integrals of functions known at some points.
 
-use numers::{Array, DType, Order, Result, resolve_axis};
+use numers::{Array, Order, Result, resolve_axis};
 
 use super::{by, value};
 use crate::field::{Field, lend, load, store, with_field, work_dtype};
@@ -15,12 +15,12 @@ pub enum Spacing<'a> {
     At(&'a Array),
 }
 
-/// The integral of one line of samples `y` with the distances `h` between them.
+/// The integral of one line of `n` samples `y` with the distances `h` between them.
 trait Rule {
     /// Whether it gives the integrals up to each of the samples but the first.
     const CUMULATIVE: bool;
 
-    fn line<T: Field>(y: &[T], h: Steps<'_, T>, out: &mut Vec<T>);
+    fn line<T: Field>(y: impl Fn(usize) -> T, n: usize, h: Steps<'_, T>, out: &mut Vec<T>);
 }
 
 /// The distances between the samples of a line.
@@ -43,15 +43,6 @@ impl<T: Copy> Steps<'_, T> {
 fn axis_last(a: &Array, axis: usize) -> Result<Array> {
     let order: Vec<usize> = (0..a.ndim()).filter(|&i| i != axis).chain([axis]).collect();
     a.permute(&order)
-}
-
-/// The dtype that numbers of `dtype` are summed in.
-fn wide(dtype: DType) -> DType {
-    if dtype.is_complex() {
-        DType::C128
-    } else {
-        DType::F64
-    }
 }
 
 /// The distances between the samples: of all lines, or of one line after the other.
@@ -98,8 +89,10 @@ fn integrate<R: Rule>(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Ar
     let n = y.shape()[axis];
     let moved = axis_last(y, axis)?;
     let mut shape = moved.shape().to_vec();
-    let result = with_field!(wide(dtype), T => {
-        let samples = lend::<T>(&moved, &shape)?;
+    let result = with_field!(dtype, S => {
+        type T = <S as Field>::Wide;
+        // Sums are of double precision, but the samples need no copy for that.
+        let samples = lend::<S>(&moved, &shape)?;
         let (steps, each) = distances::<T>(y, spacing, axis, &shape)?;
         let mut out = Vec::new();
         for (i, line) in samples.chunks_exact(n.max(1)).enumerate() {
@@ -108,7 +101,7 @@ fn integrate<R: Rule>(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Ar
                 _ if each => Steps::Each(&steps[i * (n - 1)..][..n - 1]),
                 _ => Steps::Each(&steps),
             };
-            R::line(line, h, &mut out);
+            R::line(|i| line[i].widen(), n, h, &mut out);
         }
         shape.pop();
         if R::CUMULATIVE {
@@ -153,12 +146,20 @@ pub fn trapezoid(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Array> 
     impl Rule for Trapezoid {
         const CUMULATIVE: bool = false;
 
-        fn line<T: Field>(y: &[T], h: Steps<'_, T>, out: &mut Vec<T>) {
-            let mut sum = T::zero();
-            for (i, w) in y.windows(2).enumerate() {
-                sum += by(h.at(i) * (w[0] + w[1]), 0.5);
+        fn line<T: Field>(y: impl Fn(usize) -> T, n: usize, h: Steps<'_, T>, out: &mut Vec<T>) {
+            // Sums side by side: one alone would wait for each of its additions.
+            const LANES: usize = 8;
+            let mut sums = [T::zero(); LANES];
+            let mut start = 1;
+            while start < n {
+                for (l, sum) in sums.iter_mut().enumerate().take(n - start) {
+                    let i = start + l;
+                    *sum += h.at(i - 1) * (y(i - 1) + y(i));
+                }
+                start += LANES;
             }
-            out.push(sum);
+            let sum = sums.into_iter().fold(T::zero(), |a, b| a + b);
+            out.push(by(sum, 0.5));
         }
     }
     let r = integrate::<Trapezoid>(y, spacing, axis)?;
@@ -176,10 +177,10 @@ pub fn cumulative_trapezoid(y: &Array, spacing: Spacing<'_>, axis: isize) -> Res
     impl Rule for Cumulative {
         const CUMULATIVE: bool = true;
 
-        fn line<T: Field>(y: &[T], h: Steps<'_, T>, out: &mut Vec<T>) {
+        fn line<T: Field>(y: impl Fn(usize) -> T, n: usize, h: Steps<'_, T>, out: &mut Vec<T>) {
             let mut sum = T::zero();
-            for (i, w) in y.windows(2).enumerate() {
-                sum += by(h.at(i) * (w[0] + w[1]), 0.5);
+            for i in 1..n {
+                sum += by(h.at(i - 1) * (y(i - 1) + y(i)), 0.5);
                 out.push(sum);
             }
         }
@@ -200,12 +201,11 @@ pub fn simpson(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Array> {
     impl Rule for Simpson {
         const CUMULATIVE: bool = false;
 
-        fn line<T: Field>(y: &[T], h: Steps<'_, T>, out: &mut Vec<T>) {
-            let n = y.len();
+        fn line<T: Field>(y: impl Fn(usize) -> T, n: usize, h: Steps<'_, T>, out: &mut Vec<T>) {
             let two = T::parts(2.0, 0.0);
             let mut sum = T::zero();
             if n == 2 {
-                out.push(by(h.at(0) * (y[0] + y[1]), 0.5));
+                out.push(by(h.at(0) * (y(0) + y(1)), 0.5));
                 return;
             }
             let even = n.is_multiple_of(2);
@@ -213,15 +213,15 @@ pub fn simpson(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Array> {
             for i in (0..end).step_by(2) {
                 let (h0, h1) = (h.at(i), h.at(i + 1));
                 if h0 == h1 {
-                    sum += by(h0, 1.0 / 3.0) * (y[i] + y[i + 2] + by(y[i + 1], 4.0));
+                    sum += by(h0, 1.0 / 3.0) * (y(i) + y(i + 2) + by(y(i + 1), 4.0));
                     continue;
                 }
                 let (total, product) = (h0 + h1, h0 * h1);
                 let r = ratio(h0, h1);
                 sum += by(total, 1.0 / 6.0)
-                    * (y[i] * (two - ratio(T::one(), r))
-                        + y[i + 1] * (total * ratio(total, product))
-                        + y[i + 2] * (two - r));
+                    * (y(i) * (two - ratio(T::one(), r))
+                        + y(i + 1) * (total * ratio(total, product))
+                        + y(i + 2) * (two - r));
             }
             if even {
                 // The last interval, from the parabola through the last three points
@@ -230,7 +230,7 @@ pub fn simpson(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Array> {
                 let alpha = ratio(by(h1 * h1, 2.0) + by(h0 * h1, 3.0), by(h1 + h0, 6.0));
                 let beta = ratio(h1 * h1 + by(h0 * h1, 3.0), by(h0, 6.0));
                 let eta = ratio(h1 * h1 * h1, by(h0 * (h0 + h1), 6.0));
-                sum += alpha * y[n - 1] + beta * y[n - 2] - eta * y[n - 3];
+                sum += alpha * y(n - 1) + beta * y(n - 2) - eta * y(n - 3);
             }
             out.push(sum);
         }
@@ -256,16 +256,16 @@ pub fn cumulative_simpson(y: &Array, spacing: Spacing<'_>, axis: isize) -> Resul
     impl Rule for Cumulative {
         const CUMULATIVE: bool = true;
 
-        fn line<T: Field>(y: &[T], h: Steps<'_, T>, out: &mut Vec<T>) {
-            let n = y.len() - 1;
+        fn line<T: Field>(y: impl Fn(usize) -> T, n: usize, h: Steps<'_, T>, out: &mut Vec<T>) {
+            let n = n - 1;
             let mut sum = T::zero();
             for i in 0..n {
                 sum += if n == 1 {
-                    by(h.at(0) * (y[0] + y[1]), 0.5)
+                    by(h.at(0) * (y(0) + y(1)), 0.5)
                 } else if i % 2 == 0 && i + 1 < n {
-                    first([y[i], y[i + 1], y[i + 2]], [h.at(i), h.at(i + 1)])
+                    first([y(i), y(i + 1), y(i + 2)], [h.at(i), h.at(i + 1)])
                 } else {
-                    first([y[i + 1], y[i], y[i - 1]], [h.at(i), h.at(i - 1)])
+                    first([y(i + 1), y(i), y(i - 1)], [h.at(i), h.at(i - 1)])
                 };
                 out.push(sum);
             }
@@ -303,11 +303,11 @@ pub fn romb(y: &Array, dx: f64, axis: isize) -> Result<(Array, Vec<Vec<f64>>)> {
     let moved = axis_last(y, axis)?;
     let shape = &moved.shape()[..y.ndim() - 1];
     let mut table = Vec::new();
-    with_field!(wide(work_dtype(&[y])?), T => {
-        let samples = lend::<T>(&moved, moved.shape())?;
+    with_field!(work_dtype(&[y])?, S => {
+        let samples = lend::<S>(&moved, moved.shape())?;
         let mut out = Vec::new();
         for (i, y) in samples.chunks_exact(n).enumerate() {
-            let rows = romberg::<T>(y, dx);
+            let rows = romberg(y, dx);
             out.push(rows[rows.len() - 1][rows.len() - 1]);
             if i == 0 {
                 table = rows.iter().map(|r| r.iter().map(|x| x.re()).collect()).collect();
@@ -318,15 +318,15 @@ pub fn romb(y: &Array, dx: f64, axis: isize) -> Result<(Array, Vec<Vec<f64>>)> {
 }
 
 /// The table of extrapolations.
-fn romberg<T: Field>(y: &[T], dx: f64) -> Vec<Vec<T>> {
+fn romberg<S: Field>(y: &[S], dx: f64) -> Vec<Vec<S::Wide>> {
     let intervals = y.len() - 1;
     let mut h = intervals as f64 * dx;
-    let mut rows = vec![vec![by(y[0] + y[intervals], 0.5 * h)]];
+    let mut rows = vec![vec![by(y[0].widen() + y[intervals].widen(), 0.5 * h)]];
     let mut step = intervals;
     while step > 1 {
-        let mut sum = T::zero();
+        let mut sum = S::Wide::zero();
         for &y in y[step / 2..].iter().step_by(step) {
-            sum += y;
+            sum += y.widen();
         }
         let last = &rows[rows.len() - 1];
         let mut row = vec![by(last[0] + by(sum, h), 0.5)];

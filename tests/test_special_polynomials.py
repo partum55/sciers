@@ -3,6 +3,8 @@
 Where SciPy is inexact or wrong the values are those of mpmath, and the note says which.
 """
 
+import math
+
 import numers as nm
 import numpy as np
 import pytest
@@ -348,3 +350,53 @@ def test_eval_of_a_huge_degree_ends(degree):
                   so.eval_chebyu(degree, 0.5), so.eval_hermite(degree, 0.5), so.eval_genlaguerre(degree, 1, 0.5),
                   so.eval_gegenbauer(degree, 1, 0.5), so.eval_laguerre(degree, 0.5)):
         assert np.isnan(value)
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 9, 16, 33, 150])
+def test_points_are_exact_for_polynomials(n):
+    x, w = (np.asarray(v) for v in so.roots_legendre(n))
+    np.testing.assert_array_equal(x, -x[::-1])
+    np.testing.assert_array_equal(w, w[::-1])
+    for k in range(0, 2 * n, 2):
+        assert (w * x**k).sum() == pytest.approx(2 / (k + 1), rel=1e-12)
+    x, w = (np.asarray(v) for v in so.roots_hermite(n))
+    for k in range(0, min(2 * n, 12), 2):
+        assert (w * x**k).sum() == pytest.approx(math.gamma((k + 1) / 2), rel=1e-12)
+    x, w = (np.asarray(v) for v in so.roots_jacobi(n, 0.5, 1.5))
+    assert (w * x).sum() == pytest.approx(math.pi / 8, rel=1e-12)
+
+
+def test_hyp2f1_where_terms_cancel():
+    # mpmath's. The two terms of the formula about 1 cancel.
+    assert float(so.hyp2f1(6.3627, 3.7559, 11.028, 0.82726)) == pytest.approx(19.342772460911664, rel=2e-14)
+
+
+def test_hyp2f1_where_the_series_cancels_too():
+    # mpmath's.
+    for a, b, c, z, value in [
+        (16.25, 4.25, 2.5, (0.4931034482758623 - 0.7965517241379311j), (38.41207903409937 - 30.510151276075792j)),
+        (
+            8.0,
+            1.0272592605282642,
+            -7.949900487447654,
+            (0.4931034482758623 - 0.7965517241379311j),
+            (1679024.1647997478 - 2748129.775857212j),
+        ),
+    ]:
+        assert abs(complex(so.hyp2f1(a, b, c, z)) - value) <= 1e-13 * abs(value)
+
+
+def test_hyp2f1_of_vast_numbers():
+    assert float(so.hyp2f1(-3.0, 2e300, 1e300, -5e9)) == pytest.approx(1.0000000003e30, rel=1e-14)
+
+
+def test_hyp1f1_of_large_whole_parameters():
+    # The series of these loses all of its digits.
+    for a, b, x, want in (
+        (1000, 1, -2, 0.02449576461950027),
+        (500, 1, -2, 0.03377962739497627),
+        (3000, 2, -5, -2.754119324766695e-05),
+        (9000, 3, -1, -7.035570150832322e-06),
+        (1000, 1, (-2+0.5j), (-88.19829242719412+1005.2394193506708j)),
+    ):
+        close(so.hyp1f1(a, b, x), want, rtol=1e-10, atol=0)

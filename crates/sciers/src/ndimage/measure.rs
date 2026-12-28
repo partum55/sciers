@@ -6,8 +6,9 @@
 use numers::{Array, DType, Error, Result};
 
 use crate::field::lend;
+use crate::par::simd;
 
-use super::{Neighbors, invalid, load_bool, strides};
+use super::{Neighbors, invalid, load_bool, step, strides};
 
 /// Numbers the connected regions of the nonzero elements from 1, in the order of their first
 /// elements, and leaves 0 elsewhere. Two elements are connected where the `structure`, of side 3
@@ -29,39 +30,51 @@ pub fn label(input: &Array, structure: &Array) -> Result<(Array, usize)> {
     let centre = chosen.len() / 2;
     chosen[centre] = false;
     let near = Neighbors::new(shape, structure.shape(), &chosen, &vec![0; shape.len()])?;
-    // Foreground that has no number yet.
-    let mut open = vec![false; near.len];
-    for (&p, x) in near.at.iter().zip(load_bool(input)?) {
-        open[p] = x;
-    }
-    let mut numbers = vec![0i64; near.len];
-    let mut count = 0;
-    let mut stack = Vec::new();
-    for &start in &near.at {
-        if !open[start] {
-            continue;
-        }
-        count += 1;
-        open[start] = false;
-        stack.push(start);
-        while let Some(p) = stack.pop() {
-            numbers[p] = count;
-            for &o in &near.offsets {
-                let q = near.of(p, o);
-                if open[q] {
-                    open[q] = false;
-                    stack.push(q);
-                }
+    let on = near.pad(&load_bool(input)?, false);
+    // Each element takes the least number of the neighbours before it, or a new one, and
+    // `root` leads from each number to the least one that it turned out to be joined with.
+    let before: Vec<isize> = near.offsets.iter().copied().filter(|&o| o < 0).collect();
+    let mut numbers = vec![0usize; near.len];
+    let mut root = vec![0usize];
+    for p in near.places().filter(|&p| on[p]) {
+        let mut least = 0;
+        for &o in &before {
+            let mut n = numbers[near.of(p, o)];
+            if n == 0 || n == least {
+                continue;
             }
+            while root[n] != n {
+                root[n] = root[root[n]];
+                n = root[n];
+            }
+            if least != 0 && n != least {
+                root[n.max(least)] = n.min(least);
+                n = n.min(least);
+            }
+            least = n;
         }
+        if least == 0 {
+            least = root.len();
+            root.push(least);
+        }
+        numbers[p] = least;
     }
-    let numbers: Vec<i64> = near.at.iter().map(|&p| numbers[p]).collect();
-    let out = Array::from_vec(numbers, shape)?;
+    // The least number of a region is that of its first element.
+    let mut count = 0;
+    for n in 1..root.len() {
+        root[n] = match root[n] == n {
+            true => {
+                count += 1;
+                count
+            }
+            false => root[root[n]],
+        };
+    }
     let out = match i32::try_from(count) {
-        Ok(_) => out.astype(DType::I32)?,
-        Err(_) => out,
+        Ok(_) => Array::from_vec(near.crop(&numbers, |n| root[n] as i32), shape)?,
+        Err(_) => Array::from_vec(near.crop(&numbers, |n| root[n] as i64), shape)?,
     };
-    Ok((out, count as usize))
+    Ok((out, count))
 }
 
 /// The elements of an array of integers or booleans as `i64`; those of `uint64` keep their bits.
@@ -90,24 +103,38 @@ pub fn find_objects(input: &Array, max_label: usize) -> Result<Vec<Option<Vec<(u
             .map(|x| x.wrapping_sub(1))
             .collect()
     };
-    let apart = strides(shape);
-    let mut boxes: Vec<Option<Vec<(usize, usize)>>> = vec![None; max_label];
-    for (i, &label) in labels.iter().enumerate() {
-        let Some(found) = usize::try_from(label).ok().and_then(|l| boxes.get_mut(l)) else {
-            continue;
-        };
-        let at = apart.iter().zip(shape).map(|(&a, &n)| i / a % n);
-        match found {
-            Some(ranges) => {
-                for ((low, high), c) in ranges.iter_mut().zip(at) {
-                    *low = (*low).min(c);
-                    *high = (*high).max(c + 1);
-                }
+    let ndim = shape.len();
+    // The ranges of one label after another.
+    let mut ranges = vec![(usize::MAX, 0); max_label * ndim.max(1)];
+    each_row(shape, &labels, |index, row| {
+        for (i, &label) in row.iter().enumerate() {
+            let at = usize::try_from(label).ok().filter(|&l| l < max_label);
+            let Some(at) = at else { continue };
+            let found = &mut ranges[at * ndim.max(1)..][..ndim.max(1)];
+            let (last, outer) = found.split_last_mut().expect("one at least");
+            for ((low, high), &c) in outer.iter_mut().zip(index) {
+                *low = (*low).min(c);
+                *high = (*high).max(c + 1);
             }
-            None => *found = Some(at.map(|c| (c, c + 1)).collect()),
+            *last = (last.0.min(i), last.1.max(i + 1));
+        }
+    });
+    let boxes = ranges.chunks_exact(ndim.max(1));
+    Ok(boxes
+        .map(|found| (found[0].1 > 0).then(|| found[..ndim].to_vec()))
+        .collect())
+}
+
+/// Calls `f` with each row of an array of `shape` and its indices along the axes before the last.
+fn each_row<T>(shape: &[usize], data: &[T], mut f: impl FnMut(&[usize], &[T])) {
+    let (last, outer) = shape.split_last().unwrap_or((&1, &[]));
+    let mut index = vec![0; outer.len()];
+    if !data.is_empty() {
+        for row in data.chunks_exact(*last) {
+            f(&index, row);
+            step(&mut index, outer);
         }
     }
-    Ok(boxes)
 }
 
 /// Numbers whose order is that of the elements, with NaNs last.
@@ -139,6 +166,17 @@ pub fn value_indices(input: &Array, ignore: Option<i128>) -> Result<(Array, Vec<
     if !dtype.is_integer() {
         return Err(invalid("Parameter 'arr' must be an integer array"));
     }
+    if dtype != DType::U64 {
+        let values = integers(input)?;
+        let (low, high) = simd(|| {
+            let start = (i64::MAX, i64::MIN);
+            values.iter().fold(start, |(a, b), &x| (a.min(x), b.max(x)))
+        });
+        // Values that lie close together have a table of places.
+        if i128::from(high) - i128::from(low) <= 1000 + values.len() as i128 {
+            return close_value_indices(input, &values, low, high, ignore);
+        }
+    }
     let values = keys(input)?;
     let mut order: Vec<usize> = (0..values.len())
         .filter(|&i| Some(values[i]) != ignore)
@@ -159,6 +197,65 @@ pub fn value_indices(input: &Array, ignore: Option<i128>) -> Result<(Array, Vec<
     let n = found.len();
     let found = Array::from_vec(found, &[n])?.astype(dtype)?;
     Ok((found, indices))
+}
+
+/// [`value_indices`] of `values`, those of `input`, that are all in `low..=high`.
+fn close_value_indices(
+    input: &Array,
+    values: &[i64],
+    low: i64,
+    high: i64,
+    ignore: Option<i128>,
+) -> Result<(Array, Vec<Vec<Array>>)> {
+    let shape = input.shape();
+    let ndim = shape.len();
+    let place = |x: i64| x.wrapping_sub(low) as usize;
+    let mut counts = vec![
+        0usize;
+        if values.is_empty() {
+            0
+        } else {
+            place(high) + 1
+        }
+    ];
+    values.iter().for_each(|&x| counts[place(x)] += 1);
+    let (mut found, mut lengths) = (Vec::new(), Vec::new());
+    // The place among the values found, or none.
+    let mut number = vec![usize::MAX; counts.len()];
+    for (k, &count) in counts.iter().enumerate().filter(|(_, c)| **c > 0) {
+        let x = low + k as i64;
+        if Some(i128::from(x)) != ignore {
+            number[k] = found.len();
+            found.push(x);
+            lengths.push(count);
+        }
+    }
+    // The coordinates of a value along each axis.
+    let mut indices: Vec<Vec<i64>> = (lengths.iter())
+        .flat_map(|&n| (0..ndim).map(move |_| Vec::with_capacity(n)))
+        .collect();
+    if ndim > 0 {
+        each_row(shape, values, |index, row| {
+            for (i, &x) in row.iter().enumerate() {
+                let Some(axes) = number[place(x)].checked_mul(ndim) else {
+                    continue;
+                };
+                if let Some(axes) = indices.get_mut(axes..axes.saturating_add(ndim)) {
+                    let (last, outer) = axes.split_last_mut().expect("an axis");
+                    (outer.iter_mut().zip(index)).for_each(|(to, &c)| to.push(c as i64));
+                    last.push(i as i64);
+                }
+            }
+        });
+    }
+    let mut all = indices.into_iter();
+    let arrays = (lengths.iter()).map(|&n| {
+        let axes = all.by_ref().take(ndim);
+        axes.map(|c| Array::from_vec(c, &[n])).collect()
+    });
+    let arrays = arrays.collect::<Result<_>>()?;
+    let n = found.len();
+    Ok((Array::from_vec(found, &[n])?.astype(input.dtype())?, arrays))
 }
 
 /// For each value of `index`, the positions of the elements that `labels` marks with it, in
@@ -231,6 +328,80 @@ pub fn grouped_sums(
             .fold(0.0, |t, &i| t + (x[i] - mean) * (x[i] - mean))
     });
     let squares = squares.collect();
+    Ok((count, sum, squares))
+}
+
+/// The number, the sum and, if `centered`, the sum of squared distances from the mean of the elements that `labels` marks
+/// with each value of `index`.
+pub fn label_sums(
+    input: &Array,
+    labels: &Array,
+    index: &Array,
+    centered: bool,
+) -> Result<(Vec<usize>, Vec<f64>, Vec<f64>)> {
+    if input.dtype().is_complex() {
+        return Err(Error::Type("Complex type not supported".into()));
+    }
+    let x = lend::<f64>(input, input.shape())?;
+    let whole = |a: &Array| !a.dtype().is_float() && a.dtype() != DType::U64;
+    let n = index.len();
+    // The group of each element, `n` for none.
+    let mut group = vec![n; x.len()];
+    let mut again = Vec::new();
+    let close = match whole(labels) && whole(index) {
+        true => Some(integers(index)?).filter(|index| {
+            let (low, high) = (index.iter().min(), index.iter().max());
+            low.zip(high)
+                .is_some_and(|(&a, &b)| i128::from(b) - i128::from(a) <= 1000 + x.len() as i128)
+        }),
+        false => None,
+    };
+    if let Some(index) = close {
+        let low = index.iter().copied().min().unwrap_or(0);
+        let place = |x: i64| x.wrapping_sub(low) as u64 as usize;
+        let span = index.iter().map(|&x| place(x) + 1).max().unwrap_or(0);
+        let mut table = vec![n; span + 1];
+        for (k, &x) in index.iter().enumerate() {
+            match table[place(x)] {
+                first if first < n => again.push((k, first)),
+                _ => table[place(x)] = k,
+            }
+        }
+        for (g, x) in group.iter_mut().zip(integers(labels)?) {
+            *g = table[place(x).min(span)];
+        }
+    } else {
+        let mut first = vec![n; x.len()];
+        for (k, positions) in label_positions(labels, index)?.iter().enumerate() {
+            match positions.first() {
+                Some(&p) if first[p] < n => again.push((k, first[p])),
+                Some(&p) => {
+                    first[p] = k;
+                    positions.iter().for_each(|&p| group[p] = k);
+                }
+                None => {}
+            }
+        }
+    }
+    let (mut count, mut sum) = (vec![0; n + 1], vec![0.0; n + 1]);
+    for (&g, &x) in group.iter().zip(x.iter()) {
+        count[g] += 1;
+        sum[g] += x;
+    }
+    let mut squares = vec![0.0; n + 1];
+    if centered {
+        let mean: Vec<f64> = sum.iter().zip(&count).map(|(s, &n)| s / n as f64).collect();
+        for (&g, &x) in group.iter().zip(x.iter()) {
+            squares[g] += (x - mean[g]) * (x - mean[g]);
+        }
+    }
+    // Values that `index` has more than once.
+    for (k, first) in again {
+        (count[k], sum[k], squares[k]) = (count[first], sum[first], squares[first]);
+    }
+    count.truncate(n);
+    sum.truncate(n);
+    squares.truncate(n);
     Ok((count, sum, squares))
 }
 

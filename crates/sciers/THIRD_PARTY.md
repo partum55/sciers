@@ -764,8 +764,8 @@ C++ is evidently mistaken, such as in writing before the start of an array, the 
 `scipy/special/_spence.pxd`; the complex `sici` and `shichi` follow `xsf/sici.h`; `jvp` and its fellows follow
 `scipy/special/_basic.py`. The same terms cover these.
 
-The real Fresnel integrals, `spence` of a real number, `struve`, `modstruve`, `besselpoly`, `ndtri`, `erfinv` and
-`erfcinv` follow `fresnl.h`, `spence.h`, `struve.h`, `besselpoly.h` and `ndtri.h` of xsf's Cephes, under the Cephes
+The real Fresnel integrals, `spence` of a real number, `struve`, `modstruve`, `besselpoly`, `ndtri`, `erfinv`, `erfcinv`,
+`ellipk` and `ellipe` follow `fresnl.h`, `spence.h`, `struve.h`, `besselpoly.h`, `ndtri.h`, `ellpk.h` and `ellpe.h` of xsf's Cephes, under the Cephes
 notice above (copyright 1984, 1987, 1989, 2000 by Stephen L. Moshier).
 
 The integrals, zeros and Kelvin functions, and `exp1` and `expi` of complex numbers, are written from the formulas of

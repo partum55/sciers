@@ -68,6 +68,11 @@ const STIRLING: [f64; 8] = [
     0.0007839111125989315, 7.278717411298261e-05, -0.0006329074667870223, 0.00023453088002655875,
 ];
 
+/// `gamma(2 + z)` for `0 <= z <= 1`.
+fn gamma2(z: f64) -> f64 {
+    poly(&GAMMA.0, z) / poly(&GAMMA.1, z)
+}
+
 /// The gamma function for `x >= 0.5`.
 fn gamma_right(x: f64) -> f64 {
     if x > 171.7 {
@@ -77,7 +82,6 @@ fn gamma_right(x: f64) -> f64 {
         // Products of integers that are exact.
         return (2..x as u64).map(|k| k as f64).product();
     }
-    let gamma2 = |z: f64| poly(&GAMMA.0, z) / poly(&GAMMA.1, z);
     if x < 1.0 {
         return gamma2(x) / (x * (x + 1.0));
     }
@@ -113,8 +117,14 @@ pub fn gamma(x: f64) -> f64 {
     if x == x.floor() {
         return f64::NAN;
     }
-    if x.abs() < 0.5 {
-        return 1.0 / rgamma(x);
+    if x > -11.0 {
+        // Up to between 1 and 2, in steps that are exact but for the last.
+        let (mut x, mut product) = (x, 1.0);
+        while x < 1.0 {
+            product *= x;
+            x += 1.0;
+        }
+        return gamma2(x - 1.0) / (x * product);
     }
     // The reflection formula, in an order that does not overflow and without rounding `1 - x`.
     let (s, a) = (-x * sin_pi(x), -x);
@@ -290,9 +300,9 @@ pub fn gammasgn(x: f64) -> f64 {
         1.0
     } else if x == 0.0 {
         1f64.copysign(x)
-    } else if x == x.floor() {
+    } else if x < -1e16 || x as i64 as f64 == x {
         f64::NAN
-    } else if x.floor() % 2.0 == 0.0 {
+    } else if x as i64 % 2 != 0 {
         1.0
     } else {
         -1.0

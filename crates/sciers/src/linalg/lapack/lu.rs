@@ -288,7 +288,7 @@ pub(super) fn trtri<T: Element>(a: &Mat<T>, lower: bool, unit: bool) -> Mat<T> {
         return x.triangle(lower, unit);
     }
     let fa = T::faer(&a.data);
-    let fa = MatRef::from_column_major_slice(&fa, n, n);
+    let fa = MatRef::from_column_major_slice(fa, n, n);
     let mut out = Mat::new(n, n);
     T::with_faer(&mut out.data, |x| {
         let x = MatMut::from_column_major_slice_mut(x, n, n);
@@ -766,9 +766,11 @@ fn gtsv<T: Element>(args: &Args<'_>) -> Result<Out> {
         }
     }
     // An array that is longer comes back as long as it was.
-    let (old_dl, old_du) = (args.vec::<T>(0, 0)?, args.vec::<T>(2, 0)?);
-    dl.extend(old_dl.into_iter().skip(dl.len()));
-    du.extend(old_du.into_iter().skip(du.len()));
+    for (i, x) in [(0, &mut dl), (2, &mut du)] {
+        if args.arrays[i].is_some_and(|a| a.len() > x.len()) {
+            x.extend(args.vec::<T>(i, 0)?.into_iter().skip(x.len()));
+        }
+    }
     Ok(Out::default()
         .vec(dl)?
         .vec(d)?

@@ -189,7 +189,7 @@ fn coo_to_compressed<'py>(
     data: Arg,
 ) -> PyResult<Arrays<'py>> {
     let m = run(py, || {
-        coo(&[rows, cols], vec![row, col], &data)?.to_compressed()
+        Compressed::from_coordinates(rows, cols, &row.0, &col.0, &data.0)
     })?;
     arrays(py, m)
 }

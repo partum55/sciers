@@ -9,7 +9,7 @@ use sciers::interpolate::{
     Krogh, Lookup, NdSpline, PPoly, RbfOptions,
 };
 
-use crate::bridge::{Arg, to_python};
+use crate::bridge::{Arg, Floats, to_python};
 use crate::error::to_py;
 use crate::sparse::{Arrays, arrays as sparse_arrays};
 
@@ -192,12 +192,12 @@ fn cubic_spline<'py>(
 
 /// `(knots, coefficients, degree)`.
 #[derive(FromPyObject)]
-struct Spline(Vec<f64>, Arg, usize);
+struct Spline(Floats, Arg, usize);
 
 impl Spline {
     fn get(self) -> BSpline {
         BSpline {
-            t: self.0,
+            t: self.0.0,
             c: self.1.0,
             k: self.2,
         }
@@ -248,6 +248,33 @@ fn bspline_insert(py: Python<'_>, s: Spline, x: f64, periodic: bool) -> Tck<'_> 
     tck(py, s)
 }
 
+/// All derivatives at each point, for real coefficients on one axis.
+#[pyfunction]
+fn bspline_derivatives<'py>(py: Python<'py>, s: Spline, at: Arg) -> Object<'py> {
+    let s = s.get();
+    array(py, || s.all_derivatives(&at.0))
+}
+
+#[pyfunction]
+fn bspline_roots(py: Python<'_>, s: Spline, enough: usize) -> Object<'_> {
+    let s = s.get();
+    let roots = run(py, || s.roots(enough))?;
+    vector(py, roots)
+}
+
+/// The knots and the coefficients, as many as knots, of the spline through all points.
+#[pyfunction]
+fn spline_through(
+    py: Python<'_>,
+    x: Arg,
+    y: Arg,
+    k: usize,
+    ends: (f64, f64),
+) -> PyResult<(Bound<'_, PyAny>, Bound<'_, PyAny>)> {
+    let s = run(py, || interpolate::spline_through(&x.0, &y.0, k, ends))?;
+    Ok((vector(py, s.t)?, to_python(py, s.c)?))
+}
+
 #[pyfunction]
 fn design_matrix(
     py: Python<'_>,
@@ -261,7 +288,8 @@ fn design_matrix(
 }
 
 #[pyfunction]
-fn not_a_knot(py: Python<'_>, x: Vec<f64>, k: usize) -> Object<'_> {
+fn not_a_knot(py: Python<'_>, x: Floats, k: usize) -> Object<'_> {
+    let x = x.0;
     if x.is_empty() {
         return Err(PyValueError::new_err("no points"));
     }
@@ -314,8 +342,8 @@ fn krogh(py: Python<'_>, xi: Arg, yi: Arg) -> Object<'_> {
 }
 
 #[pyfunction]
-fn krogh_derivatives(py: Python<'_>, xi: Vec<f64>, c: Arg, at: Arg, count: usize) -> Object<'_> {
-    array(py, || Krogh { xi, c: c.0 }.derivatives(&at.0, count))
+fn krogh_derivatives(py: Python<'_>, xi: Floats, c: Arg, at: Arg, count: usize) -> Object<'_> {
+    array(py, || Krogh { xi: xi.0, c: c.0 }.derivatives(&at.0, count))
 }
 
 #[pyfunction]
@@ -327,12 +355,12 @@ fn barycentric_weights(py: Python<'_>, xi: Arg, unit: f64) -> Object<'_> {
 #[pyfunction]
 fn barycentric_evaluate(
     py: Python<'_>,
-    points: (Vec<f64>, Vec<f64>),
+    points: (Floats, Floats),
     yi: Arg,
     at: Arg,
     nu: usize,
 ) -> Object<'_> {
-    let (xi, wi) = points;
+    let (Floats(xi), Floats(wi)) = points;
     array(py, || Barycentric { xi, wi }.evaluate(&yi.0, &at.0, nu))
 }
 
@@ -393,12 +421,13 @@ fn grid_spline<'py>(
 #[pyfunction]
 fn nd_evaluate<'py>(
     py: Python<'py>,
-    spline: (Vec<Vec<f64>>, Arg, Vec<usize>),
+    spline: (Vec<Floats>, Arg, Vec<usize>),
     xi: Arg,
     nu: Vec<usize>,
     extrapolate: bool,
 ) -> Object<'py> {
     let (t, c, k) = spline;
+    let t = t.into_iter().map(|t| t.0).collect();
     array(py, || {
         NdSpline { t, c: c.0, k }.evaluate(&xi.0, &nu, extrapolate)
     })
@@ -421,7 +450,7 @@ impl Rbf {
         py: Python<'_>,
         y: Arg,
         d: Arg,
-        smoothing: Vec<f64>,
+        smoothing: Floats,
         kernel: &str,
         epsilon: f64,
         degree: Option<usize>,
@@ -445,7 +474,7 @@ impl Rbf {
             neighbors,
         };
         run(py, || {
-            interpolate::Rbf::new(&y.0, &d.0, &smoothing, options)
+            interpolate::Rbf::new(&y.0, &d.0, &smoothing.0, options)
         })
         .map(Rbf)
     }
@@ -463,9 +492,11 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(barycentric_weights, &m)?)?;
     m.add_function(wrap_pyfunction!(bspline_check, &m)?)?;
     m.add_function(wrap_pyfunction!(bspline_derivative, &m)?)?;
+    m.add_function(wrap_pyfunction!(bspline_derivatives, &m)?)?;
     m.add_function(wrap_pyfunction!(bspline_evaluate, &m)?)?;
     m.add_function(wrap_pyfunction!(bspline_insert, &m)?)?;
     m.add_function(wrap_pyfunction!(bspline_integrate, &m)?)?;
+    m.add_function(wrap_pyfunction!(bspline_roots, &m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, &m)?)?;
     m.add_function(wrap_pyfunction!(design_matrix, &m)?)?;
     m.add_function(wrap_pyfunction!(from_derivatives, &m)?)?;
@@ -490,5 +521,6 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(ppoly_solve, &m)?)?;
     m.add_function(wrap_pyfunction!(raise_degree, &m)?)?;
     m.add_function(wrap_pyfunction!(smoothing_spline, &m)?)?;
+    m.add_function(wrap_pyfunction!(spline_through, &m)?)?;
     Ok(m)
 }

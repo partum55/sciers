@@ -2,8 +2,11 @@
 //!
 //! `rotg`, `rotmg` and `rotm` follow those of the reference BLAS 3.12.1.
 
+use rayon::prelude::*;
+
 use super::level2::add;
 use super::{Element, simd};
+use crate::par;
 
 /// How many elements the loops that sum take at once, so that the compiler can use vector registers.
 const LANES: usize = 32;
@@ -31,21 +34,83 @@ pub(super) fn sum<T: Element, S: Element>(x: &[T], y: &[T], f: impl Fn(T, T) -> 
 /// The sum of `x[i].conj() * y[i]`, or of `x[i] * y[i]`.
 #[inline(always)]
 pub(super) fn product<T: Element>(x: &[T], y: &[T], conj: bool) -> T {
+    if !T::DTYPE.is_complex() {
+        return sum(x, y, |x, y| x * y);
+    }
     // Real and imaginary parts apart: the compiler finds no vectors in products of complex numbers.
-    let sign = |x: T| if conj { x.conj() } else { x };
-    T::new(
-        sum(x, y, |x, y| {
-            let x = sign(x);
-            x.re() * y.re() - x.im() * y.im()
-        }),
-        match T::DTYPE.is_complex() {
-            true => sum(x, y, |x, y| {
-                let x = sign(x);
-                x.re() * y.im() + x.im() * y.re()
-            }),
-            false => T::Real::ZERO,
-        },
-    )
+    let sign = |x: T| if conj { -x.im() } else { x.im() };
+    let re = |x: T, y: T| x.re() * y.re() - sign(x) * y.im();
+    let im = |x: T, y: T| x.re() * y.im() + sign(x) * y.re();
+    const LANES: usize = 16;
+    let ((xs, xt), (ys, yt)) = (x.as_chunks::<LANES>(), y.as_chunks::<LANES>());
+    let mut lanes = [[T::Real::ZERO; LANES]; 2];
+    for (x, y) in xs.iter().zip(ys) {
+        for l in 0..LANES {
+            lanes[0][l] += re(x[l], y[l]);
+            lanes[1][l] += im(x[l], y[l]);
+        }
+    }
+    let mut s = [T::Real::ZERO; 2];
+    for (&x, &y) in xt.iter().zip(yt) {
+        s[0] += re(x, y);
+        s[1] += im(x, y);
+    }
+    if !xs.is_empty() {
+        for (s, lanes) in s.iter_mut().zip(lanes) {
+            lanes.iter().for_each(|&x| *s += x);
+        }
+    }
+    T::new(s[0], s[1])
+}
+
+/// How many elements of a long vector a thread takes at once. Sums do not depend on the number of threads.
+const PART: usize = 1 << 15;
+
+/// The sum of `f` over the parts of two vectors.
+fn total<T: Element, S: Element>(x: &[T], y: &[T], f: impl Fn(&[T], &[T]) -> S + Sync) -> S {
+    let f = |x: &[T], y: &[T]| {
+        simd(
+            #[inline(always)]
+            || f(x, y),
+        )
+    };
+    if x.len() < par::WORK {
+        return f(x, y);
+    }
+    let parts: Vec<S> = par::with(usize::MAX, |_| {
+        let parts = x.par_chunks(PART).zip(y.par_chunks(PART));
+        parts.map(|(x, y)| f(x, y)).collect()
+    });
+    parts.into_iter().fold(S::ZERO, |a, b| a + b)
+}
+
+/// Writes `f(x[i], y[i])` to `out[i]`. `f` has to hold its numbers and not borrow them: the compiler makes no
+/// vectors of a loop that may write to them.
+pub(super) fn map<T: Element>(
+    x: &[T],
+    y: &[T],
+    out: &mut [T],
+    f: impl Fn(T, T) -> T + Sync + Copy + 'static,
+) {
+    let part = move |out: &mut [T], x: &[T], y: &[T]| {
+        simd(
+            #[inline(always)]
+            move || {
+                for ((out, &x), &y) in out.iter_mut().zip(x).zip(y) {
+                    *out = f(x, y);
+                }
+            },
+        )
+    };
+    if x.len() < par::WORK {
+        return part(out, x, y);
+    }
+    par::with(usize::MAX, |_| {
+        (out.par_chunks_mut(PART)
+            .zip(x.par_chunks(PART))
+            .zip(y.par_chunks(PART)))
+        .for_each(|((out, x), y)| part(out, x, y));
+    });
 }
 
 fn same_length<T>(x: &[T], y: &[T]) {
@@ -91,18 +156,22 @@ pub fn scal_real<T: Element>(a: T::Real, x: &mut [T]) {
 /// The sum of `x[i] * y[i]`: `dot`, and `dotu` of complex numbers.
 pub fn dot<T: Element>(x: &[T], y: &[T]) -> T {
     same_length(x, y);
-    simd(
+    total(
+        x,
+        y,
         #[inline(always)]
-        || product(x, y, false),
+        |x, y| product(x, y, false),
     )
 }
 
 /// The sum of `x[i].conj() * y[i]`.
 pub fn dotc<T: Element>(x: &[T], y: &[T]) -> T {
     same_length(x, y);
-    simd(
+    total(
+        x,
+        y,
         #[inline(always)]
-        || product(x, y, true),
+        |x, y| product(x, y, true),
     )
 }
 
@@ -116,9 +185,11 @@ pub(crate) fn to_one(largest: f64) -> [f64; 2] {
 /// The Euclidean norm, without overflow or underflow on the way.
 pub fn nrm2<T: Element>(x: &[T]) -> T::Real {
     let squares = |scale: [f64; 2]| {
-        simd(
+        total(
+            x,
+            x,
             #[inline(always)]
-            || {
+            |x, _| {
                 sum::<T, f64>(x, x, |x, _| {
                     let (re, im): (f64, f64) = (x.re().into(), x.im().into());
                     let (re, im) = (re * scale[0] * scale[1], im * scale[0] * scale[1]);
@@ -151,9 +222,11 @@ fn magnitude<T: Element>(x: T) -> T::Real {
 
 /// The sum of the magnitudes, `|re| + |im|` for complex numbers.
 pub fn asum<T: Element>(x: &[T]) -> T::Real {
-    simd(
+    total(
+        x,
+        x,
         #[inline(always)]
-        || sum(x, x, |x, _| magnitude(x)),
+        |x, _| sum(x, x, |x, _| magnitude(x)),
     )
 }
 
@@ -161,13 +234,30 @@ pub fn asum<T: Element>(x: &[T]) -> T::Real {
 ///
 /// As in the reference BLAS, a NaN counts only as the first element, which nothing is larger than.
 pub fn iamax<T: Element>(x: &[T]) -> Option<usize> {
+    const BLOCK: usize = 512;
     let mut best = (0, magnitude(*x.first()?));
-    for (i, &x) in x.iter().enumerate().skip(1) {
-        let m = magnitude(x);
-        if m > best.1 {
-            best = (i, m);
-        }
-    }
+    simd(
+        #[inline(always)]
+        || {
+            for (k, block) in x.chunks(BLOCK).enumerate() {
+                let (chunks, rest) = block.as_chunks::<LANES>();
+                let mut lanes = [best.1; LANES];
+                for x in chunks {
+                    for l in 0..LANES {
+                        let m = magnitude(x[l]);
+                        lanes[l] = if m > lanes[l] { m } else { lanes[l] };
+                    }
+                }
+                let rest = rest.iter().map(|&x| magnitude(x));
+                let most =
+                    (lanes.into_iter().chain(rest)).fold(best.1, |a, b| if b > a { b } else { a });
+                if most > best.1 {
+                    let i = block.iter().position(|&x| magnitude(x) == most);
+                    best = (k * BLOCK + i.expect("one of these"), most);
+                }
+            }
+        },
+    );
     Some(best.0)
 }
 

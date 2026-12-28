@@ -36,6 +36,7 @@ mod surface;
 pub use bernstein::{from_derivatives, raise_degree};
 pub use bspline::{
     BSpline, Derivatives, design_matrix, interp_spline, lsq_spline, not_a_knot, periodic_spline,
+    spline_through,
 };
 pub use cubic::{Boundary, akima, cubic_spline, hermite, pchip};
 pub use global::{Barycentric, Krogh};

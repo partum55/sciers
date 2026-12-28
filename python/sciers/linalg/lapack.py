@@ -6,7 +6,7 @@ change nothing: inputs are never written to. Work arrays do not exist here: ``*_
 sizes that the reference has as the best ones, and ``lwork`` is only checked.
 """
 
-from .._sciers import _blas, _lapack
+from .._sciers import _lapack
 from . import _f2py, _lapack_families
 from ._f2py import error
 
@@ -21,7 +21,7 @@ def _names():
     yield from (("slamch", "lamch", "s"), ("dlamch", "lamch", "d"))
 
 
-_ROUTINES = _f2py.routines(_names(), _lapack_families, _lapack.call, "flapack", _blas.Quick.lapack)
+_ROUTINES = _f2py.routines(_names(), _lapack_families, _lapack.call, "flapack")
 globals().update(_ROUTINES[False])
 
 _ALIAS = {f"{t}or{name}": f"{t}un{name}" for t in "cz"
