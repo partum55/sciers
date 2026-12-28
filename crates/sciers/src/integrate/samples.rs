@@ -147,11 +147,19 @@ pub fn trapezoid(y: &Array, spacing: Spacing<'_>, axis: isize) -> Result<Array> 
         const CUMULATIVE: bool = false;
 
         fn line<T: Field>(y: impl Fn(usize) -> T, n: usize, h: Steps<'_, T>, out: &mut Vec<T>) {
-            let mut sum = T::zero();
-            for i in 1..n {
-                sum += by(h.at(i - 1) * (y(i - 1) + y(i)), 0.5);
+            // Sums side by side: one alone would wait for each of its additions.
+            const LANES: usize = 8;
+            let mut sums = [T::zero(); LANES];
+            let mut start = 1;
+            while start < n {
+                for (l, sum) in sums.iter_mut().enumerate().take(n - start) {
+                    let i = start + l;
+                    *sum += h.at(i - 1) * (y(i - 1) + y(i));
+                }
+                start += LANES;
             }
-            out.push(sum);
+            let sum = sums.into_iter().fold(T::zero(), |a, b| a + b);
+            out.push(by(sum, 0.5));
         }
     }
     let r = integrate::<Trapezoid>(y, spacing, axis)?;
