@@ -293,14 +293,26 @@ fn panel<T: Element>(
     let (mut l, mut w) = (Mat::<T>::new(n, width + 1), Mat::<T>::new(n, width + 1));
     let alpha = (1.0 + 17f64.sqrt()) / 8.0;
     // Column `i` of what is left, from row `k` on, with the updates.
-    let column = |a: &Mat<T>, l: &Mat<T>, w: &Mat<T>, i: usize, k: usize| {
+    let column = |a: &Mat<T>, l: &Mat<T>, w: &Mat<T>, piv: &[i64], i: usize, k: usize| {
         let mut x = vec![T::ZERO; n];
         for (j, x) in x.iter_mut().enumerate().take(i).skip(k) {
             *x = c(a[(i, j)]);
         }
         x[i..].copy_from_slice(&a.col(i)[i..]);
-        for p in 0..k - j0 {
-            blas::axpy(-c(w[(i, p)]), &l.col(p)[k..], &mut x[k..]);
+        let mut p = 0;
+        while p < k - j0 {
+            let (s, u) = (c(w[(i, p)]), &l.col(p)[k..]);
+            if piv[j0 + p] < 0 {
+                // The two products of a block of order 2 may cancel: they are added up first.
+                let (t, v) = (c(w[(i, p + 1)]), &l.col(p + 1)[k..]);
+                for ((x, &u), &v) in x[k..].iter_mut().zip(u).zip(v) {
+                    *x = *x - (u * s + v * t);
+                }
+                p += 2;
+            } else {
+                blas::axpy(-s, u, &mut x[k..]);
+                p += 1;
+            }
         }
         if hermitian {
             x[i] = T::of(x[i].r());
@@ -309,7 +321,7 @@ fn panel<T: Element>(
     };
     let mut k = j0;
     while k < n && (whole || k - j0 < width) {
-        let mut x = column(a, &l, &w, k, k);
+        let mut x = column(a, &l, &w, piv, k, k);
         let akk = x[k].size1();
         let (at, colmax) = match k + 1 < n {
             true => peak(&x[k + 1..], last),
@@ -329,7 +341,7 @@ fn panel<T: Element>(
         let (mut kp, mut two) = (k, false);
         let mut y = Vec::new();
         if akk < alpha * colmax {
-            y = column(a, &l, &w, imax, k);
+            y = column(a, &l, &w, piv, imax, k);
             let rowmax = largest((k..n).filter(|&i| i != imax).map(|i| y[i].size1()));
             if akk < alpha * colmax * (colmax / rowmax) {
                 kp = imax;
@@ -390,14 +402,9 @@ fn panel<T: Element>(
             let x = if kp == k { x } else { y };
             let d = x[k];
             w.col_mut(p).copy_from_slice(&x);
-            let t = if hermitian {
-                T::of(1.0 / d.r())
-            } else {
-                T::ONE.over(d)
-            };
             let to = l.col_mut(p);
             to[k] = T::ONE;
-            (to[k + 1..].iter_mut().zip(&x[k + 1..])).for_each(|(l, &x)| *l = t * x);
+            (to[k + 1..].iter_mut().zip(&x[k + 1..])).for_each(|(l, &x)| *l = x.over(d));
             a[(k, k)] = d;
             a.col_mut(k)[k + 1..].copy_from_slice(&l.col(p)[k + 1..]);
             k += 1;
