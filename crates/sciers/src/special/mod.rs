@@ -115,7 +115,8 @@ pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
 pub(crate) use kolmogorov::{kolmogorov_density, kolmogorov_pair, smirnov_density};
 pub use legendre::{
-    Jet, Number, assoc_legendre_p, legendre_p, legendre_q, lpmv, lqmn, sph_legendre_p,
+    Jet, Number, assoc_legendre_p, legendre_p, legendre_p_value, legendre_q, lpmv, lqmn, sph_harm_y,
+    sph_legendre_p,
 };
 pub use mathieu::{
     mathieu_a, mathieu_b, mathieu_cem, mathieu_coef, mathieu_modcem1, mathieu_modcem2,
@@ -186,6 +187,7 @@ enum Column<'a, T> {
     One(T),
     Double(&'a [f64]),
     Single(&'a [f32]),
+    Long(&'a [i64]),
     Own(Vec<T>),
 }
 
@@ -201,6 +203,9 @@ impl<'a, T: Field> Column<'a, T> {
             if let Some(x) = a.as_slice::<f32>() {
                 return Ok(Column::Single(x));
             }
+            if let Some(x) = a.as_slice::<i64>() {
+                return Ok(Column::Long(x));
+            }
         }
         load(a, shape).map(Column::Own)
     }
@@ -211,6 +216,7 @@ impl<'a, T: Field> Column<'a, T> {
             Column::One(x) => *x,
             Column::Double(x) => T::parts(x[i], 0.0),
             Column::Single(x) => T::parts(f64::from(x[i]), 0.0),
+            Column::Long(x) => T::parts(x[i] as f64, 0.0),
             Column::Own(x) => x[i],
         }
     }
@@ -446,6 +452,9 @@ impl Function {
         }
         Some(match name {
             "legendre_p" => jet!(2, |x: &[c64]| legendre_p(x[0].re as i64, x[1])),
+            "sph_harm_y" => complex(4, |x, y| {
+                y[0] = sph_harm_y(x[0].re as i64, x[1].re as i64, x[2].re, x[3].re)
+            }),
             "assoc_legendre_p" => jet!(5, |x: &[c64]| assoc_legendre_p(
                 x[0].re as i64,
                 x[1].re as i64,
@@ -604,6 +613,7 @@ impl Function {
         }
         Some(match name {
             "legendre_p" => jet!(2, |x: &[f64]| legendre_p(x[0] as i64, x[1])),
+            "legendre_p_value" => Two(|n, x| legendre_p_value(n as i64, x)),
             "assoc_legendre_p" => jet!(5, |x: &[f64]| assoc_legendre_p(
                 x[0] as i64,
                 x[1] as i64,
@@ -672,7 +682,7 @@ impl Function {
             "jve" => Two(jve),
             "yve" => Two(yve),
             // Complex also of real arguments.
-            "hankel1" | "hankel1e" | "hankel2" | "hankel2e" | "wofz" => {
+            "hankel1" | "hankel1e" | "hankel2" | "hankel2e" | "wofz" | "sph_harm_y" => {
                 return Self::named_complex(name);
             }
             "spence" => One(spence),

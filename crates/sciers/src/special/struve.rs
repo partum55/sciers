@@ -4,6 +4,7 @@
 use std::f64::consts::PI;
 
 use super::bessel::{iv, jv, yv};
+use super::elementary::fused;
 use super::gamma::{gamma, gammaln, gammasgn, rgamma};
 
 const MAXITER: usize = 10_000;
@@ -15,20 +16,24 @@ const GOOD_EPS: f64 = 1e-12;
 pub(super) struct Double(pub(super) f64, pub(super) f64);
 
 impl Double {
+    #[inline(always)]
     pub(super) fn sum(a: f64, b: f64) -> Self {
         let s = a + b;
         let v = s - a;
         Double(s, (a - (s - v)) + (b - v))
     }
+    #[inline(always)]
     pub(super) fn add(self, o: Double) -> Self {
         let s = Double::sum(self.0, o.0);
         Double::sum(s.0, s.1 + self.1 + o.1)
     }
+    #[inline(always)]
     pub(super) fn mul(self, o: Double) -> Self {
         let p = self.0 * o.0;
         let e = self.0.mul_add(o.0, -p) + self.0 * o.1 + self.1 * o.0;
         Double::sum(p, e)
     }
+    #[inline(always)]
     pub(super) fn div(self, o: Double) -> Self {
         let q = self.0 / o.0;
         let r = self.add(o.mul(Double(-q, 0.0)));
@@ -66,6 +71,11 @@ fn asymptotic(v: f64, z: f64, is_h: bool) -> (f64, f64) {
 }
 
 fn power_series(v: f64, z: f64, is_h: bool) -> (f64, f64) {
+    fused(#[inline(always)] || power_sum(v, z, is_h))
+}
+
+#[inline(always)]
+fn power_sum(v: f64, z: f64, is_h: bool) -> (f64, f64) {
     let sign = if is_h { -1.0 } else { 1.0 };
     let mut log = -gammaln(v + 1.5) + (v + 1.0) * (z / 2.0).ln();
     let mut scale = 0.0;

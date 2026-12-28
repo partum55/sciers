@@ -109,14 +109,8 @@ def _elementwise(name, args, doc, has_complex=False, takes_complex=False, result
     of arrays. ``order`` says how many of the first are real.
     """
     args = args.split()
-    # Plain arrays and numbers go straight to the core, which gives None for all else.
-    quick, state = _special.Quick(name, takes_complex, int(order)).call, _errors.state
 
-    def f(*values, out=None):
-        if out is None and not state.active:
-            result = quick(values)
-            if result is not None:
-                return result
+    def slow(*values, out=None):
         if results == 1 and len(values) == len(args) + 1 and out is None:
             *values, out = values
         if len(values) != len(args):
@@ -125,10 +119,13 @@ def _elementwise(name, args, doc, has_complex=False, takes_complex=False, result
             raise TypeError(f"{name}() takes a real order")
         return _slow_call(name, values, has_complex, takes_complex, out)
 
+    # Plain arrays and numbers go straight to the core, and all else to ``slow``.
+    f = _special.Elementwise(name, takes_complex, int(order), slow)
     kind = _inspect.Parameter
     f.__signature__ = _inspect.Signature([*(kind(a, kind.POSITIONAL_ONLY) for a in args),
                                           kind("out", kind.KEYWORD_ONLY, default=None)])
     f.__name__ = f.__qualname__ = name
+    f.__module__ = "sciers.special"
     f.__doc__ = doc
     return f
 

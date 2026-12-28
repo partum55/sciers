@@ -396,60 +396,121 @@ pub fn gauss_points(family: Family, n: usize) -> Result<(Array, Array, f64)> {
         ),
     };
     let off: Vec<f64> = squares.iter().map(|s| s.sqrt()).collect();
-    let points = crate::linalg::eigh_tridiagonal(
-        &Array::from_vec(diagonal.clone(), &[n])?,
-        &Array::from_vec(off, &[n - 1])?,
-        false,
-        crate::linalg::Subset::All,
-    )?
-    .w;
-    let mut points = points.to_vec::<f64>().expect("computed in f64");
-    // The orthonormal polynomials, scaled where they grow: their squares sum to the reciprocal
-    // of the weight. Returns p(n) and its derivative over that sum, and the sum.
-    let scan = |x: f64| -> (f64, f64) {
-        let (mut p0, mut p1, mut d0, mut d1) = (0.0, 1.0, 0.0, 0.0);
-        let (mut sum, mut scale) = (0.0f64, 0.0f64);
-        for k in 0..n {
-            sum += p1 * p1;
-            let before = if k == 0 { 0.0 } else { squares[k - 1].sqrt() };
-            let after = if k + 1 < n { squares[k].sqrt() } else { 1.0 };
-            let t = ((x - diagonal[k]) * p1 - before * p0) / after;
-            let u = (p1 + (x - diagonal[k]) * d1 - before * d0) / after;
-            (p0, p1, d0, d1) = (p1, t, d1, u);
-            if p1.abs() > 1e100 {
-                for v in [&mut p0, &mut p1, &mut d0, &mut d1] {
-                    *v *= 1e-100;
-                }
-                sum *= 1e-200;
-                scale += 200.0;
-            }
-        }
-        (p1 / d1, sum.ln() + scale * std::f64::consts::LN_10)
+    let eigenvalues = |diagonal: Vec<f64>, off: Vec<f64>| {
+        let (n, all) = (diagonal.len(), crate::linalg::Subset::All);
+        let (d, e) = (
+            Array::from_vec(diagonal, &[n])?,
+            Array::from_vec(off, &[n - 1])?,
+        );
+        let w = crate::linalg::eigh_tridiagonal(&d, &e, false, all)?.w;
+        Ok::<_, Error>(w.to_vec::<f64>().expect("computed in f64"))
     };
-    for x in &mut points {
-        for _ in 0..2 {
-            let step = scan(*x).0;
+    // Of points that are symmetric about 0 the positive ones are enough: the roots of the
+    // eigenvalues of the matrix of the odd rows of the square of the Jacobi matrix.
+    let symmetric = diagonal.iter().all(|&d| d == 0.0);
+    let half = if symmetric { n / 2 } else { 0 };
+    let mut right = if symmetric {
+        let next = |i: usize| squares.get(i).copied().unwrap_or(0.0);
+        let d = (0..half).map(|i| squares[2 * i] + next(2 * i + 1));
+        let e = (1..half).map(|i| off[2 * i - 1] * off[2 * i]);
+        // The one in the middle, if there is one, is 0.
+        let mut points = vec![0.0; n % 2];
+        if half > 0 {
+            let squares = eigenvalues(d.collect(), e.collect())?;
+            points.extend(squares.into_iter().map(|x| x.max(0.0).sqrt()));
+        }
+        points
+    } else {
+        eigenvalues(diagonal.clone(), off.clone())?
+    };
+    let mut logs = Vec::new();
+    for _ in 0..2 {
+        let found = scan(&right, &diagonal, &off);
+        for (x, (step, _)) in right.iter_mut().zip(&found) {
             if step.is_finite() {
                 *x -= step;
             }
         }
+        logs = found;
     }
-    let symmetric = diagonal.iter().all(|&d| d == 0.0);
-    if symmetric {
-        for i in 0..n / 2 {
-            let x = 0.5 * (points[n - 1 - i] - points[i]);
-            (points[i], points[n - 1 - i]) = (-x, x);
-        }
-        if n % 2 == 1 {
-            points[n / 2] = 0.0;
-        }
-    }
-    let mut weights: Vec<f64> = points.iter().map(|&x| (-scan(x).1).exp()).collect();
+    let mirrored = right.iter().rev().take(half).map(|x| -x);
+    let points: Vec<f64> = mirrored.chain(right.iter().copied()).collect();
+    let mirrored = logs.iter().rev().take(half);
+    let mut weights: Vec<f64> = mirrored.chain(&logs).map(|s| (-s.1).exp()).collect();
     let sum: f64 = weights.iter().sum();
     for w in &mut weights {
         *w *= total / sum;
     }
     both(points, weights, total)
+}
+
+/// So many points at once, for the vector instructions.
+const LANES: usize = 8;
+
+/// [`scan`] of up to [`LANES`] points; a row is a diagonal element, the one before it and the
+/// reciprocal of the one after.
+#[inline(always)]
+fn scan_block(points: &[f64], rows: &[(f64, f64, f64)], out: &mut Vec<(f64, f64)>) {
+    let mut x = [0.0; LANES];
+    x[..points.len()].copy_from_slice(points);
+    let zero = [0.0; LANES];
+    let (mut p0, mut p1, mut d0, mut d1) = (zero, [1.0; LANES], zero, zero);
+    let (mut sum, mut slope, mut scale) = (zero, zero, zero);
+    for rows in rows.chunks(4) {
+        for &(d, before, over) in rows {
+            for i in 0..LANES {
+                let t = x[i] - d;
+                sum[i] += p1[i] * p1[i];
+                slope[i] += p1[i] * d1[i];
+                let p = (t * p1[i] - before * p0[i]) * over;
+                let q = (p1[i] + t * d1[i] - before * d0[i]) * over;
+                (p0[i], p1[i], d0[i], d1[i]) = (p1[i], p, d1[i], q);
+            }
+        }
+        // They grow, by less than 1e40 in these rows.
+        if p1.iter().any(|p| p.abs() > 1e100) {
+            for i in 0..LANES {
+                if p1[i].abs() <= 1e100 {
+                    continue;
+                }
+                for v in [&mut p0, &mut p1, &mut d0, &mut d1] {
+                    v[i] *= 1e-100;
+                }
+                sum[i] *= 1e-200;
+                slope[i] *= 1e-200;
+                scale[i] += 200.0;
+            }
+        }
+    }
+    for i in 0..points.len() {
+        let step = p1[i] / d1[i];
+        // To first order, what the sum is at the zero.
+        let change = -2.0 * step * slope[i] / sum[i];
+        let change = if change.abs() < 0.5 { change } else { 0.0 };
+        let ln = sum[i].ln() + scale[i] * std::f64::consts::LN_10 + change.ln_1p();
+        out.push((step, ln));
+    }
+}
+
+/// For every `x`, the step of Newton's method to a zero of the last of the orthonormal polynomials
+/// of a Jacobi matrix, `p(n) / p(n)'`, and the logarithm of the sum of the squares of those before
+/// it at that zero, the reciprocal of a weight. The first polynomial is 1.
+fn scan(points: &[f64], diagonal: &[f64], off: &[f64]) -> Vec<(f64, f64)> {
+    let ones = off.iter().map(|b| 1.0 / b).chain([1.0]);
+    let before = [0.0].into_iter().chain(off.iter().copied());
+    let rows: Vec<(f64, f64, f64)> = (diagonal.iter().zip(before).zip(ones))
+        .map(|((&d, b), o)| (d, b, o))
+        .collect();
+    crate::par::simd(
+        #[inline(always)]
+        || {
+            let mut out = Vec::with_capacity(points.len());
+            for points in points.chunks(LANES) {
+                scan_block(points, &rows, &mut out);
+            }
+            out
+        },
+    )
 }
 
 /// `n!` as a float for real `n`, and 0 for `n < 0`, as `scipy.special.factorial`.

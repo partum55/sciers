@@ -3,7 +3,7 @@
 import numers as _nm
 
 from .._sciers import _special
-from ._base import _arrays, _elementwise
+from ._base import _arrays, _call, _elementwise
 
 __all__ = ["assoc_legendre_p", "assoc_legendre_p_all", "legendre_p", "legendre_p_all", "lpmv", "lqmn", "lqn",
            "sph_harm_y", "sph_harm_y_all", "sph_legendre_p", "sph_legendre_p_all"]
@@ -36,8 +36,15 @@ def _jet(name, diff_n, z, *whole, **fixed):
     return _nm.stack(out[:diff_n + 1])
 
 
+def _plain(*args):
+    """Whether all are arrays or numbers that are real, and no masked arrays or other subclasses."""
+    return all(type(a) in (float, int) or type(a) is _nm.Array and a.dtype.kind in "fiub" for a in args)
+
+
 def legendre_p(n, z, *, diff_n=0):
     """The polynomial of Legendre ``P_n(z)`` and ``diff_n`` derivatives of it."""
+    if type(diff_n) is int and diff_n == 0 and _plain(z):
+        return _nm.asarray(_call("legendre_p_value", _whole(n, "legendre_p"), z))[None]
     return _jet("legendre_p", diff_n, z, _whole(n, "legendre_p"))
 
 
@@ -82,6 +89,8 @@ def _parts(y, diff_n):
 def sph_harm_y(n, m, theta, phi, *, diff_n=0):
     """The spherical harmonic ``Y_n^m(theta, phi)``, and with ``diff_n`` its gradient and Hessian."""
     diff_n = _order(diff_n)
+    if diff_n == 0 and _plain(theta, phi):
+        return _call("sph_harm_y", _whole(n, "sph_legendre_p"), _whole(m, "sph_legendre_p"), theta, phi)
     return _parts(_harmonic(n, m, theta, phi, diff_n), diff_n)
 
 

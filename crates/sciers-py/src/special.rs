@@ -1,10 +1,12 @@
 //! `sciers._sciers._special`: what `sciers/special.py` calls.
 
+use std::cell::Cell;
+
 use numers::{Array, Complex, DType, Error, Item};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyFloat, PyInt, PyTuple};
+use pyo3::types::{PyDict, PyFloat, PyInt, PyTuple};
 use sciers::special::{self, BesselZeros, Family, Function, MAX_ARGS};
 
 use crate::bridge::{Arg, to_python};
@@ -187,6 +189,62 @@ impl Quick {
     }
 }
 
+thread_local! {
+    /// Whether errors of special functions show in this thread, which only Python looks for.
+    static REPORTS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Tells whether errors show in this thread.
+#[pyfunction]
+fn report(on: bool) {
+    REPORTS.set(on);
+}
+
+/// A function of every element: at once for what [`Quick`] takes, by the function `slow` of Python for
+/// all else. It has the attributes that Python gives it, such as `__doc__`.
+#[pyclass(frozen, dict, weakref, module = "sciers.special")]
+struct Elementwise {
+    name: String,
+    quick: Quick,
+    slow: Py<PyAny>,
+}
+
+#[pymethods]
+impl Elementwise {
+    #[new]
+    fn new(name: &str, complex: bool, order: usize, slow: Py<PyAny>) -> PyResult<Self> {
+        Ok(Elementwise {
+            name: name.to_owned(),
+            quick: Quick::new(name, complex, order)?,
+            slow,
+        })
+    }
+
+    #[pyo3(signature = (*args, **kwargs))]
+    fn __call__<'py>(
+        &self,
+        args: &Bound<'py, PyTuple>,
+        kwargs: Option<&Bound<'py, PyDict>>,
+    ) -> Out<'py> {
+        if kwargs.is_none()
+            && !REPORTS.get()
+            && let Some(y) = self.quick.call(args)?
+        {
+            return Ok(y);
+        }
+        self.slow.bind(args.py()).call(args, kwargs)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("<elementwise function '{}'>", self.name)
+    }
+
+    /// Pickled by name, as functions are.
+    fn __reduce__(&self) -> &str {
+        &self.name
+    }
+}
+
 /// The kinds of errors that SciPy reports for these values, as names and words.
 #[pyfunction]
 fn errors(
@@ -358,6 +416,8 @@ fn jnjnp_zeros(py: Python<'_>, count: usize) -> PyResult<Bound<'_, PyTuple>> {
 pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "_special")?;
     m.add_class::<Quick>()?;
+    m.add_class::<Elementwise>()?;
+    m.add_function(wrap_pyfunction!(report, &m)?)?;
     m.add_function(wrap_pyfunction!(call, &m)?)?;
     m.add_function(wrap_pyfunction!(real_zeros, &m)?)?;
     m.add_function(wrap_pyfunction!(complex_zeros, &m)?)?;

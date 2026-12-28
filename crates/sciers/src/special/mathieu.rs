@@ -14,16 +14,46 @@ use super::tridiagonal::{eigenvalue, eigenvector};
 /// The largest recurrence solved.
 const SIZE: f64 = 20000.0;
 
-/// The diagonal, the elements above and below it, and a place among the eigenvalues.
-type Matrix = (Vec<f64>, Vec<f64>, Vec<f64>, usize);
+/// The diagonal, the elements above and below it, a place among the eigenvalues and about what
+/// that is.
+type Matrix = (Vec<f64>, Vec<f64>, Vec<f64>, usize, f64);
+
+/// About the characteristic value: DLMF 28.6.1 to 28.6.14 for small `q`, 28.8.1 for large ones.
+fn estimate(even: bool, m: f64, q: f64) -> f64 {
+    // DLMF 28.2.26 and after: the odd orders change places with the sign of `q`.
+    let (even, q) = match q < 0.0 {
+        true => (even != (m % 2.0 == 1.0), -q),
+        false => (even, q),
+    };
+    let square = q * q;
+    if q > 0.5 * m * m + 1.0 {
+        let s = if even { 2.0 * m + 1.0 } else { 2.0 * m - 1.0 };
+        let h = q.sqrt();
+        return -2.0 * q + 2.0 * s * h - (s * s + 1.0) / 8.0 - (s * s + 3.0) * s / (128.0 * h);
+    }
+    match (even, m as usize) {
+        (_, 0) => -0.5 * square,
+        (true, 1) => 1.0 + q - square / 8.0,
+        (false, 1) => 1.0 - q - square / 8.0,
+        (true, 2) => 4.0 + 5.0 / 12.0 * square,
+        (false, 2) => 4.0 - square / 12.0,
+        _ => m * m + square / (2.0 * (m * m - 1.0)),
+    }
+}
 
 /// The diagonal and the elements beside it, for `ce` (`even`) or `se` of order `m`, and the
 /// place of the order among the eigenvalues.
-fn matrix(even: bool, m: f64, q: f64) -> Option<Matrix> {
+/// Its size is right for all of the coefficients that count in sums, or, if only the `value`
+/// is looked for, for those above 1e-10, whose squares count there.
+fn matrix(even: bool, m: f64, q: f64, value: bool) -> Option<Matrix> {
     let size = (0.5 * m + 2.0 * q.abs().sqrt() + 20.0).ceil();
     if !(size <= SIZE) {
         return None;
     }
+    let size = match value {
+        true => (0.5 * m + q.abs().sqrt() + 10.0).ceil(),
+        false => size,
+    };
     let size = size as usize;
     let m = m as usize;
     // The frequencies are 0, 2, 4, ... or 1, 3, 5, ... for `ce`, and 1, 3, ... or 2, 4, ... for `se`.
@@ -45,7 +75,8 @@ fn matrix(even: bool, m: f64, q: f64) -> Option<Matrix> {
     if first == 1 {
         diagonal[0] += if even { q } else { -q };
     }
-    Some((diagonal, upper, lower, (m - first) / 2))
+    let index = (m - first) / 2;
+    Some((diagonal, upper, lower, index, estimate(even, m as f64, q)))
 }
 
 fn characteristic(even: bool, m: f64, q: f64) -> f64 {
@@ -58,8 +89,8 @@ fn characteristic(even: bool, m: f64, q: f64) -> f64 {
         let s = m * m - 1.0;
         return m * m + q * q / (2.0 * s);
     }
-    match matrix(even, m, q) {
-        Some((d, u, l, index)) => eigenvalue(&d, &u, &l, index),
+    match matrix(even, m, q, true) {
+        Some((d, u, l, index, guess)) => eigenvalue(&d, &u, &l, index, guess),
         None => f64::NAN,
     }
 }
@@ -78,6 +109,11 @@ pub fn mathieu_b(m: f64, q: f64) -> f64 {
 /// of `m` from the lowest on (DLMF 28.4), normalized and with the signs of DLMF 28.2; none if
 /// there is no such function or the recurrence to solve is too long.
 pub fn mathieu_coef(even: bool, m: usize, q: f64) -> Vec<f64> {
+    with_coefficients(even, m, q, |c| c.to_vec())
+}
+
+/// `f` of [`mathieu_coef`], which must not ask for others.
+fn with_coefficients<R>(even: bool, m: usize, q: f64, f: impl FnOnce(&[f64]) -> R) -> R {
     thread_local! {
         static LAST: RefCell<((bool, usize, u64), Vec<f64>)> = Default::default();
     }
@@ -87,7 +123,7 @@ pub fn mathieu_coef(even: bool, m: usize, q: f64) -> Vec<f64> {
         if last.0 != key || last.1.is_empty() {
             *last = (key, coefficients(even, m, q));
         }
-        last.1.clone()
+        f(&last.1)
     })
 }
 
@@ -95,10 +131,10 @@ fn coefficients(even: bool, m: usize, q: f64) -> Vec<f64> {
     if (!even && m == 0) || !q.is_finite() {
         return Vec::new();
     }
-    let Some((d, u, l, index)) = matrix(even, m as f64, q) else {
+    let Some((d, u, l, index, guess)) = matrix(even, m as f64, q, false) else {
         return Vec::new();
     };
-    let mut c = eigenvector(&d, &u, &l, eigenvalue(&d, &u, &l, index));
+    let mut c = eigenvector(&d, &u, &l, eigenvalue(&d, &u, &l, index, guess));
     let first = if m % 2 == 1 {
         1
     } else if even {
@@ -147,10 +183,6 @@ fn angular(even: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
         return nan;
     }
     let m = m as usize;
-    let c = mathieu_coef(even, m, q);
-    if c.is_empty() {
-        return nan;
-    }
     let first = if m % 2 == 1 {
         1
     } else if even {
@@ -158,21 +190,27 @@ fn angular(even: bool, m: f64, q: f64, x: f64) -> (f64, f64) {
     } else {
         2
     };
-    let (mut value, mut slope) = (0.0, 0.0);
-    for (k, v) in c.iter().enumerate() {
-        let frequency = (first + 2 * k) as f64;
-        // The angle is reduced in degrees, where that is exact.
-        let turns = frequency * (x % 360.0) / 180.0;
-        let (s, co) = (sin_pi(turns), cos_pi(turns));
-        if even {
-            value += v * co;
-            slope -= frequency * v * s;
-        } else {
-            value += v * s;
-            slope += frequency * v * co;
+    let sum = |c: &[f64]| {
+        let (mut value, mut slope) = (0.0, 0.0);
+        // The last ones, which fall faster than powers, add nothing to a function of a size about 1.
+        let counts = |&(k, v): &(usize, &f64)| v.abs() * (first + 2 * k) as f64 > 1e-24;
+        let end = c.iter().enumerate().rfind(counts).map_or(1, |(k, _)| k + 1);
+        for (k, v) in c.iter().enumerate().take(end) {
+            let frequency = (first + 2 * k) as f64;
+            // The angle is reduced in degrees, where that is exact.
+            let turns = frequency * (x % 360.0) / 180.0;
+            let (s, co) = (sin_pi(turns), cos_pi(turns));
+            if even {
+                value += v * co;
+                slope -= frequency * v * s;
+            } else {
+                value += v * s;
+                slope += frequency * v * co;
+            }
         }
-    }
-    (value, slope)
+        (value, slope)
+    };
+    with_coefficients(even, m, q, |c| if c.is_empty() { nan } else { sum(c) })
 }
 
 /// `scipy.special.mathieu_cem`: `ce_m(x, q)` and its derivative; `x` in degrees, the derivative

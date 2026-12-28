@@ -80,9 +80,8 @@ fn erf_near(x: f64) -> f64 {
     poly(&NEAR_P, z) / poly(&NEAR_Q, z)
 }
 
-/// `erf(x) - ERF_ONE` for `0.84375 <= x < 1.25`.
-fn erf_one(x: f64) -> f64 {
-    let s = x - 1.0;
+/// `erf(1 + s) - ERF_ONE` for `0.84375 <= 1 + s < 1.25`.
+fn erf_one(s: f64) -> f64 {
     poly(&ONE_P, s) / poly(&ONE_Q, s)
 }
 
@@ -102,7 +101,7 @@ pub fn erf(x: f64) -> f64 {
     if a < 0.84375 {
         x + x * erf_near(x)
     } else if a < 1.25 {
-        (ERF_ONE + erf_one(a)).copysign(x)
+        (ERF_ONE + erf_one(a - 1.0)).copysign(x)
     } else if a < 6.0 {
         (1.0 - erfc(a)).copysign(x)
     } else if x.is_nan() {
@@ -119,7 +118,7 @@ pub fn erfc(x: f64) -> f64 {
     } else if x < 0.84375 {
         0.5 - (x - 0.5 + x * erf_near(x))
     } else if x < 1.25 {
-        1.0 - ERF_ONE - erf_one(x)
+        1.0 - ERF_ONE - erf_one(x - 1.0)
     } else if x < 28.0 {
         let z = leading(x);
         (-z * z - 0.5625).exp() * ((z - x) * (z + x) + erfc_right(x)).exp() / x
@@ -316,7 +315,22 @@ pub fn ndtr(x: f64) -> f64 {
     if x.abs() < 1.0 {
         return 0.5 + 0.5 * erf(x * FRAC_1_SQRT_2);
     }
-    let tail = 0.5 * exp_neg_half_square(x) * erfcx(x.abs() * FRAC_1_SQRT_2);
+    let a = x.abs();
+    let y = a * FRAC_1_SQRT_2;
+    let tail = if y < 0.84375 {
+        0.5 * erfc(y)
+    } else if y < 1.25 {
+        // `y - 1` from the exact `a - SQRT_2`, with what `SQRT_2` is rounded by.
+        let s = (a - SQRT_2 + 9.667293313452913e-17) * FRAC_1_SQRT_2;
+        0.5 * (1.0 - ERF_ONE - erf_one(s))
+    } else if y > 1e3 {
+        0.0
+    } else {
+        // As `erfc`, but by the square of `x`, as `y` is rounded.
+        let z = leading(a);
+        let small = (-0.5 * (a - z) * (a + z) + erfc_right(y)).exp();
+        0.5 / y * small * (-0.5 * z * z - 0.5625).exp()
+    };
     if x > 0.0 { 1.0 - tail } else { tail }
 }
 

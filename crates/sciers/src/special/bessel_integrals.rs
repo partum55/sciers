@@ -12,6 +12,7 @@ use faer::c64;
 use super::bessel::kve;
 use super::bessel_whole::{j0, y0};
 use super::cbessel::{airy, hankel1e};
+use super::elementary::fused;
 use super::integrals::exp1;
 use super::orthogonal::{Family, gauss_points};
 use super::struve::Double;
@@ -265,6 +266,11 @@ const STRUVE_FAR: f64 = 30.0;
 /// The sum of `term(k) / weight(k)`, `term(k + 1)` being `term(k) * -x^2 * above / below` for the
 /// `(above, below)` of `ratio(k)`, in twice the precision: the terms reach `exp(x)`.
 fn precise_series(x: f64, ratio: impl Fn(f64) -> (f64, f64), weight: impl Fn(f64) -> f64) -> f64 {
+    fused(#[inline(always)] || precise_sum(x, ratio, weight))
+}
+
+#[inline(always)]
+fn precise_sum(x: f64, ratio: impl Fn(f64) -> (f64, f64), weight: impl Fn(f64) -> f64) -> f64 {
     let square = Double(x, 0.0).mul(Double(-x, 0.0));
     let (mut sum, mut term) = (Double(0.0, 0.0), Double(1.0, 0.0));
     let mut k = 0.0;
