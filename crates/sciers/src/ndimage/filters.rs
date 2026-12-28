@@ -15,6 +15,9 @@ use crate::par::{WORK, for_each, simd};
 
 use super::{Boundary, cast, check_axis, invalid, load, load_bool, step, strides, wrap};
 
+/// Fills the second of two lines from the first; the number is how many lines lie side by side in them.
+type LineFilter<'a> = &'a mut dyn FnMut(&[f64], &mut [f64], usize) -> Result<()>;
+
 /// How many lines are taken at a time where they are not contiguous.
 pub(super) const WIDTH: usize = 8;
 
@@ -206,11 +209,7 @@ impl<'a, S: Element> Lines<'a, S> {
         }
     }
 
-    fn run(
-        &self,
-        part: Part<'_, S>,
-        f: &mut dyn FnMut(&[f64], &mut [f64], usize) -> Result<()>,
-    ) -> Result<()> {
+    fn run(&self, part: Part<'_, S>, f: LineFilter<'_>) -> Result<()> {
         let (n, stride) = (self.n, self.stride);
         let more = self.around.0 + self.around.1;
         if let Part::Piece(first, to) = part {
@@ -285,7 +284,7 @@ impl<'a, S: Element> Lines<'a, S> {
         w: usize,
         line: &mut [f64],
         out: &mut [f64],
-        f: &mut dyn FnMut(&[f64], &mut [f64], usize) -> Result<()>,
+        f: LineFilter<'_>,
     ) -> Result<()> {
         let (before, after) = self.around;
         let line = &mut line[..(before + self.n + after) * w];

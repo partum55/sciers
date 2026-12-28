@@ -56,8 +56,8 @@ pub(super) fn solve(mut a: Mat<f64>, mut b: Vec<f64>, maxiter: usize) -> NonNega
         simd(
             #[inline(always)]
             || {
-                for at in set..n {
-                    let col = &a.col_as_slice(order[at])[set..];
+                for (at, &k) in order.iter().enumerate().skip(set) {
+                    let col = &a.col_as_slice(k)[set..];
                     gain.push((fast_dot(col, &b[set..]), at));
                 }
             },
