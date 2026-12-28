@@ -276,7 +276,7 @@ def test_large_kernels(index, dtype):
             assert got.dtype == want.dtype
             assert got.nnz == want.nnz
             np.testing.assert_array_equal(dense(got), dense(want))
-        for v in (x, y, x.astype("f4")):
+        for v in (x, y, RNG.random((n, 15)), x.astype("f4")):
             got, want = np.asarray(a @ nm.asarray(v)), c @ v
             assert got.dtype == want.dtype
             np.testing.assert_allclose(got, want, rtol=1e-6 if want.dtype.char in "fF" else 1e-12)

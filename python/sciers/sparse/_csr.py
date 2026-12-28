@@ -37,14 +37,14 @@ class _csr_base(_cs_matrix):
         lil = self._lil_container(self.shape, dtype=self.dtype)
 
         self.sum_duplicates()
-        ptr,ind,dat = self.indptr,self.indices,self.data
+        ptr, ind, dat = self.indptr.tolist(), self.indices.tolist(), self.data.tolist()
         rows, data = lil.rows, lil.data
 
         for n in range(self.shape[0]):
             start = ptr[n]
             end = ptr[n+1]
-            rows[n] = ind[start:end].tolist()
-            data[n] = dat[start:end].tolist()
+            rows[n] = ind[start:end]
+            data[n] = dat[start:end]
 
         return lil
 

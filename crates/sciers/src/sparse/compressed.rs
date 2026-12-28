@@ -97,12 +97,50 @@ fn row<I: Index>(p: &[I], i: usize) -> std::ops::Range<usize> {
 
 /// Whether the columns of every row increase, strictly if `strict`.
 fn ordered<I: Index>(p: &[I], j: &[I], strict: bool) -> bool {
-    p.windows(2).all(|w| {
-        w[0] <= w[1]
-            && j[w[0].at()..w[1].at()]
-                .windows(2)
-                .all(|c| if strict { c[0] < c[1] } else { c[0] <= c[1] })
-    })
+    let (first, last) = (p[0].at(), p[p.len() - 1].at());
+    if p.windows(2).any(|w| w[0] > w[1]) {
+        return false;
+    }
+    if last - first < 2 {
+        return true;
+    }
+    let falls = |a: I, b: I| usize::from(if strict { a >= b } else { a > b });
+    // All the falls, less those from the last entry of a row to the first of the next one: rows are short as a rule, and
+    // a loop over the entries of each would be mostly mispredicted branches.
+    let j = &j[..last];
+    let all = simd(|| {
+        let next = j[first + 1..].iter();
+        j[first..]
+            .iter()
+            .zip(next)
+            .fold(0, |n, (&a, &b)| n + falls(a, b))
+    });
+    let between = p.windows(2).fold(0, |n, w| {
+        let starts = usize::from(w[0] < w[1] && w[1].at() < last);
+        let at = w[1].at().clamp(1, last - 1);
+        n + starts * falls(j[at - 1], j[at])
+    });
+    all == between
+}
+
+/// `y += A x` for one row and the columns `c..c + W` of `x`, a matrix with as many as `y`.
+#[inline(always)]
+fn dot_columns<const W: usize, I: Index, T: Value>(
+    j: &[I],
+    a: &[T],
+    x: &[T],
+    y: &mut [T],
+    c: usize,
+) {
+    let k = y.len();
+    let mut sums: [T; W] = std::array::from_fn(|i| y[c + i]);
+    for (j, &a) in j.iter().zip(a) {
+        let x = &x[j.at() * k + c..][..W];
+        for (s, &x) in sums.iter_mut().zip(x) {
+            *s = s.add(a.mul(x));
+        }
+    }
+    y[c..][..W].copy_from_slice(&sums);
 }
 
 /// `y += A x` for `k` vectors in the columns of `x`, or `A^T x` if `transpose`.
@@ -120,10 +158,11 @@ fn dot<I: Index, T: Value>(
     let (r, c) = block;
     if (r, c) == (1, 1) {
         match (transpose, k) {
-            (false, 1) => {
+            (_, 0) => {}
+            (false, _) => {
                 // The rows are shared out in parts with as many entries.
                 let nnz = p[p.len() - 1].at();
-                let parts = if nnz < WORK { 1 } else { 16 };
+                let parts = if nnz * k < WORK { 1 } else { 16 };
                 let mut items = Vec::with_capacity(parts);
                 let (mut left, mut start) = (y, 0);
                 for n in 1..=parts {
@@ -131,15 +170,45 @@ fn dot<I: Index, T: Value>(
                         true => p.len() - 1,
                         false => p.partition_point(|p| p.at() < nnz * n / parts).max(start),
                     };
-                    let (these, rest) = left.split_at_mut(to - start);
+                    let (these, rest) = left.split_at_mut((to - start) * k);
                     items.push((start, these));
                     (left, start) = (rest, to);
                 }
-                for_each(items, nnz, |_, (start, y)| {
-                    for (y, w) in y.iter_mut().zip(p[start..].windows(2)) {
-                        let row = w[0].at()..w[1].at();
-                        *y = (j[row.clone()].iter().zip(&a[row]))
-                            .fold(*y, |s, (j, &a)| s.add(a.mul(x[j.at()])));
+                for_each(items, nnz * k, |_, (start, y)| {
+                    let p = &p[start..];
+                    if k > 1 {
+                        for (y, w) in y.chunks_exact_mut(k).zip(p.windows(2)) {
+                            let row = w[0].at()..w[1].at();
+                            let (j, a) = (&j[row.clone()], &a[row]);
+                            let mut c = 0;
+                            while c + 8 <= k {
+                                dot_columns::<8, _, _>(j, a, x, y, c);
+                                c += 8;
+                            }
+                            if c + 4 <= k {
+                                dot_columns::<4, _, _>(j, a, x, y, c);
+                                c += 4;
+                            }
+                            if c + 2 <= k {
+                                dot_columns::<2, _, _>(j, a, x, y, c);
+                                c += 2;
+                            }
+                            if c < k {
+                                dot_columns::<1, _, _>(j, a, x, y, c);
+                            }
+                        }
+                        return;
+                    }
+                    // One walk over the entries of all rows, which are short as a rule.
+                    let first = p[0].at();
+                    let mut entries = j[first..].iter().zip(&a[first..]);
+                    for (y, w) in y.iter_mut().zip(p.windows(2)) {
+                        for _ in w[0].at()..w[1].at() {
+                            let Some((j, &a)) = entries.next() else {
+                                break;
+                            };
+                            *y = y.add(a.mul(x[j.at()]));
+                        }
                     }
                 });
             }
@@ -152,14 +221,11 @@ fn dot<I: Index, T: Value>(
                     }
                 }
             }
-            _ => {
+            (true, _) => {
                 for i in 0..p.len() - 1 {
                     for n in row(p, i) {
-                        let (to, from) = match transpose {
-                            false => (i, j[n].at()),
-                            true => (j[n].at(), i),
-                        };
-                        for (y, &x) in y[to * k..][..k].iter_mut().zip(&x[from * k..][..k]) {
+                        let to = j[n].at();
+                        for (y, &x) in y[to * k..][..k].iter_mut().zip(&x[i * k..][..k]) {
                             *y = y.add(a[n].mul(x));
                         }
                     }
@@ -328,38 +394,42 @@ fn merge<I: Index, T: Value, U: Value>(
 ) -> Parts<I, U> {
     let rows = ap.len() - 1;
     let most = ap[rows].at() + bp[rows].at();
-    let (mut p, mut j, mut x) = (
-        Vec::with_capacity(rows + 1),
-        Vec::with_capacity(most),
-        Vec::with_capacity(most * size),
-    );
+    let mut p = Vec::with_capacity(rows + 1);
     p.push(I::NIL);
     let sorted = ordered(ap, aj, true) && ordered(bp, bj, true);
     if sorted && size == 1 {
-        for (v, w) in ap.windows(2).zip(bp.windows(2)) {
-            let (l, r) = (v[0].at()..v[1].at(), w[0].at()..w[1].at());
-            let (mut lj, mut l) = (&aj[l.clone()], &a[l]);
-            let (mut rj, mut r) = (&bj[r.clone()], &b[r]);
-            loop {
-                let (col, v) = match (lj, rj) {
-                    ([c, ..], [d, ..]) if c == d => (*c, op(l[0], r[0])),
-                    ([c, ..], [d, ..]) if c < d => (*c, op(l[0], T::ZERO)),
-                    ([c, ..], []) => (*c, op(l[0], T::ZERO)),
-                    (_, [d, ..]) => (*d, op(T::ZERO, r[0])),
-                    ([], []) => break,
-                };
-                let (left, right) = (lj.first() == Some(&col), rj.first() == Some(&col));
-                (lj, l) = (&lj[usize::from(left)..], &l[usize::from(left)..]);
-                (rj, r) = (&rj[usize::from(right)..], &r[usize::from(right)..]);
-                if v.nonzero() {
-                    j.push(col);
-                    x.push(v);
-                }
+        let (mut j, mut x) = (vec![I::NIL; most], vec![U::ZERO; most]);
+        let mut n = 0;
+        // Without a branch: which entry comes next, and whether it is zero, are hard to foresee.
+        let mut put = |n: &mut usize, col: I, v: U| {
+            (j[*n], x[*n]) = (col, v);
+            *n += usize::from(v.nonzero());
+        };
+        let (mut l, mut r) = (ap[0].at(), bp[0].at());
+        for (v, w) in ap[1..].iter().zip(&bp[1..]) {
+            let (left, right) = (v.at(), w.at());
+            while l < left && r < right {
+                let (c, d) = (aj[l], bj[r]);
+                let u = if c <= d { a[l] } else { T::ZERO };
+                let v = if d <= c { b[r] } else { T::ZERO };
+                put(&mut n, if c <= d { c } else { d }, op(u, v));
+                l += usize::from(c <= d);
+                r += usize::from(d <= c);
             }
-            p.push(I::of(j.len()));
+            for l in l..left {
+                put(&mut n, aj[l], op(a[l], T::ZERO));
+            }
+            for r in r..right {
+                put(&mut n, bj[r], op(T::ZERO, b[r]));
+            }
+            (l, r) = (left, right);
+            p.push(I::of(n));
         }
+        j.truncate(n);
+        x.truncate(n);
         return (p, j, x);
     }
+    let (mut j, mut x) = (Vec::with_capacity(most), Vec::with_capacity(most * size));
     // Appends the block of `left` and `right` at column `col` unless it is zero.
     let push =
         |j: &mut Vec<I>, x: &mut Vec<U>, col: usize, left: Option<&[T]>, right: Option<&[T]>| {
@@ -443,25 +513,25 @@ pub(super) fn compress<C: Copy, I: Index, T: Value>(
     a: &[T],
     at: impl Fn(C) -> usize,
 ) -> Parts<I, T> {
-    let mut free = vec![I::NIL; rows + 1];
-    let mut counts = vec![0usize; rows];
+    // Element `i + 1` is where the next entry of row `i` goes, and where the row ends once all are there.
+    let mut ptr = vec![I::NIL; rows + 2];
     for &i in row {
-        counts[at(i)] += 1;
+        let n = &mut ptr[at(i) + 2];
+        *n = I::of(n.at() + 1);
     }
     let mut sum = 0;
-    for (n, free) in counts.iter().zip(&mut free) {
-        *free = I::of(sum);
-        sum += n;
+    for n in &mut ptr {
+        sum += n.at();
+        *n = I::of(sum);
     }
-    free[rows] = I::of(sum);
-    let ptr = free.clone();
     let (mut j, mut x) = (vec![I::NIL; a.len()], vec![T::ZERO; a.len()]);
     for ((&i, &k), &v) in row.iter().zip(col).zip(a) {
-        let to = &mut free[at(i)];
+        let to = &mut ptr[at(i) + 1];
         j[to.at()] = I::of(at(k));
         x[to.at()] = v;
         *to = I::of(to.at() + 1);
     }
+    ptr.pop();
     (ptr, j, x)
 }
 
