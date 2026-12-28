@@ -332,10 +332,10 @@ def comb(N, k, *, exact=False, repetition=False):
                 return 1
             N += k - 1
         return _math.comb(N, k) if 0 <= k <= N else 0
+    if not repetition:
+        return _call("comb", N, k)
     N, k = _arrays("comb", [N, k])
-    if repetition:
-        return _nm.where((k == 0) & (N >= 0), _nm.ones_like(N), _call("binom", N + k - 1, k))[()]
-    return _nm.where((k <= N) & (N >= 0) & (k >= 0), _call("binom", N, k), _nm.zeros_like(N))[()]
+    return _nm.where((k == 0) & (N >= 0), _nm.ones_like(N), _call("binom", N + k - 1, k))[()]
 
 
 def perm(N, k, exact=False):
@@ -343,8 +343,7 @@ def perm(N, k, exact=False):
     if exact:
         N, k = _whole(N, k)
         return _math.perm(N, k) if 0 <= k <= N else 0
-    N, k = _arrays("perm", [N, k])
-    return _nm.where((k <= N) & (N >= 0) & (k >= 0), _call("poch", N - k + 1, k), _nm.zeros_like(N))[()]
+    return _call("perm", N, k)
 
 
 def factorial(n, exact=False, extend="zero"):

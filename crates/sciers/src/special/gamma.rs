@@ -300,9 +300,9 @@ pub fn gammasgn(x: f64) -> f64 {
         1.0
     } else if x == 0.0 {
         1f64.copysign(x)
-    } else if x == x.floor() {
+    } else if x < -1e16 || x as i64 as f64 == x {
         f64::NAN
-    } else if x.floor() % 2.0 == 0.0 {
+    } else if x as i64 % 2 != 0 {
         1.0
     } else {
         -1.0

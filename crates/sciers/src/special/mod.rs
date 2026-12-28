@@ -393,6 +393,10 @@ impl Function {
         let v = &v.collect::<Result<Vec<Column<f64>>>>()?[..];
         match (*self, v) {
             (Function::One(f), [a]) => elements::<N>(shape, |i| f(a.at(i))),
+            // Those that take least time are mostly of these.
+            (Function::Two(f), [Column::Double(a), Column::Double(b)]) => {
+                elements::<N>(shape, |i| f(a[i], b[i]))
+            }
             (Function::Two(f), [a, b]) => elements::<N>(shape, |i| f(a.at(i), b.at(i))),
             (Function::Three(f), [a, b, c]) => {
                 elements::<N>(shape, |i| f(a.at(i), b.at(i), c.at(i)))
@@ -766,6 +770,14 @@ impl Function {
             "betaln" => Two(betaln),
             "binom" => Two(binom),
             "poch" => Two(poch),
+            "comb" => Two(|n, k| match 0.0 <= k && k <= n {
+                true => binom(n, k),
+                false => 0.0,
+            }),
+            "perm" => Two(|n, k| match 0.0 <= k && k <= n {
+                true => poch(n - k + 1.0, k),
+                false => 0.0,
+            }),
             "factorial" => One(factorial),
             "gammainc" => Two(gammainc),
             "gammaincc" => Two(gammaincc),

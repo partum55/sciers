@@ -339,3 +339,27 @@ def test_values_next_to_mpmath():
 def test_elliptic_integrals_at_the_ends(name):
     x = np.array([math.nan, math.inf, -math.inf, 0.0, -0.0, 1.0, 2.0, -1.0, 1e300, -1e300, 5e-324, 1 - 2**-53])
     np.testing.assert_allclose(np.asarray(getattr(so, name)(nm.asarray(x))), getattr(sp, name)(x), rtol=1e-14)
+
+
+def test_comb_and_perm_of_all_kinds():
+    n = np.array([5.0, 5.0, 5.0, -2.0, 3.0, 0.0, 6.5, math.nan, 7.0])
+    k = np.array([2.0, 6.0, -1.0, 1.0, 3.0, 0.0, 2.5, 1.0, math.nan])
+    for name in ("comb", "perm"):
+        ours, theirs = getattr(so, name)(nm.asarray(n), nm.asarray(k)), getattr(sp, name)(n, k)
+        np.testing.assert_allclose(np.asarray(ours), theirs, rtol=1e-14)
+        assert getattr(so, name)(nm.asarray(n, dtype="f4"), 2).dtype == nm.float32
+        assert isinstance(getattr(so, name)(5, 2), nm.float64)
+
+
+def test_signs_of_gamma():
+    x = np.array([-0.5, -1.5, -2.5, -3.0, -1e6 - 0.5, -1e17, 0.0, -0.0, 2.0, math.inf, -math.inf, math.nan])
+    np.testing.assert_array_equal(np.asarray(so.gammasgn(nm.asarray(x))), sp.gammasgn(x))
+
+
+def test_nctdtr_where_sums_cancel():
+    # mpmath's.
+    for df, nc, t, value in [(5.0, 1.0, -0.5, 0.07230224347690406),
+                             (5.0, 1.0, -3.0, 0.0014335969988769964),
+                             (30.0, 2.0, -2.0, 5.608072265085029e-05),
+                             (4.0, 0.01, -8.0, 0.0006482694727055081)]:
+        assert float(so.nctdtr(df, nc, t)) == pytest.approx(value, rel=1e-13, abs=0)
