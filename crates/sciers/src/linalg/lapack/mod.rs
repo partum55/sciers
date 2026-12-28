@@ -114,7 +114,7 @@ pub fn call(
     routine.call(ints, scalars, arrays)
 }
 
-/// What [`Routine::plain`] knows: the family, the kinds of its arguments, `ints` for the defaults of SciPy, and where
+/// What [`Routine::plain_with`] knows: the family, the kinds of its arguments, `ints` for the defaults of SciPy, and where
 /// among them `lower` is, if it can be given.
 ///
 /// The arrays are `m`, any matrix, `s`, a square one of `n` rows, `p`, `n` pivots, and `b`, `n` rows of right-hand sides.
@@ -198,12 +198,20 @@ impl Routine {
         }
     }
 
+    /// [`Routine::plain_with`] with no numbers and the default for `lower`.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn plain(self, arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
+        self.plain_with(&[], arrays, None)
+    }
+
     /// The function of its numbers and arrays with `lower` and the defaults of SciPy for all other arguments. `None` if
     /// arrays are empty, not of its type or not of sizes that go together, or if this does not know the family.
     ///
     /// # Errors
     /// As for [`call`].
-    pub fn plain(
+    pub fn plain_with(
         self,
         scalars: &[Complex<f64>],
         arrays: &[&Array],

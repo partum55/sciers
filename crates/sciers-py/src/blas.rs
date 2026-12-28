@@ -162,9 +162,9 @@ impl Quick {
         // Letting other threads run costs as much as a few elements do.
         let plain = || match self.library {
             Library::Blas(f) if before == if f.family == "rot" { 2 } else { 0 } => {
-                f.plain(&scalars, &arrays, lower)
+                f.plain_with(&scalars, &arrays, lower)
             }
-            Library::Lapack(f, _) if before == 0 => f.plain(&scalars, &arrays, lower),
+            Library::Lapack(f, _) if before == 0 => f.plain_with(&scalars, &arrays, lower),
             _ => Ok(None),
         };
         let r = match arrays.iter().all(|a| a.len() < 100) {

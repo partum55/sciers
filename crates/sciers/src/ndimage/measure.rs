@@ -307,6 +307,30 @@ fn positions_of<K: Copy + Ord + Into<i128>>(labels: &[K], index: &[K]) -> Vec<Ve
         .collect()
 }
 
+/// The number, the sum and the sum of squared distances from the mean of the elements of each
+/// group of positions.
+pub fn grouped_sums(
+    input: &Array,
+    groups: &[Vec<usize>],
+) -> Result<(Vec<usize>, Vec<f64>, Vec<f64>)> {
+    if input.dtype().is_complex() {
+        return Err(Error::Type("Complex type not supported".into()));
+    }
+    let x = lend::<f64>(input, input.shape())?;
+    let count: Vec<usize> = groups.iter().map(Vec::len).collect();
+    let sum: Vec<f64> = groups
+        .iter()
+        .map(|g| g.iter().fold(0.0, |s, &i| s + x[i]))
+        .collect();
+    let squares = groups.iter().zip(&sum).map(|(g, &s)| {
+        let mean = s / g.len() as f64;
+        g.iter()
+            .fold(0.0, |t, &i| t + (x[i] - mean) * (x[i] - mean))
+    });
+    let squares = squares.collect();
+    Ok((count, sum, squares))
+}
+
 /// The number, the sum and, if `centered`, the sum of squared distances from the mean of the elements that `labels` marks
 /// with each value of `index`.
 pub fn label_sums(

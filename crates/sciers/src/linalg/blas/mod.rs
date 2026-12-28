@@ -230,13 +230,21 @@ impl Routine {
         }
     }
 
+    /// [`Routine::plain_with`] with the default for `lower`.
+    ///
+    /// # Errors
+    /// As for [`call`].
+    pub fn plain(self, scalars: &[Complex<f64>], arrays: &[&Array]) -> Result<Option<Vec<Value>>> {
+        self.plain_with(scalars, arrays, None)
+    }
+
     /// The function of its scalars and its arrays, in the order of SciPy, with `lower` and the defaults
     /// for all other arguments. `None` if the arrays are not of its type, or not of sizes that go
     /// together, or if it is not of the common families that this knows.
     ///
     /// # Errors
     /// As for [`call`].
-    pub fn plain(
+    pub fn plain_with(
         self,
         scalars: &[Complex<f64>],
         arrays: &[&Array],
