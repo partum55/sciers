@@ -62,9 +62,36 @@ impl Number for c64 {
     }
 }
 
-impl<T: Number> Jet<T> {
+/// A function of `z` on its way: its value alone, or with its derivatives.
+trait Part<T: Number>: Copy {
+    /// What it keeps of a value and two derivatives.
+    fn new(value: T, first: T, second: T) -> Self;
+    fn times(self, x: f64) -> Self;
+    fn mul(self, o: Self) -> Self;
+    fn add(self, o: Self) -> Self;
     fn constant(x: f64) -> Self {
-        Jet(T::real(x), T::real(0.0), T::real(0.0))
+        Self::new(T::real(x), T::real(0.0), T::real(0.0))
+    }
+}
+
+impl<T: Number> Part<T> for T {
+    fn new(value: T, _: T, _: T) -> Self {
+        value
+    }
+    fn times(self, x: f64) -> Self {
+        self * T::real(x)
+    }
+    fn mul(self, o: Self) -> Self {
+        self * o
+    }
+    fn add(self, o: Self) -> Self {
+        self + o
+    }
+}
+
+impl<T: Number> Part<T> for Jet<T> {
+    fn new(value: T, first: T, second: T) -> Self {
+        Jet(value, first, second)
     }
 
     fn times(self, x: f64) -> Self {
@@ -91,13 +118,22 @@ const STEPS: u64 = 10_000_000;
 
 /// `scipy.special.legendre_p`: `P_n(z)` with its derivatives.
 pub fn legendre_p<T: Number>(n: i64, z: T) -> Jet<T> {
+    legendre(n, z)
+}
+
+/// `P_n(x)` without the derivatives.
+pub fn legendre_p_value(n: i64, x: f64) -> f64 {
+    legendre(n, x)
+}
+
+fn legendre<T: Number, P: Part<T>>(n: i64, z: T) -> P {
     // Symmetric in the degree about -1/2.
     let n = if n < 0 { -(n + 1) } else { n } as u64;
-    let x = Jet(z, T::real(1.0), T::real(0.0));
+    let x = P::new(z, T::real(1.0), T::real(0.0));
     if n > STEPS {
-        return Jet::constant(f64::NAN);
+        return P::constant(f64::NAN);
     }
-    let (mut before, mut now) = (Jet::constant(1.0), x);
+    let (mut before, mut now) = (P::constant(1.0), x);
     if n == 0 {
         return before;
     }
@@ -113,7 +149,7 @@ pub fn legendre_p<T: Number>(n: i64, z: T) -> Jet<T> {
 }
 
 /// The degree up from `P_m^m`: `P_n^m` from `corner`, its value at `n = |m|`.
-fn up_degrees<T: Number>(n: u64, m: i64, x: Jet<T>, corner: Jet<T>, norm: bool) -> Jet<T> {
+fn up_degrees<T: Number, P: Part<T>>(n: u64, m: i64, x: P, corner: P, norm: bool) -> P {
     let am = m.unsigned_abs();
     if n == am {
         return corner;
@@ -271,20 +307,31 @@ fn step_factor(k: u64, negative: bool, branch_cut: i64, norm: bool) -> f64 {
 /// `scipy.special.sph_legendre_p`: the normalized `P_n^m(cos theta)` of the spherical harmonics,
 /// with its derivatives in `theta`.
 pub fn sph_legendre_p(n: i64, m: i64, theta: f64) -> Jet<f64> {
+    spherical(n, m, theta)
+}
+
+/// `scipy.special.sph_harm_y`: the spherical harmonic `Y_n^m(theta, phi)`.
+pub fn sph_harm_y(n: i64, m: i64, theta: f64, phi: f64) -> c64 {
+    let p: f64 = spherical(n, m, theta);
+    let (s, c) = (m as f64 * phi).sin_cos();
+    c64::new(p * c, p * s)
+}
+
+fn spherical<P: Part<f64>>(n: i64, m: i64, theta: f64) -> P {
     let am = m.unsigned_abs();
     let n = match u64::try_from(n) {
         Ok(n) if am <= n => n,
-        _ => return Jet::constant(0.0),
+        _ => return P::constant(0.0),
     };
     if n > STEPS {
-        return Jet::constant(f64::NAN);
+        return P::constant(f64::NAN);
     }
     let (s, c) = theta.sin_cos();
-    let cos = Jet(c, -s, -c);
-    let sin = Jet(s, c, -s);
+    let cos = P::new(c, -s, -c);
+    let sin = P::new(s, c, -s);
     let square = sin.mul(sin);
     let mut corner = if am.is_multiple_of(2) {
-        Jet::constant(0.5 / PI.sqrt())
+        P::constant(0.5 / PI.sqrt())
     } else {
         let side = if s < 0.0 { -1.0 } else { 1.0 };
         let turn = if m < 0 { -1.0 } else { 1.0 };

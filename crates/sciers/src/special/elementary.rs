@@ -4,6 +4,18 @@ use std::ops::{Add, Div, Mul, Sub};
 
 use faer::c64;
 
+/// `f`, compiled for the fused multiplication of the processor, which without is a call. Not for its
+/// widest vectors, as [`crate::par::simd`] is: in sums of numbers that wait for each other they cost
+/// more than they save.
+#[inline(always)]
+pub(super) fn fused<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(target_arch = "x86_64")]
+    if let Some(v3) = faer::traits::pulp::x86::V3::try_new() {
+        return v3.vectorize(f);
+    }
+    f()
+}
+
 /// `b + a(1) / (b(1) + a(2) / (b(2) + ...))`, where `terms(k)` gives `a(k)` and `b(k)`, of real or
 /// complex numbers, the magnitude of which is `size`.
 ///

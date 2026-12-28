@@ -13,6 +13,7 @@ use std::f64::consts::LN_2;
 use faer::c64;
 
 use super::cbessel::{civ, cjv};
+use super::elementary::fused;
 use super::gamma::{gamma, gammaln, gammasgn, rgamma};
 use super::{iv, jv};
 
@@ -39,6 +40,14 @@ impl Dd {
         let p = self.0 * o.0;
         let e = self.0.mul_add(o.0, -p) + self.0 * o.1 + self.1 * o.0;
         two_sum(p, e)
+    }
+
+    /// The product with parts that can overlap by a few bits.
+    #[inline(always)]
+    fn loose_mul(self, o: Dd) -> Dd {
+        let p = self.0 * o.0;
+        let e = self.0.mul_add(o.0, -p) + self.0 * o.1 + self.1 * o.0;
+        Dd(p, e)
     }
 
     #[inline(always)]
@@ -111,27 +120,38 @@ fn small_terms<const COMPLEX: bool>(
 }
 
 /// Of terms that are this small next to the sum, the last digits do not count.
-const SMALL: f64 = 1.5e-5;
+const SMALL: f64 = 1e-4;
 
 /// The series `sum_k prod (num)_k / prod (den)_k * z^k / k!`. It ends where a factor of `num`
 /// is 0; a factor of `den` must not be 0 before that.
-fn series(num: &[f64], den: &[f64], z: c64) -> Value {
-    // With the fused multiplication of the processor, which without is a call.
-    let arch = faer::traits::pulp::Arch::new();
+fn series<const N: usize, const M: usize>(num: &[f64; N], den: &[f64; M], z: c64) -> Value {
     if z.im == 0.0 {
-        arch.dispatch(|| sum_series::<false>(num, den, z))
+        fused(
+            #[inline(always)]
+            || sum_series::<false>(num, den, z),
+        )
     } else {
-        arch.dispatch(|| sum_series::<true>(num, den, z))
+        fused(
+            #[inline(always)]
+            || sum_series::<true>(num, den, z),
+        )
     }
 }
 
 #[inline(always)]
 fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
+    // The terms and sums are pairs whose second part gathers the rounding errors of the first for
+    // a few steps before they are put in order, so that a step need not wait for the one before.
+    const STEPS: usize = 8;
     let zero = Dd(0.0, 0.0);
     let (mut re, mut im) = (Dd(1.0, 0.0), zero);
     let (mut sum_re, mut sum_im) = (re, im);
     let (mut big, mut before, mut exp2) = (1.0f64, 1.0f64, 0.0);
     let mut plain = true;
+    let gather = |sum: Dd, term: Dd| {
+        let s = two_sum(sum.0, term.0);
+        Dd(s.0, sum.1 + (s.1 + term.1))
+    };
     // Terms that have become small can grow again until `k` is past the negative parameters.
     let past = num
         .iter()
@@ -139,12 +159,13 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
         .map(|&v| -v)
         .filter(|&v| v <= 1e4)
         .fold(0.0, f64::max);
-    for k in 0..TERMS {
-        let k = k as f64;
-        let mut up = Dd(1.0, 0.0);
-        for &a in num {
-            up = up.mul(two_sum(a, k));
-        }
+    // Whether `z` times the factors could leave the range of floats.
+    let far = num.iter().fold(z.re.abs(), |m, a| m * (a.abs() + 1e4)) > 1e280;
+    for step in 0..TERMS {
+        let k = step as f64;
+        let mut factors = num.iter().map(|&a| two_sum(a, k));
+        let up = factors.next().unwrap_or(Dd(1.0, 0.0));
+        let up = factors.fold(up, Dd::mul);
         if up.0 == 0.0 {
             break;
         }
@@ -152,19 +173,26 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
         for &b in den {
             down = down.mul(two_sum(b, k));
         }
-        let ratio = up.div(down);
-        re = re.mul(ratio);
         if COMPLEX {
-            im = im.mul(ratio);
+            let ratio = up.div(down);
+            (re, im) = (re.mul(ratio), im.mul(ratio));
             (re, im) = (
                 re.times(z.re).add(im.times(-z.im)),
                 re.times(z.im).add(im.times(z.re)),
             );
-            sum_im = sum_im.add(im);
+            sum_im = gather(sum_im, im);
         } else {
-            re = re.times(z.re);
+            re = re.loose_mul(match far {
+                true => up.div(down).times(z.re),
+                false => up.times(z.re).div(down),
+            });
         }
-        sum_re = sum_re.add(re);
+        sum_re = gather(sum_re, re);
+        if step % STEPS == STEPS - 1 {
+            re = two_sum(re.0, re.1);
+            sum_re = two_sum(sum_re.0, sum_re.1);
+            sum_im = two_sum(sum_im.0, sum_im.1);
+        }
         let m = re.0.abs() + im.0.abs();
         big = big.max(m);
         let size = sum_re.0.abs() + sum_im.0.abs();
@@ -180,8 +208,8 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
         }
         if plain && k > past && m <= before && m <= SMALL * size {
             if let Some(rest) = small_terms::<COMPLEX>(num, den, z, k, (re.0, im.0), size) {
-                sum_re = sum_re.add(Dd(rest.0, 0.0));
-                sum_im = sum_im.add(Dd(rest.1, 0.0));
+                sum_re = gather(sum_re, Dd(rest.0, 0.0));
+                sum_im = gather(sum_im, Dd(rest.1, 0.0));
                 break;
             }
             plain = false;
@@ -196,7 +224,7 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
             before *= scale;
             exp2 += 600.0;
         }
-        if k as usize == TERMS - 1 {
+        if step == TERMS - 1 {
             return Value {
                 v: c64::new(f64::NAN, f64::NAN),
                 ln: 0.0,
@@ -204,7 +232,7 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
             };
         }
     }
-    let v = c64::new(sum_re.0, sum_im.0);
+    let v = c64::new(sum_re.0 + sum_re.1, sum_im.0 + sum_im.1);
     // A sum of small terms that is 0 is so to the last digit of the larger numbers.
     let size = v.re.abs() + v.im.abs();
     let err = if size == 0.0 && big <= 1e10 {
@@ -780,6 +808,14 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
             best = found;
         }
     }
+    // Slow, but with all its digits where the two terms about 1 cancel. Where it has lost some too,
+    // the path below is better, if that is what is left.
+    if best.1 > 1e-14 && (0.75..0.97).contains(&z.norm()) {
+        let found = hyp2f1_series(a, b, c, z);
+        if found.1 <= 1e-14 || found.1 < best.1 && best.1 < 1e-9 {
+            best = found;
+        }
+    }
     if best.1 < 1e-12 {
         return best.0;
     }
@@ -887,12 +923,8 @@ pub fn hyperu(a: f64, b: f64, x: f64) -> f64 {
         let (v, ln) = hyperu_integral(a, b, x);
         (v, ln - gammaln(a))
     };
-    if a >= 1.0 {
-        let (v, ln) = by_integral(a, b);
-        return v * ln.exp();
-    }
     // By two functions `M`, DLMF 13.2.42, where they do not cancel.
-    if x < 30.0 && !whole(b) {
+    let by_series = || {
         let term = |factor: f64, v: Value, power: f64| {
             if factor == 0.0 {
                 return (real(0.0), 0.0);
@@ -909,14 +941,29 @@ pub fn hyperu(a: f64, b: f64, x: f64) -> f64 {
         } else {
             gamma(b - 1.0) * rgamma(a)
         };
-        let found = two_terms(
+        two_terms(
             term(first, series(&[a], &[b], real(x)), 0.0),
             term(
                 second,
                 series(&[a - b + 1.0], &[2.0 - b], real(x)),
                 (1.0 - b) * x.ln(),
             ),
-        );
+        )
+    };
+    if a >= 1.0 {
+        // The series takes few terms here. The rounding of `b` counts by its distance to a pole.
+        let near = (b - b.round()).abs() > 0.01 * b.abs().max(1.0);
+        if x < 2.0 && a < 20.0 && b.abs() < 20.0 && near {
+            let found = by_series();
+            if found.1 < 4e-15 {
+                return found.0.re;
+            }
+        }
+        let (v, ln) = by_integral(a, b);
+        return v * ln.exp();
+    }
+    if x < 30.0 && !whole(b) {
+        let found = by_series();
         if found.1 < 1e-13 {
             return found.0.re;
         }

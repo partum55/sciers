@@ -29,7 +29,7 @@ fn weight(j: f64, s: f64, mu: f64) -> f64 {
 
 /// How far from the largest term, near the `m`th, a term can still count.
 fn width(m: f64) -> f64 {
-    10.0 * m.sqrt() + 30.0
+    10.0 * m.sqrt() + 12.0
 }
 
 /// The sum over `j >= 0` of `mu^(j + s) exp(-mu) / gamma(j + s + 1)` times `F(j)`, for `F`
@@ -298,7 +298,7 @@ pub(crate) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
         return t_side(df, -nc, -t, !upper);
     }
     let half = 0.5 * df;
-    if (nc > 0.0 || !upper) && mu <= 1e6 {
+    if mu <= 1e6 {
         // x = t^2 / (t^2 + df) and y = 1 - x, neither from the other.
         let ratio = t / df.sqrt();
         let (x, y) = if ratio < 1.0 {
@@ -309,8 +309,15 @@ pub(crate) fn t_side(df: f64, nc: f64, t: f64, upper: bool) -> f64 {
             (1.0 / (1.0 + s), s / (1.0 + s))
         };
         let sum = |s: f64| beta_sum(mu, s, (s + 0.5, half), (x, y), upper);
-        let value = 0.5 * (sum(0.0) + nc.signum() * sum(0.5));
-        return if upper { value } else { ndtr(-nc) + value }.clamp(0.0, 1.0);
+        let (even, odd) = (sum(0.0), nc.signum() * sum(0.5));
+        let value = 0.5 * (even + odd);
+        if !upper {
+            return (ndtr(-nc) + value).clamp(0.0, 1.0);
+        }
+        // Else the sums cancel, and the integral takes long but keeps the digits.
+        if nc > 0.0 || value > 0.03 * even {
+            return value.clamp(0.0, 1.0);
+        }
     }
     let chi = |w: f64| {
         let r = w / t;

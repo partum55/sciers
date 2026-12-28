@@ -4,7 +4,7 @@ use numers::{Array, Error, Result};
 
 use super::dist::{Alternative, Hypergeometric, binomial_pmf, poisson_pmf};
 use super::summary::{logsum, sum_by};
-use crate::field::{load, store};
+use crate::field::{lend, store};
 use crate::special;
 
 /// What [`chi2_contingency`] gives.
@@ -20,18 +20,26 @@ pub struct Contingency {
 /// The expected frequencies of a table of any number of dimensions under independence.
 pub fn expected_frequencies(observed: &Array) -> Result<Array> {
     let shape = observed.shape().to_vec();
-    let data = load::<f64>(observed, &shape)?;
+    let data = lend::<f64>(observed, &shape)?;
     let total: f64 = data.iter().sum();
+    if data.is_empty() {
+        return store::<f64>(Vec::new(), &shape);
+    }
     let mut expected = vec![total; data.len()];
     let mut inner = 1;
     for axis in (0..shape.len()).rev() {
         let len = shape[axis];
         let mut margin = vec![0.0; len];
-        for (i, &v) in data.iter().enumerate() {
-            margin[i / inner % len] += v;
+        for block in data.chunks(inner * len) {
+            for (sum, run) in margin.iter_mut().zip(block.chunks(inner)) {
+                run.iter().for_each(|v| *sum += v);
+            }
         }
-        for (i, e) in expected.iter_mut().enumerate() {
-            *e *= margin[i / inner % len] / total;
+        margin.iter_mut().for_each(|sum| *sum /= total);
+        for block in expected.chunks_mut(inner * len) {
+            for (share, run) in margin.iter().zip(block.chunks_mut(inner)) {
+                run.iter_mut().for_each(|e| *e *= share);
+            }
         }
         inner *= len;
     }
@@ -42,7 +50,7 @@ pub fn expected_frequencies(observed: &Array) -> Result<Array> {
 /// with Yates' correction for one degree of freedom if `correction`.
 pub fn chi2_contingency(observed: &Array, correction: bool, lambda: f64) -> Result<Contingency> {
     let shape = observed.shape().to_vec();
-    let mut data = load::<f64>(observed, &shape)?;
+    let mut data = lend::<f64>(observed, &shape)?;
     if data.iter().any(|&v| v < 0.0) {
         return Err(Error::Value(
             "All values in `observed` must be nonnegative.".into(),
@@ -52,7 +60,7 @@ pub fn chi2_contingency(observed: &Array, correction: bool, lambda: f64) -> Resu
         return Err(Error::Value("No data; `observed` has size 0.".into()));
     }
     let expected = expected_frequencies(observed)?;
-    let values = load::<f64>(&expected, &shape)?;
+    let values = lend::<f64>(&expected, &shape)?;
     if let Some(at) = values.iter().position(|&e| e == 0.0) {
         let mut index = vec![0; shape.len()];
         let mut left = at;
@@ -70,7 +78,7 @@ pub fn chi2_contingency(observed: &Array, correction: bool, lambda: f64) -> Resu
         (0.0, 1.0)
     } else {
         if dof == 1 && correction {
-            for (o, &e) in data.iter_mut().zip(&values) {
+            for (o, &e) in data.to_mut().iter_mut().zip(&*values) {
                 let diff = e - *o;
                 if diff != 0.0 {
                     *o += diff.abs().min(0.5) * diff.signum();

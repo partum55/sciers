@@ -7,23 +7,32 @@ use faer::c64;
 use super::elementary::continued_fraction;
 use super::gamma::{EULER, poly, rgamma};
 
-/// The arithmetic-geometric mean of 1 and `b`, and the sum of `2^(n - 1) c(n)^2` over its steps,
-/// where `c(0)^2` is `m = 1 - b^2`.
-fn mean(b: f64, m: f64) -> (f64, f64) {
-    let (mut a, mut b) = (1.0, b);
-    let (mut sum, mut power) = (0.5 * m, 1.0);
-    for _ in 0..60 {
-        let c = 0.5 * (a - b);
-        (a, b) = (0.5 * (a + b), (a * b).sqrt());
-        sum += power * c * c;
-        power *= 2.0;
-        if c.abs() <= 1e-17 * a || c.abs() < 1e-9 * a && power * c * c < 1e-17 * sum.abs() {
-            break;
-        }
-    }
-    // One more step, to second order.
-    (0.5 * (a + b), sum)
-}
+// The polynomials of Cephes' `ellpk` and `ellpe` (BSD, Stephen L. Moshier), lowest power first: see
+// `THIRD_PARTY.md`.
+#[rustfmt::skip]
+const ELLIPK_P: [f64; 11] = [
+    1.3862943611198906, 0.09657359028116902, 0.0308851465246712, 0.014938044891680526,
+    0.008790782739527438, 0.006189010336376876, 0.006874896874499499, 0.00985821379021226,
+    0.007974040132204152, 0.002280257240058756, 0.00013798286460627325,
+];
+#[rustfmt::skip]
+const ELLIPK_Q: [f64; 11] = [
+    0.5, 0.12499999999987083, 0.07031249969639575, 0.04882803475709983, 0.037377431417382326,
+    0.030120471522760404, 0.023908960271592488, 0.01548505166497624, 0.005940583037531678,
+    0.0009141847238659173, 2.940789550485985e-05,
+];
+#[rustfmt::skip]
+const ELLIPE_P: [f64; 11] = [
+    1.0, 0.44314718056099084, 0.05680519456178606, 0.021831799601555724, 0.011568843681057412,
+    0.007583952894135147, 0.007773954925167871, 0.010735094905607619, 0.008687868165658896,
+    0.0025088849216360204, 0.0001535525773010133,
+];
+#[rustfmt::skip]
+const ELLIPE_Q: [f64; 10] = [
+    0.2499999999998883, 0.09374999971976443, 0.0585936634471101, 0.04271809265189315,
+    0.03348339048882249, 0.026176974245449364, 0.016886216399331133, 0.006506094899769275,
+    0.0010096279267935672, 3.2795489857648585e-05,
+];
 
 /// The complete elliptic integral of the first kind, of the parameter `m = k^2`.
 pub fn ellipk(m: f64) -> f64 {
@@ -32,37 +41,37 @@ pub fn ellipk(m: f64) -> f64 {
 
 /// [`ellipk`] at `1 - p`, exact near its singularity.
 pub fn ellipkm1(p: f64) -> f64 {
-    if p < 0.0 || p.is_nan() {
-        return f64::NAN;
+    if p <= 1.0 {
+        return if p < 0.0 {
+            f64::NAN
+        } else if p == 0.0 {
+            f64::INFINITY
+        } else {
+            poly(&ELLIPK_P, p) - p.ln() * poly(&ELLIPK_Q, p)
+        };
     }
-    if p == 0.0 {
-        return f64::INFINITY;
+    if p.is_infinite() || p.is_nan() {
+        return 1.0 / p;
     }
-    if p.is_infinite() {
-        return 0.0;
-    }
-    FRAC_PI_2 / mean(p.sqrt(), 1.0 - p).0
+    ellipkm1(1.0 / p) / p.sqrt()
 }
 
 /// The complete elliptic integral of the second kind, of the parameter `m = k^2`.
 pub fn ellipe(m: f64) -> f64 {
-    if m > 1.0 || m.is_nan() {
-        return f64::NAN;
+    let p = 1.0 - m;
+    if p <= 1.0 {
+        return if p < 0.0 {
+            f64::NAN
+        } else if p == 0.0 {
+            1.0
+        } else {
+            poly(&ELLIPE_P, p) - p.ln() * (p * poly(&ELLIPE_Q, p))
+        };
     }
-    if m == 1.0 {
-        return 1.0;
+    if p.is_infinite() || p.is_nan() {
+        return p;
     }
-    if m == f64::NEG_INFINITY {
-        return f64::INFINITY;
-    }
-    if m < 0.5 {
-        let (a, sum) = mean((1.0 - m).sqrt(), m);
-        return FRAC_PI_2 / a * (1.0 - sum);
-    }
-    // From Legendre's relation, without a difference of like numbers.
-    let (a, _) = mean((1.0 - m).sqrt(), m);
-    let (b, sum) = mean(m.sqrt(), 1.0 - m);
-    b + FRAC_PI_2 / a * sum
+    ellipe(1.0 - 1.0 / p) * p.sqrt()
 }
 
 /// The generalized exponential integral of order `n >= 0`, a fraction of which is dropped, for `x >= 0`.
