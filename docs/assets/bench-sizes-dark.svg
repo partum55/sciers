@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 460" width="880" height="460" role="img" aria-label="Speedup of sciers over SciPy by array size" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title>Speedup of sciers over SciPy by array size</title>
+<text x="24" y="32" font-size="18" font-weight="600" fill="#e6edf3">Speedup over SciPy by array size</text>
+<text x="24" y="54" font-size="13" fill="#9198a1">float64, median of repeated runs. Above 1× sciers is faster, below it slower.</text>
+<line x1="70" x2="600" y1="370.0" y2="370.0" stroke="#3d444d" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="374.0" font-size="12" text-anchor="end" fill="#9198a1">1/4×</text>
+<line x1="70" x2="600" y1="312.8" y2="312.8" stroke="#3d444d" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="316.8" font-size="12" text-anchor="end" fill="#9198a1">1/2×</text>
+<line x1="70" x2="600" y1="255.6" y2="255.6" stroke="#656c76" stroke-width="1"/>
+<text x="60" y="259.6" font-size="12" text-anchor="end" fill="#9198a1">1×</text>
+<line x1="70" x2="600" y1="198.4" y2="198.4" stroke="#3d444d" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="202.4" font-size="12" text-anchor="end" fill="#9198a1">2×</text>
+<line x1="70" x2="600" y1="141.2" y2="141.2" stroke="#3d444d" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="145.2" font-size="12" text-anchor="end" fill="#9198a1">4×</text>
+<line x1="70" x2="600" y1="84.0" y2="84.0" stroke="#3d444d" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="60" y="88.0" font-size="12" text-anchor="end" fill="#9198a1">8×</text>
+<text x="70.0" y="392" font-size="12" text-anchor="middle" fill="#9198a1">100</text>
+<text x="202.5" y="392" font-size="12" text-anchor="middle" fill="#9198a1">1k</text>
+<text x="335.0" y="392" font-size="12" text-anchor="middle" fill="#9198a1">10k</text>
+<text x="467.5" y="392" font-size="12" text-anchor="middle" fill="#9198a1">100k</text>
+<text x="600.0" y="392" font-size="12" text-anchor="middle" fill="#9198a1">1M</text>
+<text x="335.0" y="414" font-size="12" text-anchor="middle" fill="#9198a1">elements in the array or matrix</text>
+<path d="M70.0 134.8 L202.5 179.0 L335.0 225.1 L467.5 261.8 L600.0 279.4" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="134.8" r="4" fill="#338ced" stroke="#0d1117" stroke-width="2"><title>linalg.solve(A, b), 100 elements: 4.3×</title></circle>
+<circle cx="202.5" cy="179.0" r="4" fill="#338ced" stroke="#0d1117" stroke-width="2"><title>linalg.solve(A, b), 1,000 elements: 2.5×</title></circle>
+<circle cx="335.0" cy="225.1" r="4" fill="#338ced" stroke="#0d1117" stroke-width="2"><title>linalg.solve(A, b), 10,000 elements: 1.45×</title></circle>
+<circle cx="467.5" cy="261.8" r="4" fill="#338ced" stroke="#0d1117" stroke-width="2"><title>linalg.solve(A, b), 100,000 elements: 0.93×</title></circle>
+<circle cx="600.0" cy="279.4" r="4" fill="#338ced" stroke="#0d1117" stroke-width="2"><title>linalg.solve(A, b), 1,000,000 elements: 0.75×</title></circle>
+<path d="M70.0 223.5 L202.5 240.6 L335.0 265.2 L467.5 242.4 L600.0 240.0" fill="none" stroke="#e76624" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="223.5" r="4" fill="#e76624" stroke="#0d1117" stroke-width="2"><title>fft.fft(x), 100 elements: 1.48×</title></circle>
+<circle cx="202.5" cy="240.6" r="4" fill="#e76624" stroke="#0d1117" stroke-width="2"><title>fft.fft(x), 1,000 elements: 1.20×</title></circle>
+<circle cx="335.0" cy="265.2" r="4" fill="#e76624" stroke="#0d1117" stroke-width="2"><title>fft.fft(x), 10,000 elements: 0.89×</title></circle>
+<circle cx="467.5" cy="242.4" r="4" fill="#e76624" stroke="#0d1117" stroke-width="2"><title>fft.fft(x), 100,000 elements: 1.17×</title></circle>
+<circle cx="600.0" cy="240.0" r="4" fill="#e76624" stroke="#0d1117" stroke-width="2"><title>fft.fft(x), 1,000,000 elements: 1.21×</title></circle>
+<path d="M70.0 227.4 L202.5 222.1 L335.0 226.0 L467.5 225.4 L600.0 231.7" fill="none" stroke="#00a888" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="227.4" r="4" fill="#00a888" stroke="#0d1117" stroke-width="2"><title>ndimage.gaussian_filter(I, 1.5), 100 elements: 1.41×</title></circle>
+<circle cx="202.5" cy="222.1" r="4" fill="#00a888" stroke="#0d1117" stroke-width="2"><title>ndimage.gaussian_filter(I, 1.5), 1,000 elements: 1.50×</title></circle>
+<circle cx="335.0" cy="226.0" r="4" fill="#00a888" stroke="#0d1117" stroke-width="2"><title>ndimage.gaussian_filter(I, 1.5), 10,000 elements: 1.43×</title></circle>
+<circle cx="467.5" cy="225.4" r="4" fill="#00a888" stroke="#0d1117" stroke-width="2"><title>ndimage.gaussian_filter(I, 1.5), 100,000 elements: 1.44×</title></circle>
+<circle cx="600.0" cy="231.7" r="4" fill="#00a888" stroke="#0d1117" stroke-width="2"><title>ndimage.gaussian_filter(I, 1.5), 1,000,000 elements: 1.34×</title></circle>
+<path d="M70.0 316.5 L202.5 300.3 L335.0 309.3 L467.5 228.8 L600.0 167.7" fill="none" stroke="#d28e05" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="316.5" r="4" fill="#d28e05" stroke="#0d1117" stroke-width="2"><title>special.erf(x), 100 elements: 0.48×</title></circle>
+<circle cx="202.5" cy="300.3" r="4" fill="#d28e05" stroke="#0d1117" stroke-width="2"><title>special.erf(x), 1,000 elements: 0.58×</title></circle>
+<circle cx="335.0" cy="309.3" r="4" fill="#d28e05" stroke="#0d1117" stroke-width="2"><title>special.erf(x), 10,000 elements: 0.52×</title></circle>
+<circle cx="467.5" cy="228.8" r="4" fill="#d28e05" stroke="#0d1117" stroke-width="2"><title>special.erf(x), 100,000 elements: 1.38×</title></circle>
+<circle cx="600.0" cy="167.7" r="4" fill="#d28e05" stroke="#0d1117" stroke-width="2"><title>special.erf(x), 1,000,000 elements: 2.9×</title></circle>
+<rect x="614" y="154.7" width="10" height="10" rx="2" fill="#d28e05"/>
+<text x="630" y="163.7" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#e6edf3">special.erf(x)</text>
+<text x="630" y="179.7" font-size="12" fill="#9198a1">2.9× at 1M</text>
+<rect x="614" y="218.7" width="10" height="10" rx="2" fill="#00a888"/>
+<text x="630" y="227.7" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#e6edf3">ndimage.gaussian_filter(I, 1.5)</text>
+<text x="630" y="243.7" font-size="12" fill="#9198a1">1.34× at 1M</text>
+<rect x="614" y="252.7" width="10" height="10" rx="2" fill="#e76624"/>
+<text x="630" y="261.7" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#e6edf3">fft.fft(x)</text>
+<text x="630" y="277.7" font-size="12" fill="#9198a1">1.21× at 1M</text>
+<rect x="614" y="286.7" width="10" height="10" rx="2" fill="#338ced"/>
+<text x="630" y="295.7" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#e6edf3">linalg.solve(A, b)</text>
+<text x="630" y="311.7" font-size="12" fill="#9198a1">0.75× at 1M</text>
+<text x="24" y="446" font-size="11" fill="#9198a1">Intel(R) Xeon(R) Processor @ 2.10GHz, 4 threads (both on all of them, virtual machine) · Python 3.13.18 · SciPy 1.18.1 · sciers 0.5.2 · 2026-12-28</text>
+</svg>

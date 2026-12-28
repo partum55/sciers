@@ -46,3 +46,14 @@ uv pip install pytest-timeout hypothesis
 python tests/scipy_suite.py                            # or some modules: linalg/test_basic optimize/test_zeros
 python tests/scipy_suite.py --progress                 # writes PROGRESS.md
 ```
+
+Benchmarks against SciPy, of the released wheel in a project of its own next to the repository:
+
+```bash
+uv init --bare sciers-bench && cd sciers-bench
+uv add sciers scipy
+uv run python ../sciers/bench/readme.py    # three full runs, about an hour each: writes bench/results.json; add --one-thread to pin all threads
+uv run python ../sciers/bench/charts.py    # redraws docs/assets/bench-*.svg and bench/results.md
+```
+
+`python bench/scipy_speed.py linalg` is the quick look at one module, with a build of your own.

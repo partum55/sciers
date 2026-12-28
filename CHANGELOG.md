@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `bench/readme.py` times sciers against SciPy, over 1,618 calls in 20 modules, each checked against SciPy first, and
+  `bench/charts.py` draws the charts of the README and the tables of `bench/results.md`. On sciers 0.5.2 the geometric mean of
+  6,619 timings is 1.42x SciPy's speed; the [README](https://github.com/partum55/sciers/blob/main/README.md#benchmarks) shows
+  where it is slower.
+
 ## [0.5.2] - 2026-12-28
 
 sciers 0.5.2 is about speed: `special`, distributions, filters, sparse arrays and small calls into BLAS and LAPACK. With
