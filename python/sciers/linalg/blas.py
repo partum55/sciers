@@ -11,8 +11,7 @@ from ._f2py import error
 
 __all__ = ["error", "find_best_blas_type", "get_blas_funcs"]
 
-_ROUTINES = _f2py.routines(_blas.names(), _blas_families, _blas.call, "fblas",
-                          lambda name, narrow: _blas.Quick.blas(name))
+_ROUTINES = _f2py.routines(_blas.names(), _blas_families, _blas.call, "fblas")
 globals().update(_ROUTINES[False])
 
 _ALIAS = {"cnrm2": "scnrm2", "znrm2": "dznrm2", "cdot": "cdotc", "zdot": "zdotc", "cger": "cgerc", "zger": "zgerc",

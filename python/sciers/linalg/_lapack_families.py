@@ -1009,15 +1009,20 @@ def hfrk(f, n, k, alpha, a, beta, c, transr="N", uplo="U", trans="N", overwrite_
     return f.run([n, k, transr, uplo, trans], [alpha, beta], [a, c])
 
 
+def _arithmetic(dtype, digits, least):
+    info = _nm.finfo(dtype)
+    eps, tiny = float(info.eps) / 2, float(info.tiny)
+    return {"e": eps, "s": tiny, "b": 2.0, "p": 2 * eps, "n": float(digits), "r": 1.0, "m": float(least), "u": tiny,
+            "l": float(3 - least), "o": float(info.max)}
+
+
+_ARITHMETIC = {"s": _arithmetic("float32", 24, -125), "d": _arithmetic("float64", 53, -1021)}
+
+
 def lamch(f, cmach):
     """A number that describes the arithmetic, by its letter: ``e`` for the rounding error, ``s`` for the least number whose
     reciprocal is finite, ``p`` for the distance from 1 to the next number, and so on; 0 for other letters."""
-    info = _nm.finfo(f.dtype)
-    eps, tiny = float(info.eps) / 2, float(info.tiny)
-    digits, least = (24, -125) if f.typecode == "s" else (53, -1021)
-    numbers = {"e": eps, "s": tiny, "b": 2.0, "p": 2 * eps, "n": float(digits), "r": 1.0, "m": float(least), "u": tiny,
-               "l": float(3 - least), "o": float(info.max)}
-    return numbers.get(f.letter("cmach", cmach), 0.0)
+    return _ARITHMETIC[f.typecode].get(f.letter("cmach", cmach), 0.0)
 
 
 def langb(f, norm, kl, ku, ab, ldab=None):

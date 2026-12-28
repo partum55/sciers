@@ -77,8 +77,8 @@ pub fn gemm<T: Element>(
     c: &mut [T],
 ) {
     let (fa, fb) = (T::faer(a.data), T::faer(b.data));
-    let (fa, conj_a) = with_op(op_a, MatRef::from_column_major_slice(&fa, a.rows, a.cols));
-    let (fb, conj_b) = with_op(op_b, MatRef::from_column_major_slice(&fb, b.rows, b.cols));
+    let (fa, conj_a) = with_op(op_a, MatRef::from_column_major_slice(fa, a.rows, a.cols));
+    let (fb, conj_b) = with_op(op_b, MatRef::from_column_major_slice(fb, b.rows, b.cols));
     let (m, n, k) = (fa.nrows(), fb.ncols(), fa.ncols());
     assert!(
         fb.nrows() == k && c.len() == m * n,
@@ -259,8 +259,8 @@ fn rank_k<T: Element>(
     }
     let second = b.unwrap_or(a);
     let (fa, fb) = (T::faer(a.data), T::faer(second.data));
-    let fa = MatRef::from_column_major_slice(&fa, a.rows, a.cols);
-    let fb = MatRef::from_column_major_slice(&fb, a.rows, a.cols);
+    let fa = MatRef::from_column_major_slice(fa, a.rows, a.cols);
+    let fb = MatRef::from_column_major_slice(fb, a.rows, a.cols);
     let shape = if lower {
         triangular::BlockStructure::TriangularLower
     } else {
@@ -447,7 +447,7 @@ fn by_triangle<T: Element>(
         return;
     }
     let fa = T::faer(a.data);
-    let fa = MatRef::from_column_major_slice(&fa, a.rows, a.cols).submatrix(0, 0, n, n);
+    let fa = MatRef::from_column_major_slice(fa, a.rows, a.cols).submatrix(0, 0, n, n);
     let (fa, conj) = with_op(part.op, fa);
     let mut shape = match (part.lower, part.unit) {
         (true, false) => Shape::TriangularLower,

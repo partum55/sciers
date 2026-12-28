@@ -1,9 +1,9 @@
 //! The four element types of BLAS, and the way to faer's.
 
-use std::borrow::Cow;
 use std::fmt::Debug;
 use std::ops::{Add, AddAssign, Mul, Neg, Sub};
 
+use faer::traits::pulp::bytemuck;
 use numers::Complex;
 use numers::dtype::Item;
 
@@ -48,9 +48,9 @@ pub trait Element:
     fn conj(self) -> Self;
     /// `self / d`, without overflow on the way.
     fn over(self, d: Self) -> Self;
-    /// The numbers of faer, without a copy where they are the same.
+    /// The same memory as numbers of faer.
     #[doc(hidden)]
-    fn faer(x: &[Self]) -> Cow<'_, [Self::Faer]>;
+    fn faer(x: &[Self]) -> &[Self::Faer];
     /// `f` on the numbers of faer, which it changes.
     #[doc(hidden)]
     fn with_faer<R>(x: &mut [Self], f: impl FnOnce(&mut [Self::Faer]) -> R) -> R;
@@ -87,8 +87,8 @@ macro_rules! real {
             fn over(self, d: Self) -> Self {
                 self / d
             }
-            fn faer(x: &[Self]) -> Cow<'_, [$t]> {
-                Cow::Borrowed(x)
+            fn faer(x: &[Self]) -> &[$t] {
+                x
             }
             fn with_faer<R>(x: &mut [Self], f: impl FnOnce(&mut [$t]) -> R) -> R {
                 f(x)
@@ -129,14 +129,11 @@ macro_rules! complex {
             fn over(self, d: Self) -> Self {
                 <$faer>::of(self).over(<$faer>::of(d)).item()
             }
-            fn faer(x: &[Self]) -> Cow<'_, [$faer]> {
-                x.iter().map(|&x| <$faer>::of(x)).collect()
+            fn faer(x: &[Self]) -> &[$faer] {
+                bytemuck::cast_slice(x)
             }
             fn with_faer<R>(x: &mut [Self], f: impl FnOnce(&mut [$faer]) -> R) -> R {
-                let mut y = Self::faer(x).into_owned();
-                let r = f(&mut y);
-                x.iter_mut().zip(y).for_each(|(x, y)| *x = y.item());
-                r
+                f(bytemuck::cast_slice_mut(x))
             }
         }
     )*};

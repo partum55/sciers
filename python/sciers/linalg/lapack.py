@@ -21,7 +21,7 @@ def _names():
     yield from (("slamch", "lamch", "s"), ("dlamch", "lamch", "d"))
 
 
-_ROUTINES = _f2py.routines(_names(), _lapack_families, _lapack.call, "flapack", _blas.Quick.lapack)
+_ROUTINES = _f2py.routines(_names(), _lapack_families, _lapack.call, "flapack")
 globals().update(_ROUTINES[False])
 
 _ALIAS = {f"{t}or{name}": f"{t}un{name}" for t in "cz"
