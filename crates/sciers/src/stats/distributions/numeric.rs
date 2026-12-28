@@ -1602,30 +1602,18 @@ impl VonMises {
     /// The probability between `-pi` and `x`, for `x` from `-pi` to 0.
     fn left(&self, x: f64) -> f64 {
         let kappa = self.kappa;
-        // Beyond `reach` from 0 the density is below `exp(-45)` of its largest value.
-        let reach = if kappa > 25.0 {
-            (1.0 - 45.0 / kappa).acos()
-        } else {
-            PI
-        };
-        let width = 1.0 / (1.0 + kappa.sqrt());
-        let low = if x > -reach {
-            -reach
-        } else {
-            (x - width).max(-PI)
-        };
+        // Below `low` the density is less than `exp(-40)` of that at `x`.
+        let low = -2.0
+            * ((x / 2.0).sin().powi(2) + 20.0 / kappa)
+                .sqrt()
+                .min(1.0)
+                .asin();
         let density = |t: f64| (-2.0 * kappa * (t / 2.0).sin().powi(2)).exp();
-        let step = (x - low) / 8.0;
-        let sum: f64 = (0..8)
-            .map(|i| {
-                panel(
-                    &density,
-                    low + step * f64::from(i),
-                    low + step * f64::from(i + 1),
-                )
-            })
-            .sum();
-        sum / self.scale()
+        // Panels of little more than a standard deviation.
+        let count = ((x - low) * kappa.sqrt().max(1.0) / 1.2)
+            .ceil()
+            .clamp(2.0, 8.0);
+        panels(|t| density(low + t), x - low, count as u32) / self.scale()
     }
 }
 

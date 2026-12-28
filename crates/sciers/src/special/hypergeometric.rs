@@ -124,12 +124,17 @@ const SMALL: f64 = 1e-4;
 
 /// The series `sum_k prod (num)_k / prod (den)_k * z^k / k!`. It ends where a factor of `num`
 /// is 0; a factor of `den` must not be 0 before that.
-
 fn series<const N: usize, const M: usize>(num: &[f64; N], den: &[f64; M], z: c64) -> Value {
     if z.im == 0.0 {
-        fused(#[inline(always)] || sum_series::<false>(num, den, z))
+        fused(
+            #[inline(always)]
+            || sum_series::<false>(num, den, z),
+        )
     } else {
-        fused(#[inline(always)] || sum_series::<true>(num, den, z))
+        fused(
+            #[inline(always)]
+            || sum_series::<true>(num, den, z),
+        )
     }
 }
 
@@ -154,6 +159,8 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
         .map(|&v| -v)
         .filter(|&v| v <= 1e4)
         .fold(0.0, f64::max);
+    // Whether `z` times the factors could leave the range of floats.
+    let far = num.iter().fold(z.re.abs(), |m, a| m * (a.abs() + 1e4)) > 1e280;
     for step in 0..TERMS {
         let k = step as f64;
         let mut factors = num.iter().map(|&a| two_sum(a, k));
@@ -175,7 +182,10 @@ fn sum_series<const COMPLEX: bool>(num: &[f64], den: &[f64], z: c64) -> Value {
             );
             sum_im = gather(sum_im, im);
         } else {
-            re = re.loose_mul(up.times(z.re).div(down));
+            re = re.loose_mul(match far {
+                true => up.div(down).times(z.re),
+                false => up.times(z.re).div(down),
+            });
         }
         sum_re = gather(sum_re, re);
         if step % STEPS == STEPS - 1 {
@@ -794,6 +804,13 @@ pub fn chyp2f1(a: f64, b: f64, c: f64, z: c64) -> c64 {
     }
     if best.1 > 1e-13 && (real(1.0) - z).norm() <= 0.75 && !whole(c - a - b) {
         let found = hyp2f1_around_one(a, b, c, z);
+        if found.1 < best.1 {
+            best = found;
+        }
+    }
+    // Slow, but with all its digits where the two terms about 1 cancel.
+    if best.1 > 1e-14 && (0.75..0.97).contains(&z.norm()) {
+        let found = hyp2f1_series(a, b, c, z);
         if found.1 < best.1 {
             best = found;
         }

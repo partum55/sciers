@@ -3,6 +3,8 @@
 Where SciPy is inexact or wrong the values are those of mpmath, and the note says which.
 """
 
+import math
+
 import numers as nm
 import numpy as np
 import pytest
@@ -348,3 +350,26 @@ def test_eval_of_a_huge_degree_ends(degree):
                   so.eval_chebyu(degree, 0.5), so.eval_hermite(degree, 0.5), so.eval_genlaguerre(degree, 1, 0.5),
                   so.eval_gegenbauer(degree, 1, 0.5), so.eval_laguerre(degree, 0.5)):
         assert np.isnan(value)
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 9, 16, 33, 150])
+def test_points_are_exact_for_polynomials(n):
+    x, w = (np.asarray(v) for v in so.roots_legendre(n))
+    np.testing.assert_array_equal(x, -x[::-1])
+    np.testing.assert_array_equal(w, w[::-1])
+    for k in range(0, 2 * n, 2):
+        assert (w * x**k).sum() == pytest.approx(2 / (k + 1), rel=1e-12)
+    x, w = (np.asarray(v) for v in so.roots_hermite(n))
+    for k in range(0, min(2 * n, 12), 2):
+        assert (w * x**k).sum() == pytest.approx(math.gamma((k + 1) / 2), rel=1e-12)
+    x, w = (np.asarray(v) for v in so.roots_jacobi(n, 0.5, 1.5))
+    assert (w * x).sum() == pytest.approx(math.pi / 8, rel=1e-12)
+
+
+def test_hyp2f1_where_terms_cancel():
+    # mpmath's. The two terms of the formula about 1 cancel.
+    assert float(so.hyp2f1(6.3627, 3.7559, 11.028, 0.82726)) == pytest.approx(19.342772460911664, rel=2e-14)
+
+
+def test_hyp2f1_of_vast_numbers():
+    assert float(so.hyp2f1(-3.0, 2e300, 1e300, -5e9)) == pytest.approx(1.0000000003e30, rel=1e-14)

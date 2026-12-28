@@ -115,8 +115,8 @@ pub use kelvin::{bei, beip, ber, berp, kei, keip, kelvin, ker, kerp};
 pub use kolmogorov::{kolmogi, kolmogorov, owens_t, smirnov, smirnovi, tklmbda};
 pub(crate) use kolmogorov::{kolmogorov_density, kolmogorov_pair, smirnov_density};
 pub use legendre::{
-    Jet, Number, assoc_legendre_p, legendre_p, legendre_p_value, legendre_q, lpmv, lqmn, sph_harm_y,
-    sph_legendre_p,
+    Jet, Number, assoc_legendre_p, legendre_p, legendre_p_value, legendre_q, lpmv, lqmn,
+    sph_harm_y, sph_legendre_p,
 };
 pub use mathieu::{
     mathieu_a, mathieu_b, mathieu_cem, mathieu_coef, mathieu_modcem1, mathieu_modcem2,

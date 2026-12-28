@@ -4,7 +4,7 @@
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use numers::{Array, Error, Result, broadcast_shapes};
+use numers::{Array, DType, Error, Result, broadcast_shapes};
 
 use crate::field::load;
 use crate::par;
@@ -72,6 +72,12 @@ pub struct Reduced {
     pub flags: u8,
 }
 
+/// Whether a NaN is among the values.
+fn any_nan(x: &[f64]) -> bool {
+    let block = |x: &[f64]| x.iter().fold(false, |any, v| any | v.is_nan());
+    x.chunks(1024).any(block)
+}
+
 fn product(shape: &[usize]) -> Result<usize> {
     shape
         .iter()
@@ -108,13 +114,16 @@ enum Values {
 impl Values {
     /// Of `a`, broadcast to `shape`.
     fn new(a: &Array, shape: &[usize]) -> Result<Self> {
-        if a.shape() == shape && a.as_slice::<f64>().is_some() {
-            return Ok(Values::Held(a.clone()));
-        }
         // An error, and not the end of the process, if there is no memory.
         Vec::<f64>::new()
             .try_reserve_exact(product(shape)?)
             .map_err(|_| too_large())?;
+        if a.shape() == shape {
+            let a = a.astype(DType::F64)?;
+            if a.as_slice::<f64>().is_some() {
+                return Ok(Values::Held(a));
+            }
+        }
         load::<f64>(a, shape).map(Values::Own)
     }
 }
@@ -294,7 +303,7 @@ fn one(
         .collect();
     let masked = |l: &Lanes, j: usize| l.mask.as_ref().is_some_and(|m| m[i * l.len + j] != 0.0);
     let has_mask = lanes.iter().any(|l| l.mask.is_some());
-    let has_nan = slices.iter().any(|x| x.iter().any(|v| v.is_nan()));
+    let has_nan = slices.iter().any(|x| any_nan(x));
     if has_nan && nan != NanPolicy::Omit && statistic.propagates() && !has_mask {
         out.fill(f64::NAN);
         return 0;
@@ -314,7 +323,7 @@ fn one(
             kept.push(keep.map(|j| slices[k][j]).collect());
         }
         slices = kept.iter().map(Vec::as_slice).collect();
-        if !omit && statistic.propagates() && slices.iter().any(|x| x.iter().any(|v| v.is_nan())) {
+        if !omit && statistic.propagates() && slices.iter().any(|x| any_nan(x)) {
             out.fill(f64::NAN);
             return 0;
         }

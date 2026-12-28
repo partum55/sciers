@@ -50,8 +50,8 @@ pub fn ellipkm1(p: f64) -> f64 {
             poly(&ELLIPK_P, p) - p.ln() * poly(&ELLIPK_Q, p)
         };
     }
-    if p.is_infinite() {
-        return 0.0;
+    if p.is_infinite() || p.is_nan() {
+        return 1.0 / p;
     }
     ellipkm1(1.0 / p) / p.sqrt()
 }
@@ -68,7 +68,7 @@ pub fn ellipe(m: f64) -> f64 {
             poly(&ELLIPE_P, p) - p.ln() * (p * poly(&ELLIPE_Q, p))
         };
     }
-    if p.is_infinite() {
+    if p.is_infinite() || p.is_nan() {
         return p;
     }
     ellipe(1.0 - 1.0 / p) * p.sqrt()

@@ -29,7 +29,7 @@ fn weight(j: f64, s: f64, mu: f64) -> f64 {
 
 /// How far from the largest term, near the `m`th, a term can still count.
 fn width(m: f64) -> f64 {
-    10.0 * m.sqrt() + 30.0
+    10.0 * m.sqrt() + 12.0
 }
 
 /// The sum over `j >= 0` of `mu^(j + s) exp(-mu) / gamma(j + s + 1)` times `F(j)`, for `F`

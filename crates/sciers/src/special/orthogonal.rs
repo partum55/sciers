@@ -17,7 +17,7 @@ const LONGEST: f64 = 1e7;
 fn recur(n: f64, start: [f64; 2], step: impl Fn(f64) -> [f64; 2]) -> f64 {
     if n.is_nan()
         || !(0.0..=LONGEST).contains(&n)
-        || n != n.floor()
+        || fraction(n)
         || start.iter().any(|x| x.is_nan())
     {
         return f64::NAN;
@@ -41,7 +41,8 @@ fn recur(n: f64, start: [f64; 2], step: impl Fn(f64) -> [f64; 2]) -> f64 {
 /// Whether a degree has a fraction, where the functions are not polynomials and are those of
 /// the hypergeometric functions, DLMF 14.3.1, 15.9 and 13.6.19.
 fn fraction(n: f64) -> bool {
-    n.is_finite() && n != n.floor()
+    // Without `floor`, which is a call for the oldest processors.
+    n.abs() < 1e16 && n as i64 as f64 != n
 }
 
 /// The polynomial of Legendre.

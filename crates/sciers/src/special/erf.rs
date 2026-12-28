@@ -65,15 +65,6 @@ pub(super) fn exp_neg_square(x: f64) -> f64 {
     (-z * z).exp() * (-(x - z) * (x + z)).exp()
 }
 
-/// `exp(-x^2 / 2)`, likewise.
-pub(super) fn exp_neg_half_square(x: f64) -> f64 {
-    if x.abs() > 1e3 {
-        return 0.0;
-    }
-    let z = leading(x);
-    (-0.5 * z * z).exp() * (-0.5 * (x - z) * (x + z)).exp()
-}
-
 /// `(erf(x) - x) / x` for `|x| < 0.84375`.
 fn erf_near(x: f64) -> f64 {
     let z = x * x;

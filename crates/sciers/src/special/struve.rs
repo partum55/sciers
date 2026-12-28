@@ -71,7 +71,10 @@ fn asymptotic(v: f64, z: f64, is_h: bool) -> (f64, f64) {
 }
 
 fn power_series(v: f64, z: f64, is_h: bool) -> (f64, f64) {
-    fused(#[inline(always)] || power_sum(v, z, is_h))
+    fused(
+        #[inline(always)]
+        || power_sum(v, z, is_h),
+    )
 }
 
 #[inline(always)]
