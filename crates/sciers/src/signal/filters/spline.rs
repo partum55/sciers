@@ -4,6 +4,7 @@ use numers::{Array, DType, Order, Result};
 
 use super::{real, value, vector};
 use crate::field::{Field, load, store, with_field, work_dtype};
+use crate::signal::exp;
 
 /// The index within `0..n` of `i` in a signal mirrored about the edges of its end elements.
 fn mirrored(i: isize, n: usize) -> usize {
@@ -430,9 +431,7 @@ pub fn spline_eval(cj: &Array, newx: &Array, dx: f64, x0: f64, cubic: bool) -> R
 pub fn gauss_spline(x: &Array, n: usize) -> Result<Array> {
     let variance = (n + 1) as f64 / 12.0;
     let scale = (2.0 * std::f64::consts::PI * variance).sqrt().recip();
-    let y = real(x)?
-        .into_iter()
-        .map(|x| scale * (-x * x / 2.0 / variance).exp())
-        .collect();
-    Ok(vector(y)?.reshape(x.shape()).expect("as many elements"))
+    let powers = real(x)?.into_iter().map(|x| -x * x / 2.0 / variance);
+    let y = exp(powers.collect())?.into_iter().map(|y| scale * y);
+    Ok((vector(y.collect())?.reshape(x.shape())).expect("as many elements"))
 }

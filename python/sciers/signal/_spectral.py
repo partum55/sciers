@@ -48,11 +48,11 @@ def _peaks(peaks, size):
         raise TypeError("cannot safely cast `peaks` to dtype('intp')")
     if peaks.ndim != 1:
         raise ValueError("`peaks` must be a 1-D array")
-    peaks = peaks.tolist()
-    for peak in peaks:
-        if not 0 <= peak < size:
-            raise ValueError(f"peak {int(peak)} is not a valid index for `x`")
-    return [int(peak) for peak in peaks]
+    peaks = peaks.astype(_nm.int64, copy=False)
+    if peaks.size and not 0 <= peaks.min() <= peaks.max() < size:
+        peak = next(peak for peak in peaks.tolist() if not 0 <= peak < size)
+        raise ValueError(f"peak {peak} is not a valid index for `x`")
+    return peaks
 
 
 def _wlen(wlen):
@@ -69,7 +69,7 @@ def peak_prominences(x, peaks, wlen=None):
     """The prominences of the peaks of ``x``, and their left and right bases."""
     x = _samples(x)
     out = _signal.peak_prominences(x, _peaks(peaks, x.size), _wlen(wlen))
-    _warn(zero_prominence=0 in out[0].tolist())
+    _warn(zero_prominence=bool((out[0] == 0).any()))
     return out
 
 
@@ -84,11 +84,11 @@ def peak_widths(x, peaks, rel_height=0.5, prominence_data=None, wlen=None):
     prominences, left, right = prominence_data
     if prominences is None or left is None or right is None:
         raise TypeError("prominence_data must not be None")
-    data = [_nm.asarray(v).tolist() for v in (prominences, left, right)]
-    if any(i < 0 for side in data[1:] for i in side):
+    data = [_nm.asarray(v) for v in (prominences, left, right)]
+    if any(side.size and side.min() < 0 for side in data[1:]):
         raise ValueError("prominence data is invalid for peak: a base is negative")
     out = _signal.peak_widths(x, peaks, float(rel_height), tuple(data), None)
-    _warn(zero_width=0 in out[0].tolist())
+    _warn(zero_width=bool((out[0] == 0).any()))
     return out
 
 

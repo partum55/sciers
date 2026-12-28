@@ -17,6 +17,7 @@ use numers::fft::{Norm, fft, irfft, rfft};
 use numers::{Array, Complex, DType, Error, Result};
 
 use crate::fft::next_fast_len;
+use crate::signal::exp;
 use crate::special::i0;
 
 /// A window and its parameters.
@@ -213,7 +214,7 @@ fn values(window: &Window, m: usize, sym: bool) -> Result<Vec<f64>> {
             let x = (i - mid) / mid;
             i0(beta * (1.0 - x * x).sqrt()) / i0(beta)
         }),
-        Window::Gaussian(std) => each(&|i| (-(i - mid).powi(2) / (2.0 * std * std)).exp()),
+        Window::Gaussian(std) => exp(each(&|i| -(i - mid).powi(2) / (2.0 * std * std)))?,
         Window::GeneralGaussian { p, sig } => {
             each(&|i| (-0.5 * ((i - mid) / sig).abs().powf(2.0 * p)).exp())
         }

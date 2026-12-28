@@ -8,6 +8,7 @@ use numers::{Array, DType, Error, Result};
 
 use super::reals;
 use crate::field::{load, store, work_dtype};
+use crate::signal::exp;
 
 /// How the frequency of a [`chirp`] goes from `f0` to `f1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,7 +163,7 @@ fn decay(fc: f64, bw: f64, bwr: f64) -> Result<f64> {
 pub fn gausspulse(t: &Array, fc: f64, bw: f64, bwr: f64) -> Result<(Array, Array, Array)> {
     let a = decay(fc, bw, bwr)?;
     let time = reals(t)?;
-    let envelope: Vec<f64> = time.iter().map(|t| (-a * t * t).exp()).collect();
+    let envelope = exp(time.iter().map(|t| -a * t * t).collect())?;
     let part = |wave: fn(f64) -> f64| {
         let v = envelope.iter().zip(&time);
         store::<f64>(

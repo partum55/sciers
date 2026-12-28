@@ -81,13 +81,17 @@ fn find_peaks<'py>(
     ))
 }
 
+/// The indices of an array, negative ones as too large ones, which the checks refuse.
+fn places(a: &Arg) -> Vec<usize> {
+    let a = a.0.to_vec::<i64>().unwrap_or_default();
+    (a.into_iter()
+        .map(|i| usize::try_from(i).unwrap_or(usize::MAX)))
+    .collect()
+}
+
 #[pyfunction]
-fn peak_prominences<'py>(
-    py: Python<'py>,
-    x: Arg,
-    peaks: Vec<usize>,
-    wlen: Option<usize>,
-) -> Three<'py> {
+fn peak_prominences<'py>(py: Python<'py>, x: Arg, peaks: Arg, wlen: Option<usize>) -> Three<'py> {
+    let peaks = places(&peaks);
     let (p, left, right) = run(py, || signal::peak_prominences(&x.0, &peaks, wlen))?;
     Ok((
         to_python(py, p)?,
@@ -100,11 +104,16 @@ fn peak_prominences<'py>(
 fn peak_widths<'py>(
     py: Python<'py>,
     x: Arg,
-    peaks: Vec<usize>,
+    peaks: Arg,
     rel_height: f64,
-    data: Option<(Vec<f64>, Vec<usize>, Vec<usize>)>,
+    data: Option<(Arg, Arg, Arg)>,
     wlen: Option<usize>,
 ) -> Four<'py> {
+    let peaks = places(&peaks);
+    let data = data.map(|(p, left, right)| {
+        let p = p.0.to_vec::<f64>().unwrap_or_default();
+        (p, places(&left), places(&right))
+    });
     let data = data
         .as_ref()
         .map(|d| (d.0.as_slice(), d.1.as_slice(), d.2.as_slice()));

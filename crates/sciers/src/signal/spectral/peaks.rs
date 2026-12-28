@@ -62,6 +62,21 @@ type Prominences = (Vec<f64>, Vec<usize>, Vec<usize>);
 /// Widths, the heights at which they are taken, and where these cross the signal.
 type Widths = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>);
 
+/// The lowest sample, and its place, before one is above the first or NaN.
+fn lowest<'a>(mut side: impl Iterator<Item = &'a f64>) -> (f64, usize) {
+    let &top = side.next().expect("the peak");
+    let (mut min, mut at) = (top, 0);
+    for (i, &x) in side.enumerate() {
+        if x.partial_cmp(&top).is_none_or(|o| o.is_gt()) {
+            break;
+        }
+        if x < min {
+            (min, at) = (x, i + 1);
+        }
+    }
+    (min, at)
+}
+
 fn prominences(x: &[f64], peaks: &[usize], wlen: Option<usize>) -> Result<Prominences> {
     let mut out: Prominences = Default::default();
     for &peak in peaks {
@@ -76,21 +91,9 @@ fn prominences(x: &[f64], peaks: &[usize], wlen: Option<usize>) -> Result<Promin
             high = peak.saturating_add(half).min(high);
         }
         // The lowest sample on each side before the signal rises above the peak.
-        let base = |side: &mut dyn Iterator<Item = usize>| {
-            let (mut min, mut at) = (x[peak], peak);
-            for i in side {
-                // Also stops at a NaN.
-                if !matches!(x[i].partial_cmp(&x[peak]), Some(o) if o.is_le()) {
-                    break;
-                }
-                if x[i] < min {
-                    (min, at) = (x[i], i);
-                }
-            }
-            (min, at)
-        };
-        let (left, left_at) = base(&mut (low..=peak).rev());
-        let (right, right_at) = base(&mut (peak..=high));
+        let (left, left_at) = lowest(x[..=peak][low..].iter().rev());
+        let (right, right_at) = lowest(x[peak..=high].iter());
+        let (left_at, right_at) = (peak - left_at, peak + right_at);
         out.0.push(x[peak] - left.max(right));
         out.1.push(left_at);
         out.2.push(right_at);
