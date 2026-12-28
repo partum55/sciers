@@ -278,3 +278,17 @@ def test_square_form(n):
         assert square.dtype == v.dtype
         np.testing.assert_array_equal(np.asarray(square), spd.squareform(v))
         np.testing.assert_array_equal(np.asarray(sd.squareform(square)), v)
+
+
+@pytest.mark.parametrize("metric", ["braycurtis", "canberra", "chebyshev", "hamming", "jaccard", "cityblock", "euclidean"])
+@pytest.mark.parametrize("rows", range(1, 10))
+def test_special_values_in_rows_taken_together(metric, rows):
+    """Rows are taken four at a time; with weights of one, each pair goes alone and must give the same."""
+    a = RNG.choice([0.0, 0.0, -0.0, 1.0, -1.5, np.inf, -np.inf, np.nan], (7, 3), p=[0.3, 0.2, 0.1, 0.2, 0.1, 0.04, 0.03, 0.03])
+    b = RNG.choice([0.0, 1.0, -1.0, np.inf, np.nan], (rows, 3), p=[0.6, 0.2, 0.1, 0.05, 0.05])
+    a[0], b[-1] = 0.0, 0.0  # 0 / 0
+    one = np.ones(3)
+    np.testing.assert_array_equal(np.asarray(sd.cdist(a, b, metric)), np.asarray(sd.cdist(a, b, metric, w=one)))
+    np.testing.assert_array_equal(np.asarray(sd.pdist(b, metric)), np.asarray(sd.pdist(b, metric, w=one)))
+    finite, c = np.nan_to_num(a, posinf=3.0, neginf=-3.0), np.nan_to_num(b, posinf=3.0)
+    close(sd.cdist(finite, c, metric), spd.cdist(finite, c, metric))
