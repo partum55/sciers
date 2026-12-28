@@ -176,12 +176,11 @@ pub(crate) fn solve_tridiagonal<T: Field>(
     mut x: MatMut<'_, T>,
 ) -> Result<(), Failure> {
     let n = d.len();
-    let size = |x: T| x.re().abs() + x.im().abs();
     // The factors, and what the rows that change places fill in instead of what is below.
     let mut steps = Vec::with_capacity(n);
     above[n - 1] = T::zero();
     for i in 0..n - 1 {
-        let swap = size(d[i]) < size(below[i]);
+        let swap = d[i].modulus() < below[i].modulus();
         if swap {
             (d[i], below[i]) = (below[i], d[i]);
             (above[i], d[i + 1]) = (d[i + 1], above[i]);
