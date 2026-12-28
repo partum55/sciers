@@ -289,7 +289,9 @@ pub fn helmert(n: usize, full: bool) -> Result<Array> {
 
 /// `scipy.linalg.hilbert`: the matrix of `1 / (1 + i + j)`.
 pub fn hilbert(n: usize) -> Result<Array> {
-    real(n, n, |i, j| 1.0 / (1 + i + j) as f64)
+    let values: Vec<f64> = (1..2 * n).map(|i| 1.0 / i as f64).collect();
+    let len = values.len();
+    windows(&Array::from_vec(values, &[len])?, n, n, false)
 }
 
 /// `scipy.linalg.invhilbert`: the inverse of the [`hilbert`] matrix, in `int64` if `exact`,
