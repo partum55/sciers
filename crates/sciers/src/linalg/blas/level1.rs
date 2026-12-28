@@ -84,12 +84,18 @@ fn total<T: Element, S: Element>(x: &[T], y: &[T], f: impl Fn(&[T], &[T]) -> S +
     parts.into_iter().fold(S::ZERO, |a, b| a + b)
 }
 
-/// Writes `f(x[i], y[i])` to `out[i]`.
-pub(super) fn map<T: Element>(x: &[T], y: &[T], out: &mut [T], f: impl Fn(T, T) -> T + Sync) {
-    let part = |out: &mut [T], x: &[T], y: &[T]| {
+/// Writes `f(x[i], y[i])` to `out[i]`. `f` has to hold its numbers and not borrow them: the compiler makes no
+/// vectors of a loop that may write to them.
+pub(super) fn map<T: Element>(
+    x: &[T],
+    y: &[T],
+    out: &mut [T],
+    f: impl Fn(T, T) -> T + Sync + Copy + 'static,
+) {
+    let part = move |out: &mut [T], x: &[T], y: &[T]| {
         simd(
             #[inline(always)]
-            || {
+            move || {
                 for ((out, &x), &y) in out.iter_mut().zip(x).zip(y) {
                     *out = f(x, y);
                 }

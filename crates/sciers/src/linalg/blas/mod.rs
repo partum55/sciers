@@ -547,8 +547,10 @@ fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Vec<Value>> {
             // As in the reference BLAS, nothing happens if the increment is negative.
             let at = Steps::new(if incx < 0 { 0 } else { n }, offx, incx);
             vec![args.replace(0, at, |x, out| match family {
-                "scal" => level1::map(x, x, out, |x, _| a * x),
-                _ => level1::map(x, x, out, |x, _| T::new(a.re() * x.re(), a.re() * x.im())),
+                "scal" => level1::map(x, x, out, move |x, _| a * x),
+                _ => level1::map(x, x, out, move |x, _| {
+                    T::new(a.re() * x.re(), a.re() * x.im())
+                }),
             })?]
         }
         "copy" | "axpy" => {
@@ -560,7 +562,7 @@ fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Vec<Value>> {
             let [a] = args.scalars::<T, 1>()?;
             vec![args.replace(1, at_y, |y, out| match a == T::ZERO {
                 true => out.copy_from_slice(y),
-                false => level1::map(&x, y, out, |x, y| y + a * x),
+                false => level1::map(&x, y, out, move |x, y| y + a * x),
             })?]
         }
         "dot" | "dotc" => {
