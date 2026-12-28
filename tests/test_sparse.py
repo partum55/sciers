@@ -252,3 +252,45 @@ def test_real_by_complex_division_keeps_the_imaginary_part():
     b = ss.csr_array(nm.asarray([[1j, 1], [0, 3]]))
     q = np.asarray((a / b).tolist())
     assert q[0, 0] == -1j and q[1, 1] == 1 and np.isnan(q[1, 0])
+
+
+@pytest.mark.parametrize("index", [np.int32, np.int64])
+@pytest.mark.parametrize("dtype", ["f8", "f4", "c16", "i8", "?"])
+def test_large_kernels(index, dtype):
+    """The quick ways of the kernels: sorted rows, rows in any order with repeated entries, and threads."""
+    def make(m, n, count):
+        parts = (RNG.integers(-3, 9, count) + (1j if dtype == "c16" else 0)).astype(dtype)
+        return parts, (RNG.integers(0, m, count).astype(index), RNG.integers(0, n, count).astype(index))
+
+    m, n = 700, 900
+    (d, ij), (e, kl) = make(m, n, 200_000), make(m, n, 3000)
+    ours = [ss.coo_array((nm.asarray(v), tuple(map(nm.asarray, at))), shape=(m, n)) for v, at in ((d, ij), (e, kl))]
+    theirs = [sp.coo_array((v, at), shape=(m, n)) for v, at in ((d, ij), (e, kl))]
+    x, y = RNG.random(n), RNG.random((n, 3))
+    for name in ("tocsr", "tocsc"):
+        (a, b), (c, f) = ([getattr(s, name)() for s in side] for side in (ours, theirs))
+        for what in (operator.add, operator.mul, operator.ne, operator.lt):
+            if dtype == "c16" and what is operator.lt:
+                continue
+            got, want = what(a, b), what(c, f)
+            assert got.dtype == want.dtype
+            assert got.nnz == want.nnz
+            np.testing.assert_array_equal(dense(got), dense(want))
+        for v in (x, y, x.astype("f4")):
+            got, want = np.asarray(a @ nm.asarray(v)), c @ v
+            assert got.dtype == want.dtype
+            np.testing.assert_allclose(got, want, rtol=1e-6 if want.dtype.char in "fF" else 1e-12)
+        np.testing.assert_allclose(dense(b @ a.T), dense(f @ c.T), rtol=1e-6)
+        for k in (-m + 1, -2, 0, 3, n - 1):
+            np.testing.assert_array_equal(np.asarray(a.diagonal(k)), c.diagonal(k))
+        for stack in ("hstack", "vstack"):
+            for form in ("csr", "csc"):
+                got = getattr(ss, stack)([a, b, a], format=form)
+                np.testing.assert_array_equal(dense(got), dense(getattr(sp, stack)([c, f, c], format=form)))
+    # Rows that are neither sorted nor free of repeated entries.
+    at = np.array([0, 3, 5]), np.array([2, 0, 2, 1, 1])
+    v = np.arange(1, 6).astype(dtype)
+    a, c = ss.csr_array((nm.asarray(v), nm.asarray(at[1]), nm.asarray(at[0])), shape=(2, 3)), sp.csr_array((v, at[1], at[0]), shape=(2, 3))
+    np.testing.assert_array_equal(dense(a + a), dense(c + c))
+    np.testing.assert_array_equal(dense(a * a), dense(c * c))
+    np.testing.assert_array_equal(np.asarray(a.diagonal()), c.diagonal())

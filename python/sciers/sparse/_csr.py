@@ -10,8 +10,7 @@ import numers as np
 from ._base import _spbase, sparray
 from ._compressed import _cs_matrix
 from ._matrix import spmatrix
-from ._sparsetools import csr_count_blocks, csr_sample_values, csr_tobsr, csr_tocsc, get_csr_submatrix
-from ._sputils import upcast
+from ._sparsetools import csr_count_blocks, csr_sample_values, csr_tobsr, get_csr_submatrix, tocsc
 
 
 class _csr_base(_cs_matrix):
@@ -75,18 +74,8 @@ class _csr_base(_cs_matrix):
         M, N = self.shape
         idx_dtype = self._get_index_dtype((self.indptr, self.indices),
                                     maxval=max(self.nnz, M))
-        indptr = np.empty(N + 1, dtype=idx_dtype)
-        indices = np.empty(self.nnz, dtype=idx_dtype)
-        data = np.empty(self.nnz, dtype=upcast(self.dtype))
-
-        csr_tocsc(M, N,
-                  self.indptr.astype(idx_dtype, copy=False),
-                  self.indices.astype(idx_dtype, copy=False),
-                  self.data,
-                  indptr,
-                  indices,
-                  data)
-
+        indptr, indices, data = tocsc(M, N, self.indptr.astype(idx_dtype, copy=False),
+                                      self.indices.astype(idx_dtype, copy=False), self.data)
         A = self._csc_container((data, indices, indptr), shape=self.shape)
         A.has_sorted_indices = True
         return A
