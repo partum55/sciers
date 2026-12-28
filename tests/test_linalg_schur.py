@@ -133,6 +133,29 @@ def test_schur(n, dtype):
                                atol=tol(dtype) * 10)
 
 
+@pytest.mark.parametrize("n", [76, 200, 650])
+@pytest.mark.parametrize("kind", ["random", "cycle", "graded", "jordan", "low rank", "companion", "symmetric"])
+def test_schur_with_many_shifts(kind, n):
+    a = random(n, n)
+    if kind == "cycle":
+        a = np.roll(np.eye(n), 1, 0)
+    elif kind == "graded":
+        a *= np.logspace(0, -12, n)[:, None]
+    elif kind == "jordan":
+        a = np.eye(n) + np.eye(n, k=1) + np.eye(n, k=-n + 1) * 1e-10
+    elif kind == "low rank":
+        a = a[:, :5] @ a[:5]
+    elif kind == "companion":
+        a = np.vstack([a[0], np.eye(n - 1, n)])
+    elif kind == "symmetric":
+        a = a + a.T
+    t, z = arrays(*ours.schur(a))
+    check_schur(a, t, z, 1e-12)
+    # The blocks of two are those of complex pairs, with equal elements on the diagonal.
+    k = np.flatnonzero(np.diag(t, -1))
+    assert (np.diff(k) > 1).all() and (t[k, k] == t[k + 1, k + 1]).all() and (t[k, k + 1] * t[k + 1, k] < 0).all()
+
+
 @pytest.mark.parametrize("name", HARD)
 @pytest.mark.parametrize("sort", ["lhp", "rhp", "iuc", "ouc"])
 def test_schur_sort(name, sort):

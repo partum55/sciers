@@ -352,7 +352,8 @@ pub(crate) fn owned<T: Field>(m: MatRef<'_, T>) -> Mat<T> {
 /// `a @ b`. The operator of faer would take the threads of its own pool, also for the smallest matrices.
 pub(crate) fn mul<T: Field>(a: MatRef<'_, T>, b: MatRef<'_, T>) -> Mat<T> {
     let mut out = Mat::zeros(a.nrows(), b.ncols());
-    crate::par::with(a.nrows().max(b.ncols()), |par| {
+    let work = a.nrows() as f64 * a.ncols() as f64 * b.ncols() as f64;
+    par::with(work.cbrt().round() as usize, |par| {
         faer::linalg::matmul::matmul(
             &mut out,
             faer::Accum::Replace,
