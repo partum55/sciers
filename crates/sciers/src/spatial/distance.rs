@@ -394,18 +394,6 @@ impl Distances<'_> {
                 let total = w.map_or(u.len() as f64, |w| w.iter().fold(0.0, |s, w| s + w));
                 sum(u, v, w, |x, y| f64::from(u8::from(x != y))) / total
             }),
-            Metric::Jaccard if w.is_none() => self.of_folds(
-                self.a,
-                self.b.unwrap_or(self.a),
-                |[num, den], x, y| {
-                    let (x, y) = (x != 0.0, y != 0.0);
-                    [
-                        num + f64::from(u8::from(x != y)),
-                        den + f64::from(u8::from(x | y)),
-                    ]
-                },
-                |_, _, [num, den]| if den == 0.0 { 0.0 } else { num / den },
-            ),
             Metric::Jaccard => self.of_rows(|u, v| {
                 let [_, tf, ft, tt] = count(u, v, w);
                 let (num, den) = (tf + ft, tt + tf + ft);
