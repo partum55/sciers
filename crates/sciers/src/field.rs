@@ -8,9 +8,13 @@ use faer::diag::DiagMut;
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::{self, ComputeEigenvectors as Vectors};
 use faer::traits::ComplexField;
+use faer::traits::pulp::bytemuck;
 use faer::{Mat, MatMut, MatRef, Par, c32, c64};
 use numers::dtype::Item;
 use numers::{Array, Complex, DType, Error, Result, promote_types};
+use rayon::prelude::*;
+
+use crate::par;
 
 /// Eigenvalues, left and right eigenvectors.
 type Eig<T> = (
@@ -45,10 +49,8 @@ pub trait Field:
     const EPS: f64;
 
     fn of(x: Self::Item) -> Self;
-    /// These numbers themselves, if both types are one.
-    fn same(_: &[Self::Item]) -> Option<&[Self]> {
-        None
-    }
+    /// The same memory as these numbers.
+    fn same(x: &[Self::Item]) -> &[Self];
     fn item(self) -> Self::Item;
     fn widen(self) -> Self::Wide;
     /// Drops the imaginary part of `im` for real numbers, and rounds to the precision.
@@ -135,8 +137,8 @@ macro_rules! real {
             fn of(x: $t) -> Self {
                 x
             }
-            fn same(x: &[$t]) -> Option<&[$t]> {
-                Some(x)
+            fn same(x: &[$t]) -> &[$t] {
+                x
             }
             fn item(self) -> $t {
                 self
@@ -168,7 +170,15 @@ macro_rules! complex {
             type RealPart = $r;
             type Complexified = $t;
             fn modulus(self) -> f64 {
-                f64::from(self.re).hypot(f64::from(self.im))
+                let (re, im) = (f64::from(self.re), f64::from(self.im));
+                if size_of::<$r>() == 4 {
+                    // The squares of these are numbers of `f64`.
+                    return match re.is_infinite() || im.is_infinite() {
+                        true => f64::INFINITY,
+                        false => (re * re + im * im).sqrt(),
+                    };
+                }
+                re.hypot(im)
             }
             fn eig(a: MatRef<'_, Self>, left: bool, right: bool, par: Par) -> Option<Eig<Self>> {
                 let n = a.nrows();
@@ -198,6 +208,9 @@ macro_rules! complex {
             const EPS: f64 = <$r>::EPSILON as f64 / 2.0;
             fn of(x: Complex<$r>) -> Self {
                 Self::new(x.re, x.im)
+            }
+            fn same(x: &[Complex<$r>]) -> &[Self] {
+                bytemuck::cast_slice(x)
             }
             fn item(self) -> Complex<$r> {
                 Complex {
@@ -284,13 +297,13 @@ pub(crate) use with_field;
 /// The elements of `a`, broadcast to `shape`, in row-major order: in place where they are.
 pub(crate) fn lend<'a, T: Field>(a: &'a Array, shape: &[usize]) -> Result<Cow<'a, [T]>> {
     if a.shape() == shape
-        && let Some(x) = a.as_slice::<T::Item>().and_then(T::same)
+        && let Some(x) = a.as_slice::<T::Item>()
     {
-        return Ok(Cow::Borrowed(x));
+        return Ok(Cow::Borrowed(T::same(x)));
     }
     let a = a.astype(T::Item::DTYPE)?.broadcast_to(shape)?;
     Ok(Cow::Owned(match a.as_slice::<T::Item>() {
-        Some(s) => s.iter().map(|&x| T::of(x)).collect(),
+        Some(s) => T::same(s).to_vec(),
         None => {
             let v = a.to_vec::<T::Item>().expect("cast to this dtype");
             v.into_iter().map(T::of).collect()
@@ -316,7 +329,13 @@ pub(crate) fn view<T>(data: &[T], rows: usize, cols: usize) -> MatRef<'_, T> {
 /// Appends the elements of `m` to `out`, row by row.
 pub(crate) fn push<T: Field>(out: &mut Vec<T>, m: MatRef<'_, T>) {
     let start = out.len();
-    out.resize(start + m.nrows() * m.ncols(), T::zero());
+    let size = m.nrows() * m.ncols();
+    if start == 0 {
+        // Zeros of the system, whose pages the threads of `copy` are the first to touch.
+        *out = vec![T::zero(); size];
+    } else {
+        out.resize(start + size, T::zero());
+    }
     copy(
         m,
         MatMut::from_row_major_slice_mut(&mut out[start..], m.nrows(), m.ncols()),
@@ -347,22 +366,67 @@ pub(crate) fn mul<T: Field>(a: MatRef<'_, T>, b: MatRef<'_, T>) -> Mat<T> {
 }
 
 /// Copies between row- and column-major matrices in blocks that fit the cache.
-fn copy<T: Field>(from: MatRef<'_, T>, mut to: MatMut<'_, T>) {
+fn copy<T: Field>(from: MatRef<'_, T>, to: MatMut<'_, T>) {
     const BLOCK: usize = 32;
+    // The columns of `to` are what lies together in memory.
+    let (from, mut to) = match to.row_stride().unsigned_abs() > to.col_stride().unsigned_abs() {
+        true => (from.transpose(), to.transpose_mut()),
+        false => (from, to),
+    };
     let (m, n) = (from.nrows(), from.ncols());
-    for j in (0..n).step_by(BLOCK) {
+    if m == 0 || n == 0 {
+        return;
+    }
+    let columns = |j: usize, mut to: MatMut<'_, T>| {
         for i in (0..m).step_by(BLOCK) {
-            let (rows, cols) = (BLOCK.min(m - i), BLOCK.min(n - j));
+            let (rows, cols) = (BLOCK.min(m - i), to.ncols());
             to.as_mut()
-                .submatrix_mut(i, j, rows, cols)
-                .copy_from(from.submatrix(i, j, rows, cols));
+                .submatrix_mut(i, 0, rows, cols)
+                .copy_from(from.submatrix(i, j * BLOCK, rows, cols));
         }
+    };
+    let order = if m * n >= par::WORK { usize::MAX } else { 0 };
+    par::with(order, |par| match par {
+        Par::Seq => {
+            for j in 0..n.div_ceil(BLOCK) {
+                let width = BLOCK.min(n - j * BLOCK);
+                columns(j, to.as_mut().subcols_mut(j * BLOCK, width));
+            }
+        }
+        _ => (to.par_col_chunks_mut(BLOCK).enumerate()).for_each(|(j, to)| columns(j, to)),
+    });
+}
+
+/// The sum of the magnitudes.
+pub(crate) fn magnitudes<T: Field>(x: &[T]) -> f64 {
+    let quick = par::simd(
+        #[inline(always)]
+        || {
+            const LANES: usize = 16;
+            let size = |x: T| match <T::Item as Item>::DTYPE.is_complex() {
+                true => (x.re() * x.re() + x.im() * x.im()).sqrt(),
+                false => x.re().abs(),
+            };
+            let (chunks, rest) = x.as_chunks::<LANES>();
+            let mut lanes = [0.0; LANES];
+            for x in chunks {
+                for l in 0..LANES {
+                    lanes[l] += size(x[l]);
+                }
+            }
+            lanes.iter().sum::<f64>() + rest.iter().map(|&x| size(x)).sum::<f64>()
+        },
+    );
+    // Squares that underflow are too small to be seen in this, and none overflows.
+    match (1e-130..=f64::MAX).contains(&quick) {
+        true => quick,
+        false => x.iter().map(|x| x.modulus()).sum(),
     }
 }
 
 /// The largest sum of magnitudes in a column; NaN if there is one in the matrix.
 pub(crate) fn norm1<T: Field>(m: &Mat<T>) -> f64 {
     (0..m.ncols())
-        .map(|j| m.col_as_slice(j).iter().map(|x| x.modulus()).sum::<f64>())
+        .map(|j| magnitudes(m.col_as_slice(j)))
         .fold(0.0, |a, b| if a >= b || a.is_nan() { a } else { b })
 }

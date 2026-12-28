@@ -8,7 +8,7 @@ use faer::linalg::triangular_solve as tri;
 use faer::{Conj, Mat, MatMut, MatRef, Par};
 
 use super::Structure;
-use crate::field::{Field, norm1, owned};
+use crate::field::{Field, magnitudes, norm1, owned};
 
 /// Which system to solve with a factored `a`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,6 +167,63 @@ pub(crate) struct BandLu<T> {
     pivots: Vec<usize>,
 }
 
+/// Solves with the tridiagonal matrix that has `below`, `d` and `above`, one shorter than `d` but
+/// for a last element that does not count, by elimination with partial pivoting.
+pub(crate) fn solve_tridiagonal<T: Field>(
+    mut below: Vec<T>,
+    mut d: Vec<T>,
+    mut above: Vec<T>,
+    mut x: MatMut<'_, T>,
+) -> Result<(), Failure> {
+    let n = d.len();
+    let size = |x: T| x.re().abs() + x.im().abs();
+    // The factors, and what the rows that change places fill in instead of what is below.
+    let mut steps = Vec::with_capacity(n);
+    above[n - 1] = T::zero();
+    for i in 0..n - 1 {
+        let swap = size(d[i]) < size(below[i]);
+        if swap {
+            (d[i], below[i]) = (below[i], d[i]);
+            (above[i], d[i + 1]) = (d[i + 1], above[i]);
+        }
+        if d[i] == T::zero() {
+            return Err(Failure::Singular);
+        }
+        let factor = below[i].over(d[i]);
+        steps.push((factor, swap));
+        d[i + 1] -= factor * above[i];
+        below[i] = T::zero();
+        if swap {
+            below[i] = above[i + 1];
+            above[i + 1] = -factor * below[i];
+        }
+    }
+    if d[n - 1] == T::zero() {
+        return Err(Failure::Singular);
+    }
+    for c in 0..x.ncols() {
+        let mut x = x.as_mut().col_mut(c);
+        // What is above the row that is next, so that each step reads one element.
+        let mut top = x[0];
+        for (i, &(factor, swap)) in steps.iter().enumerate() {
+            let mut next = x[i + 1];
+            if swap {
+                std::mem::swap(&mut top, &mut next);
+            }
+            x[i] = top;
+            top = next - factor * top;
+        }
+        x[n - 1] = top;
+        let (mut first, mut second) = (T::zero(), T::zero());
+        for i in (0..n).rev() {
+            let v = (x[i] - above[i] * first - below[i] * second).over(d[i]);
+            (first, second) = (v, first);
+            x[i] = v;
+        }
+    }
+    Ok(())
+}
+
 impl<T: Field> BandLu<T> {
     /// `get(i, j)` is only asked for elements inside the band.
     pub fn new(
@@ -303,6 +360,12 @@ pub(crate) fn solve_triangular<T: Field>(
 /// `L` with `a = L @ L^H`, from the lower triangle of `a`. The rest of the result is garbage. The
 /// error is the order of the first leading minor that is not positive.
 pub(crate) fn cholesky<T: Field>(mut a: Mat<T>, par: Par) -> Result<Mat<T>, usize> {
+    cholesky_in_place(a.as_mut(), par)?;
+    Ok(a)
+}
+
+/// [`cholesky`] in place of `a`.
+pub(crate) fn cholesky_in_place<T: Field>(mut a: MatMut<'_, T>, par: Par) -> Result<(), usize> {
     let mut mem = MemBuffer::new(llt::cholesky_in_place_scratch::<T>(
         a.nrows(),
         par,
@@ -318,7 +381,7 @@ pub(crate) fn cholesky<T: Field>(mut a: Mat<T>, par: Par) -> Result<Mat<T>, usiz
     match done {
         Ok(_) => match (0..a.nrows()).find(|&i| a[(i, i)].modulus().is_nan()) {
             Some(i) => Err(i + 1),
-            None => Ok(a),
+            None => Ok(()),
         },
         Err(llt::LltError::NonPositivePivot { index }) => Err(index + 1),
     }
@@ -500,7 +563,7 @@ impl<T: Field> Factor<T> {
         if let Factor::Diagonal(d) = self {
             return d.iter().map(|x| x.modulus()).fold(f64::INFINITY, f64::min) / norm;
         }
-        let sum = |x: &Mat<T>| x.col_as_slice(0).iter().map(|v| v.modulus()).sum::<f64>();
+        let sum = |x: &Mat<T>| magnitudes(x.col_as_slice(0));
         let solve = |trans, mut x: Mat<T>| {
             self.solve(trans, x.as_mut(), Par::Seq);
             x

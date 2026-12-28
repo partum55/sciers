@@ -29,7 +29,7 @@ pub mod lapack;
 mod schur;
 mod structured;
 
-use faer::{Mat, MatMut, MatRef};
+use faer::{Mat, MatMut};
 use numers::{Array, DType, Error, Result, broadcast_shapes};
 
 use crate::field::{Field, lend, owned, push, store, view, with_field, work_dtype};
@@ -517,6 +517,15 @@ pub fn solve_banded((kl, ku): (usize, usize), ab: &Array, b: &Array) -> Result<A
         let abv = lend::<T>(ab, &sys.with(&[rows, n]))?;
         sys.solve::<T>(b, |i, x| {
             let ab = view(&abv[i * rows * n..][..rows * n], rows, n);
+            if (kl, ku) == (1, 1) {
+                let row = |i: usize, from: usize| -> Vec<T> {
+                    let row = &abv[(i * rows + from) * n..][..n];
+                    let skip = usize::from(from == 0);
+                    row[skip..].iter().copied().chain((0..skip).map(|_| T::zero())).collect()
+                };
+                return factor::solve_tridiagonal(row(i, 2), row(i, 1), row(i, 0), x)
+                    .map_err(|_| Error::LinAlg("singular matrix".into()));
+            }
             // Diagonals that lie outside the matrix hold nothing.
             BandLu::new(n, kl.min(n - 1), ku.min(n - 1), |i, j| ab[(ku + i - j, j)])
                 .map_err(|_| Error::LinAlg("singular matrix".into()))?
@@ -535,24 +544,26 @@ fn cholesky_of(a: &Array, lower: bool, clean: bool) -> Result<Array> {
         let mut out = Vec::with_capacity(av.len());
         par::with(n, |par| {
             for (s, a) in av.chunks_exact((n * n).max(1)).enumerate() {
-                let m: MatRef<'_, T> = view(a, n, n);
-                // Only the lower triangle counts.
-                let l = if lower { owned(m) } else { m.adjoint().to_owned() };
-                let l = factor::cholesky(l, par).map_err(|k| {
+                let failed = |k| {
                     Error::LinAlg(format!(
                         "{k}-th leading minor of the array is not positive definite (slice {s})"
                     ))
-                })?;
+                };
                 let start = out.len();
-                push(&mut out, if lower { l.as_ref() } else { l.transpose() });
+                if lower {
+                    let l = factor::cholesky(owned(view(a, n, n)), par).map_err(failed)?;
+                    push(&mut out, l.as_ref());
+                } else {
+                    // Column by column this is the transpose, whose factor is that of `u`.
+                    out.extend_from_slice(a);
+                    let l = MatMut::from_column_major_slice_mut(&mut out[start..], n, n);
+                    factor::cholesky_in_place(l, par).map_err(failed)?;
+                }
                 for (i, (c, a)) in (out[start..].chunks_exact_mut(n))
                     .zip(a.chunks_exact(n))
                     .enumerate()
                 {
-                    let (own, other) = if lower { (0..i + 1, i + 1..n) } else { (i..n, 0..i) };
-                    if !lower {
-                        c[own].iter_mut().for_each(|x| *x = x.conj());
-                    }
+                    let other = if lower { i + 1..n } else { 0..i };
                     if clean {
                         c[other].fill(T::zero());
                     } else {

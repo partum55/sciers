@@ -5,6 +5,7 @@ use faer::linalg::matmul::matmul;
 use faer::{Accum, Mat, Par};
 use numers::{Array, Result};
 
+use super::blas::dot;
 use super::factor::{Lu, Trans, identity};
 use super::square;
 use crate::field::{Field, lend, norm1, owned, push, store, view, with_field, work_dtype};
@@ -69,19 +70,23 @@ fn combine<T: Field>(terms: &[(f64, &Mat<T>)]) -> Mat<T> {
     let n = terms[0].1.nrows();
     let mut out = Mat::<T>::zeros(n, n);
     for &(c, m) in terms {
-        let c = T::parts(c, 0.0);
-        for j in 0..n {
-            for (x, &y) in out.col_as_slice_mut(j).iter_mut().zip(m.col_as_slice(j)) {
-                *x += c * y;
-            }
-        }
+        par::simd(
+            #[inline(always)]
+            || {
+                for j in 0..n {
+                    for (x, &y) in out.col_as_slice_mut(j).iter_mut().zip(m.col_as_slice(j)) {
+                        *x += T::parts(c * y.re(), c * y.im());
+                    }
+                }
+            },
+        );
     }
     out
 }
 
-/// How many more halvings of `a` (already halved `s` times) keep the rounding errors of the
-/// approximant of this degree below the precision.
-fn extra_halvings<T: Field>(a: &Mat<T>, s: i32, degree: usize) -> i32 {
+/// How many more halvings of a matrix (already halved `s` times) keep the rounding errors of the
+/// approximant of this degree below the precision. `sizes` has the magnitudes of its elements.
+fn extra_halvings(sizes: &Mat<f64>, s: i32, degree: usize) -> i32 {
     // 1 / the first coefficient of the series of the backward error.
     let c = match degree {
         3 => 100800.0,
@@ -91,22 +96,19 @@ fn extra_halvings<T: Field>(a: &Mat<T>, s: i32, degree: usize) -> i32 {
         _ => 113250775606021113483283660800000000.0,
     };
     let scale = 0.5f64.powi(s);
-    let n = a.nrows();
+    let n = sizes.nrows();
     // The 1-norm of |a|^(2 * degree + 1), from the sums of its columns.
     let mut sums = vec![1.0f64; n];
     for _ in 0..2 * degree + 1 {
         sums = (0..n)
-            .map(|j| {
-                let col = a.col_as_slice(j).iter().zip(&sums);
-                col.map(|(x, s)| x.modulus() * scale * s).sum()
-            })
+            .map(|j| scale * dot(sizes.col_as_slice(j), &sums))
             .collect();
     }
     let power = sums.into_iter().fold(0.0, f64::max);
     if power == 0.0 {
         return 0;
     }
-    let alpha = power / (norm1(a) * scale) / c;
+    let alpha = power / (norm1(sizes) * scale) / c;
     let k = ((alpha / <f64 as Field>::EPS).log2() / (2 * degree) as f64).ceil();
     k.max(0.0) as i32
 }
@@ -131,6 +133,7 @@ pub(super) fn one<T: Field>(mut a: Mat<T>, par: Par) -> Mat<T> {
     };
     halve(&mut a, s);
 
+    let sizes = Mat::from_fn(n, n, |i, j| a[(i, j)].modulus());
     let a2 = mul(&a, &a, par);
     let a4 = mul(&a2, &a2, par);
     let a6 = mul(&a4, &a2, par);
@@ -139,7 +142,7 @@ pub(super) fn one<T: Field>(mut a: Mat<T>, par: Par) -> Mat<T> {
     let low = d4.max(d6);
     let mut degree = THETA[..2]
         .iter()
-        .find(|&&(m, theta)| low <= theta && extra_halvings(&a, 0, m) == 0)
+        .find(|&&(m, theta)| low <= theta && extra_halvings(&sizes, 0, m) == 0)
         .map_or(13, |t| t.0);
     let mut a8 = None;
     let mut more = 0;
@@ -150,14 +153,14 @@ pub(super) fn one<T: Field>(mut a: Mat<T>, par: Par) -> Mat<T> {
         a8 = Some(m8);
         if let Some(t) = THETA[2..4]
             .iter()
-            .find(|&&(m, theta)| mid <= theta && extra_halvings(&a, 0, m) == 0)
+            .find(|&&(m, theta)| mid <= theta && extra_halvings(&sizes, 0, m) == 0)
         {
             degree = t.0;
         } else {
             let d10 = root(&mul(&a4, &a6, par), 10.0);
             let high = mid.min(d8.max(d10));
             more = (high / THETA[4].1).log2().ceil().max(0.0) as i32;
-            more += extra_halvings(&a, more, 13);
+            more += extra_halvings(&sizes, more, 13);
         }
     }
 
