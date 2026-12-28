@@ -8,12 +8,13 @@ pub use base::*;
 pub use filters::*;
 pub use spectral::*;
 
-/// `exp` of the numbers, by the vectorized loop of numers.
-fn exp(v: Vec<f64>) -> numers::Result<Vec<f64>> {
-    use numers::ufunc::{Arg, Ufunc, call};
-
-    let n = v.len();
-    let v = numers::Array::from_vec(v, &[n])?;
-    let y = call(Ufunc::Exp, &[Arg::Array(&v)], None)?.array;
-    Ok(y.to_vec().expect("of f64"))
+/// `exp` of the numbers, in place, on threads if there are many. The vectorized loop of numers is faster, but less
+/// accurate: 0.54 in place of 0.50 units in the last place.
+fn exp(mut v: Vec<f64>) -> Vec<f64> {
+    // An exponential takes the time of some 16 elementary operations.
+    let work = 16 * v.len();
+    crate::par::for_each(v.chunks_mut(4096).collect(), work, |_, v| {
+        v.iter_mut().for_each(|x| *x = x.exp());
+    });
+    v
 }

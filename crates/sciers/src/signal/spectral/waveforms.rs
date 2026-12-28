@@ -179,7 +179,7 @@ fn pulse<const N: usize>(
 ) -> Result<([Array; N], Array)> {
     let a = decay(fc, bw, bwr)?;
     let time = reals(t)?;
-    let envelope = exp(time.iter().map(|t| -a * t * t).collect())?;
+    let envelope = exp(time.iter().map(|t| -a * t * t).collect());
     let envelope = store::<f64>(envelope, t.shape())?;
     let mut parts = waves.map(|_| envelope.clone());
     for (part, wave) in parts.iter_mut().zip(waves) {
