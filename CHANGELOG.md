@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-28
+
+sciers 0.5.2 is about speed: `special`, distributions, filters, sparse arrays and small calls into BLAS and LAPACK. With
+numers 2.3.0 the Fourier transforms and what uses them are faster too.
+
 ### Changed
 
 - `special`: calls on small arrays and numbers take 1 to 2 microseconds instead of 4 to 6, and large arrays are computed on several
