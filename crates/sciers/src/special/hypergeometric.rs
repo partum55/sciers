@@ -424,7 +424,14 @@ fn hyp1f1_value(a: f64, b: f64, z: c64, shift: f64) -> c64 {
     }
     let ba = b - a;
     if whole(ba) && (-1e4..=0.0).contains(&ba) && z.re < 0.0 {
-        return value(series(&[ba], &[b], -z), z);
+        let s = series(&[ba], &[b], -z);
+        if s.err < 1e-13 {
+            return value(s, z);
+        }
+        return scaled(
+            hyp1f1_recurrence(-ba, b, -z, shift + z.re),
+            c64::new(0.0, z.im),
+        );
     }
     if z.norm() >= 30.0 {
         let s = hyp1f1_large(a, b, z);

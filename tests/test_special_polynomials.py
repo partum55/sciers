@@ -388,3 +388,15 @@ def test_hyp2f1_where_the_series_cancels_too():
 
 def test_hyp2f1_of_vast_numbers():
     assert float(so.hyp2f1(-3.0, 2e300, 1e300, -5e9)) == pytest.approx(1.0000000003e30, rel=1e-14)
+
+
+def test_hyp1f1_of_large_whole_parameters():
+    # The series of these loses all of its digits.
+    for a, b, x, want in (
+        (1000, 1, -2, 0.02449576461950027),
+        (500, 1, -2, 0.03377962739497627),
+        (3000, 2, -5, -2.754119324766695e-05),
+        (9000, 3, -1, -7.035570150832322e-06),
+        (1000, 1, (-2+0.5j), (-88.19829242719412+1005.2394193506708j)),
+    ):
+        close(so.hyp1f1(a, b, x), want, rtol=1e-10, atol=0)
