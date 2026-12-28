@@ -24,7 +24,7 @@ __all__ = ["Akima1DInterpolator", "BPoly", "BSpline", "BarycentricInterpolator",
 def _numbers(x, finite=False):
     """An array of ``float`` or ``complex``."""
     x = _nm.asarray(x)
-    x = x.astype(complex if x.dtype.kind == "c" else float)
+    x = _nm.asarray(x, dtype=complex if x.dtype.kind == "c" else float)
     if finite and not _nm.isfinite(x).all():
         raise ValueError("Array must not contain infs or nans.")
     return x
@@ -174,7 +174,7 @@ class PPoly(_Piecewise):
             extrapolate = tck.extrapolate if extrapolate is None else extrapolate
             tck = tck.tck
         t, c, k = _tck(tck)
-        spline = t.tolist(), c, k
+        spline = t, c, k
         c = [_interpolate.bspline_evaluate(spline, t[:-1], m, True) / _math.factorial(m) for m in range(k, -1, -1)]
         return cls.construct_fast(_nm.stack(c), t, extrapolate)
 
@@ -420,7 +420,7 @@ class BSpline:
 
     @property
     def _core(self):
-        return self.t.tolist(), self.c, self.k
+        return self.t, self.c, self.k
 
     @classmethod
     def basis_element(cls, t, extrapolate=True):
@@ -498,8 +498,8 @@ class BSpline:
             raise ValueError(f"`m` must be positive, got m = {m!r}.")
         core = self._core
         for _ in range(m):
-            t, c, k = _interpolate.bspline_insert(core, x, _mode(self.extrapolate) == "periodic")
-            core = t.tolist(), c, k
+            core = _interpolate.bspline_insert(core, x, _mode(self.extrapolate) == "periodic")
+        t, c, k = core
         return self.construct_fast(t, c[:len(t) - k - 1 + max(len(self.c) + k + 1 - len(self.t), 0)], k,
                                    self.extrapolate, self.axis)
 
@@ -564,7 +564,7 @@ def make_interp_spline(x, y, k=3, t=None, bc_type=None, axis=0, check_finite=Tru
     if t is not None:
         t = _numbers(t, check_finite)
     elif left is None and right is None:
-        t = _interpolate.not_a_knot(x.tolist(), k)
+        t = _interpolate.not_a_knot(x, k)
     else:
         t = _nm.concatenate((_nm.repeat(x[:1], k), x, _nm.repeat(x[-1:], k)))
     if t.ndim != 1 or (t[1:] < t[:-1]).any():
@@ -755,9 +755,15 @@ def _fit(x, y, w, xb, xe, k, task, s, t, per, nest=None, start=None):
         y = _nm.concatenate((y[:-1], y[:1]))
         xb = xe = None
     xb, xe = float(x[0] if xb is None else xb), float(x[-1] if xe is None else xe)
+    if s == 0 and t is None and not per:
+        try:
+            t, c = _interpolate.spline_through(x, y, k, (xb, xe))
+        except _nm.linalg.LinAlgError as e:
+            raise ValueError("Error on input data") from e
+        return (t, c, k), 0.0, -1, None
     steps = _nm.diff(x)
     if (not (xb <= x[0] and x[-1] <= xe and s >= 0) or (steps < 0).any()
-            or ((per or (s == 0 and t is None)) and (steps == 0).any()) or (per and (w[:-1] <= 0).any())):
+            or (per and ((steps == 0).any() or (w[:-1] <= 0).any()))):
         raise ValueError("Error on input data")
     after = None
     how = (xb, xe), k, 0.0 if t is not None else float(s), bool(per), nest
@@ -773,14 +779,9 @@ def _fit(x, y, w, xb, xe, k, task, s, t, per, nest=None, start=None):
             t, c, fp, ier, _ = _interpolate_more.fit_with_knots(x, y, w, t, how)
         elif s > 0:
             t, c, fp, ier, after = _interpolate_more.smooth_fit(x, y, w, how, start)
-        elif per:
+        else:
             t, c, k = _interpolate.periodic_spline(x, y, k)
             fp, ier = 0.0, -1
-        else:
-            t = _interpolate.not_a_knot(x.tolist(), k)
-            t[:k + 1], t[len(t) - k - 1:] = xb, xe
-            none = [], _nm.zeros((0, *y.shape[1:]))
-            c, fp, ier = _interpolate.interp_spline(x, y, t, k, none, none), 0.0, -1
     except _nm.linalg.LinAlgError as e:  # too few different points
         raise ValueError("Error on input data") from e
     # FITPACK's coefficients are as many as its knots.
@@ -844,13 +845,15 @@ def splev(x, tck, der=0, ext=0):
     if ext not in (0, 1, 2, 3):
         raise ValueError(f"ext = {ext} not in (0, 1, 2, 3) ")
     (t, c, k), x = _tck(tck), _nm.asarray(x, dtype=float)
+    if ext == 0:
+        return _interpolate.bspline_evaluate((t, c, k), x, der, True)
     low, high = t[k], t[len(t) - k - 1]
     outside = (x < low) | (x > high)
     if ext == 2 and outside.any():
         raise ValueError("Found x value not in the domain")
     if ext == 3 and der == 0:  # FITPACK extrapolates derivatives
         x = _nm.clip(x, low, high)
-    y = _interpolate.bspline_evaluate((t.tolist(), c, k), x, der, True)
+    y = _interpolate.bspline_evaluate((t, c, k), x, der, True)
     return _nm.where(outside, 0.0, y) if ext == 1 else y
 
 
@@ -865,7 +868,7 @@ def splint(a, b, tck, full_output=0):
     if (several := _parametric(c)) is not None:
         return [splint(a, b, (t, c, k)) for c in several]
     t, c, k = _tck(tck)
-    out = float(_interpolate.bspline_integrate((t.tolist(), c, k), float(a), float(b), False))
+    out = float(_interpolate.bspline_integrate((t, c, k), float(a), float(b), False))
     return (out, None) if full_output else out
 
 
@@ -874,7 +877,7 @@ def splder(tck, n=1):
     if isinstance(tck, BSpline):
         return tck.derivative(n)
     t, c, k = _tck(tck)
-    return _interpolate.bspline_derivative((t.tolist(), c, k), _index(n))
+    return _interpolate.bspline_derivative((t, c, k), _index(n))
 
 
 def splantider(tck, n=1):
@@ -896,15 +899,12 @@ def sproot(tck, mest=10):
     t, c, k = _tck(tck)
     if len(t) < 8:
         raise TypeError(f"The number of knots {len(t)}>=8")
-    if (_nm.diff(t[3:len(t) - 3]) <= 0).any():
-        raise TypeError("Invalid input data. t1<=..<=t4<t5<..<tn-3<=..<=tn must hold.")
-    spline = PPoly.from_spline((t, c, k))
-    spline = PPoly.construct_fast(spline.c[:, 3:len(t) - 4], t[3:len(t) - 3], True)
-    # Three more than are asked for, as many as may lie beyond an end.
-    roots, low, high = _interpolate.ppoly_solve(spline._poly, 0.0, True, True, max(mest, 0) + 4)[0], t[3], t[len(t) - 4]
-    # A root at an end may come out beyond it.
-    slack = 1e-14 * (high - low)
-    roots = _nm.clip(roots[(roots >= low - slack) & (roots <= high + slack)], low, high)
+    try:
+        roots = _interpolate.bspline_roots((t, c, k), max(mest, 0) + 1)
+    except ValueError as e:
+        if not (t[4:len(t) - 3] <= t[3:len(t) - 4]).any():
+            raise
+        raise TypeError("Invalid input data. t1<=..<=t4<t5<..<tn-3<=..<=tn must hold.") from e
     if len(roots) > mest:
         _warnings.warn("The number of zeros exceeds mest", RuntimeWarning, stacklevel=2)
     return roots[:mest]
@@ -920,7 +920,7 @@ def spalde(x, tck):
     (t, c, k), x = _tck(tck), _nm.atleast_1d(_nm.asarray(x, dtype=float))
     if ((x < t[k]) | (x > t[len(t) - k - 1])).any():
         raise TypeError("Invalid input data. t(k)<=x<=t(n-k+1) must hold.")
-    all_ = _nm.stack([_interpolate.bspline_evaluate((t.tolist(), c, k), x, nu, True) for nu in range(k + 1)], axis=-1)
+    all_ = _interpolate.bspline_derivatives((t, c, k), x)
     return all_[0] if len(x) == 1 else list(all_)
 
 
@@ -938,7 +938,7 @@ def insert(x, tck, m=1, per=0):
     if not t[k] <= x <= t[len(t) - k - 1]:
         raise ValueError("Invalid input data")
     for _ in range(m):
-        t, c, k = _interpolate.bspline_insert((t.tolist(), c, k), float(x), bool(per))
+        t, c, k = _interpolate.bspline_insert((t, c, k), float(x), bool(per))
     return t, c, k
 
 
@@ -1115,7 +1115,7 @@ class KroghInterpolator(_Interpolator1D):
         return self._derivatives(_nm.asarray(x), 1)[0]
 
     def _derivatives(self, x, count):
-        out = _interpolate.krogh_derivatives(self.xi.tolist(), self._c, x, count)
+        out = _interpolate.krogh_derivatives(self.xi, self._c, x, count)
         return _put_back(out, x.ndim, self._y_axis, 1)
 
     def derivative(self, x, der=1):
@@ -1165,7 +1165,7 @@ class BarycentricInterpolator(_Interpolator1D):
     def derivative(self, x, der=1):
         """The derivative of order ``der`` at ``x``."""
         x = _nm.asarray(x)
-        out = _interpolate.barycentric_evaluate((self.xi.tolist(), self.wi.tolist()), self._yi, x, der)
+        out = _interpolate.barycentric_evaluate((self.xi, self.wi), self._yi, x, der)
         return _put_back(out, x.ndim, self._y_axis)
 
     def _derivatives(self, x, count):
@@ -1514,7 +1514,7 @@ class NdBSpline:
         if xi.shape[-1] != len(self.t):
             raise ValueError(f"Shapes: xi.shape={xi.shape} and ndim={len(self.t)}")
         extrapolate = self.extrapolate if extrapolate is None else bool(extrapolate)
-        spline = [t.tolist() for t in self.t], self.c, list(self.k)
+        spline = list(self.t), self.c, list(self.k)
         out = _interpolate.nd_evaluate(spline, xi.reshape(-1, len(self.t)), nu, extrapolate)
         return out.reshape(xi.shape[:-1] + self.c.shape[len(self.t):])
 
@@ -1602,7 +1602,7 @@ class RBFInterpolator:
         # Complex values are two columns of real ones.
         d = self.d.reshape(self.d.shape[0], -1)
         columns = _nm.concatenate((d.real, d.imag), axis=1) if d.dtype.kind == "c" else d
-        self._core = _interpolate.Rbf(self.y, columns, self.smoothing.tolist(), self.kernel, self.epsilon,
+        self._core = _interpolate.Rbf(self.y, columns, self.smoothing, self.kernel, self.epsilon,
                                       None if self.degree < 0 else self.degree, self.neighbors)
 
     def __getstate__(self):
