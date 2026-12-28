@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 938" width="820" height="938" role="img" aria-label="Speedup of sciers over SciPy for the most used functions at 1,000,000 elements" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title>Speedup of sciers over SciPy for the most used functions at 1,000,000 elements</title>
+<text x="24" y="32" font-size="18" font-weight="600" fill="#e6edf3">Speedup over SciPy, 1,000,000 float64 elements (1000×1000 for matrices)</text>
+<text x="24" y="54" font-size="13" fill="#9198a1">30 of the most used functions. Median of repeated runs. 17 faster, 13 slower.</text>
+<text x="461.6" y="88" font-size="12" text-anchor="end" fill="#9198a1">← sciers slower</text>
+<text x="477.6" y="88" font-size="12" fill="#9198a1">sciers faster →</text>
+<line x1="276.0" x2="276.0" y1="96" y2="880" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="276.0" y="898" font-size="12" text-anchor="middle" fill="#9198a1">1/4×</text>
+<line x1="372.8" x2="372.8" y1="96" y2="880" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="372.8" y="898" font-size="12" text-anchor="middle" fill="#9198a1">1/2×</text>
+<line x1="566.4" x2="566.4" y1="96" y2="880" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="566.4" y="898" font-size="12" text-anchor="middle" fill="#9198a1">2×</text>
+<line x1="663.2" x2="663.2" y1="96" y2="880" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="663.2" y="898" font-size="12" text-anchor="middle" fill="#9198a1">4×</text>
+<line x1="760.0" x2="760.0" y1="96" y2="880" stroke="#3d444d" stroke-dasharray="2 4"/>
+<text x="760.0" y="898" font-size="12" text-anchor="middle" fill="#9198a1">8×</text>
+<text x="469.6" y="898" font-size="12" text-anchor="middle" fill="#9198a1">1×</text>
+<text x="262" y="117.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">optimize.brentq(f, a, b)</text>
+<path d="M469.6 104.0 H736.7 Q740.7 104.0 740.7 108.0 V118.0 Q740.7 122.0 736.7 122.0 H469.6 Z" fill="#338ced"><title>optimize.brentq(f, a, b): 7.0×</title></path>
+<text x="746.7" y="117.0" font-size="12" fill="#e6edf3">7.0×</text>
+<text x="262" y="143.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">optimize.minimize(rosen, x0)</text>
+<path d="M469.6 130.0 H688.4 Q692.4 130.0 692.4 134.0 V144.0 Q692.4 148.0 688.4 148.0 H469.6 Z" fill="#338ced"><title>optimize.minimize(rosen, x0): 4.9×</title></path>
+<text x="698.4" y="143.0" font-size="12" fill="#e6edf3">4.9×</text>
+<text x="262" y="169.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">special.erf(x)</text>
+<path d="M469.6 156.0 H614.4 Q618.4 156.0 618.4 160.0 V170.0 Q618.4 174.0 614.4 174.0 H469.6 Z" fill="#338ced"><title>special.erf(x): 2.9×</title></path>
+<text x="624.4" y="169.0" font-size="12" fill="#e6edf3">2.9×</text>
+<text x="262" y="195.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">integrate.solve_ivp(f, t, y0)</text>
+<path d="M469.6 182.0 H600.7 Q604.7 182.0 604.7 186.0 V196.0 Q604.7 200.0 600.7 200.0 H469.6 Z" fill="#338ced"><title>integrate.solve_ivp(f, t, y0): 2.6×</title></path>
+<text x="610.7" y="195.0" font-size="12" fill="#e6edf3">2.6×</text>
+<text x="262" y="221.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">special.gammaln(x)</text>
+<path d="M469.6 208.0 H582.6 Q586.6 208.0 586.6 212.0 V222.0 Q586.6 226.0 582.6 226.0 H469.6 Z" fill="#338ced"><title>special.gammaln(x): 2.3×</title></path>
+<text x="592.6" y="221.0" font-size="12" fill="#e6edf3">2.3×</text>
+<text x="262" y="247.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">stats.ttest_ind(x, y)</text>
+<path d="M469.6 234.0 H565.9 Q569.9 234.0 569.9 238.0 V248.0 Q569.9 252.0 565.9 252.0 H469.6 Z" fill="#338ced"><title>stats.ttest_ind(x, y): 2.1×</title></path>
+<text x="575.9" y="247.0" font-size="12" fill="#e6edf3">2.1×</text>
+<text x="262" y="273.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">special.expit(x)</text>
+<path d="M469.6 260.0 H539.8 Q543.8 260.0 543.8 264.0 V274.0 Q543.8 278.0 539.8 278.0 H469.6 Z" fill="#338ced"><title>special.expit(x): 1.70×</title></path>
+<text x="549.8" y="273.0" font-size="12" fill="#e6edf3">1.70×</text>
+<text x="262" y="299.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">stats.spearmanr(x, y)</text>
+<path d="M469.6 286.0 H529.6 Q533.6 286.0 533.6 290.0 V300.0 Q533.6 304.0 529.6 304.0 H469.6 Z" fill="#338ced"><title>stats.spearmanr(x, y): 1.58×</title></path>
+<text x="539.6" y="299.0" font-size="12" fill="#e6edf3">1.58×</text>
+<text x="262" y="325.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">interpolate.CubicSpline(s, x)(q)</text>
+<path d="M469.6 312.0 H519.0 Q523.0 312.0 523.0 316.0 V326.0 Q523.0 330.0 519.0 330.0 H469.6 Z" fill="#338ced"><title>interpolate.CubicSpline(s, x)(q): 1.47×</title></path>
+<text x="529.0" y="325.0" font-size="12" fill="#e6edf3">1.47×</text>
+<text x="262" y="351.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">ndimage.median_filter(I, 3)</text>
+<path d="M469.6 338.0 H512.3 Q516.3 338.0 516.3 342.0 V352.0 Q516.3 356.0 512.3 356.0 H469.6 Z" fill="#338ced"><title>ndimage.median_filter(I, 3): 1.40×</title></path>
+<text x="522.3" y="351.0" font-size="12" fill="#e6edf3">1.40×</text>
+<text x="262" y="377.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">signal.fftconvolve(x, x)</text>
+<path d="M469.6 364.0 H507.4 Q511.4 364.0 511.4 368.0 V378.0 Q511.4 382.0 507.4 382.0 H469.6 Z" fill="#338ced"><title>signal.fftconvolve(x, x): 1.35×</title></path>
+<text x="517.4" y="377.0" font-size="12" fill="#e6edf3">1.35×</text>
+<text x="262" y="403.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">ndimage.gaussian_filter(I, 1.5)</text>
+<path d="M469.6 390.0 H506.1 Q510.1 390.0 510.1 394.0 V404.0 Q510.1 408.0 506.1 408.0 H469.6 Z" fill="#338ced"><title>ndimage.gaussian_filter(I, 1.5): 1.34×</title></path>
+<text x="516.1" y="403.0" font-size="12" fill="#e6edf3">1.34×</text>
+<text x="262" y="429.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">sparse.linalg.spsolve(K, x)</text>
+<path d="M469.6 416.0 H501.3 Q505.3 416.0 505.3 420.0 V430.0 Q505.3 434.0 501.3 434.0 H469.6 Z" fill="#338ced"><title>sparse.linalg.spsolve(K, x): 1.29×</title></path>
+<text x="511.3" y="429.0" font-size="12" fill="#e6edf3">1.29×</text>
+<text x="262" y="455.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">fft.fft(x)</text>
+<path d="M469.6 442.0 H491.9 Q495.9 442.0 495.9 446.0 V456.0 Q495.9 460.0 491.9 460.0 H469.6 Z" fill="#338ced"><title>fft.fft(x): 1.21×</title></path>
+<text x="501.9" y="455.0" font-size="12" fill="#e6edf3">1.21×</text>
+<text x="262" y="481.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">spatial.cKDTree(P).query(P)</text>
+<path d="M469.6 468.0 H484.5 Q488.5 468.0 488.5 472.0 V482.0 Q488.5 486.0 484.5 486.0 H469.6 Z" fill="#338ced"><title>spatial.cKDTree(P).query(P): 1.15×</title></path>
+<text x="494.5" y="481.0" font-size="12" fill="#e6edf3">1.15×</text>
+<text x="262" y="507.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">integrate.quad(f, -inf, inf)</text>
+<path d="M469.6 494.0 H471.4 Q475.4 494.0 475.4 498.0 V508.0 Q475.4 512.0 471.4 512.0 H469.6 Z" fill="#338ced"><title>integrate.quad(f, -inf, inf): 1.04×</title></path>
+<text x="481.4" y="507.0" font-size="12" fill="#e6edf3">1.04×</text>
+<text x="262" y="533.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">optimize.curve_fit(f, x, y)</text>
+<path d="M469.6 520.0 H471.0 Q475.0 520.0 475.0 524.0 V534.0 Q475.0 538.0 471.0 538.0 H469.6 Z" fill="#338ced"><title>optimize.curve_fit(f, x, y): 1.04×</title></path>
+<text x="481.0" y="533.0" font-size="12" fill="#e6edf3">1.04×</text>
+<text x="262" y="559.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">signal.lfilter(b, a, x)</text>
+<path d="M469.6 546.0 H464.8 Q460.8 546.0 460.8 550.0 V560.0 Q460.8 564.0 464.8 564.0 H469.6 Z" fill="#eb6263"><title>signal.lfilter(b, a, x): 0.94×</title></path>
+<text x="454.8" y="559.0" font-size="12" text-anchor="end" fill="#e6edf3">0.94×</text>
+<text x="262" y="585.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">signal.filtfilt(b, a, x)</text>
+<path d="M469.6 572.0 H464.2 Q460.2 572.0 460.2 576.0 V586.0 Q460.2 590.0 464.2 590.0 H469.6 Z" fill="#eb6263"><title>signal.filtfilt(b, a, x): 0.94×</title></path>
+<text x="454.2" y="585.0" font-size="12" text-anchor="end" fill="#e6edf3">0.94×</text>
+<text x="262" y="611.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">interpolate.interp1d(s, x)(q)</text>
+<path d="M469.6 598.0 H460.6 Q456.6 598.0 456.6 602.0 V612.0 Q456.6 616.0 460.6 616.0 H469.6 Z" fill="#eb6263"><title>interpolate.interp1d(s, x)(q): 0.91×</title></path>
+<text x="450.6" y="611.0" font-size="12" text-anchor="end" fill="#e6edf3">0.91×</text>
+<text x="262" y="637.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">stats.pearsonr(x, y)</text>
+<path d="M469.6 624.0 H458.4 Q454.4 624.0 454.4 628.0 V638.0 Q454.4 642.0 458.4 642.0 H469.6 Z" fill="#eb6263"><title>stats.pearsonr(x, y): 0.90×</title></path>
+<text x="448.4" y="637.0" font-size="12" text-anchor="end" fill="#e6edf3">0.90×</text>
+<text x="262" y="663.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">linalg.eigh(S)</text>
+<path d="M469.6 650.0 H457.5 Q453.5 650.0 453.5 654.0 V664.0 Q453.5 668.0 457.5 668.0 H469.6 Z" fill="#eb6263"><title>linalg.eigh(S): 0.89×</title></path>
+<text x="447.5" y="663.0" font-size="12" text-anchor="end" fill="#e6edf3">0.89×</text>
+<text x="262" y="689.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">linalg.solve(A, b)</text>
+<path d="M469.6 676.0 H433.4 Q429.4 676.0 429.4 680.0 V690.0 Q429.4 694.0 433.4 694.0 H469.6 Z" fill="#eb6263"><title>linalg.solve(A, b): 0.75×</title></path>
+<text x="423.4" y="689.0" font-size="12" text-anchor="end" fill="#e6edf3">0.75×</text>
+<text x="262" y="715.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">linalg.svd(A)</text>
+<path d="M469.6 702.0 H411.4 Q407.4 702.0 407.4 706.0 V716.0 Q407.4 720.0 411.4 720.0 H469.6 Z" fill="#eb6263"><title>linalg.svd(A): 0.64×</title></path>
+<text x="401.4" y="715.0" font-size="12" text-anchor="end" fill="#e6edf3">0.64×</text>
+<text x="262" y="741.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">sparse: C @ x</text>
+<path d="M469.6 728.0 H408.7 Q404.7 728.0 404.7 732.0 V742.0 Q404.7 746.0 408.7 746.0 H469.6 Z" fill="#eb6263"><title>sparse: C @ x: 0.63×</title></path>
+<text x="398.7" y="741.0" font-size="12" text-anchor="end" fill="#e6edf3">0.63×</text>
+<text x="262" y="767.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">ndimage.label(M)</text>
+<path d="M469.6 754.0 H393.9 Q389.9 754.0 389.9 758.0 V768.0 Q389.9 772.0 393.9 772.0 H469.6 Z" fill="#eb6263"><title>ndimage.label(M): 0.57×</title></path>
+<text x="383.9" y="767.0" font-size="12" text-anchor="end" fill="#e6edf3">0.57×</text>
+<text x="262" y="793.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">signal.find_peaks(x)</text>
+<path d="M469.6 780.0 H392.8 Q388.8 780.0 388.8 784.0 V794.0 Q388.8 798.0 392.8 798.0 H469.6 Z" fill="#eb6263"><title>signal.find_peaks(x): 0.56×</title></path>
+<text x="382.8" y="793.0" font-size="12" text-anchor="end" fill="#e6edf3">0.56×</text>
+<text x="262" y="819.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">linalg.inv(A)</text>
+<path d="M469.6 806.0 H362.1 Q358.1 806.0 358.1 810.0 V820.0 Q358.1 824.0 362.1 824.0 H469.6 Z" fill="#eb6263"><title>linalg.inv(A): 0.45×</title></path>
+<text x="352.1" y="819.0" font-size="12" text-anchor="end" fill="#e6edf3">0.45×</text>
+<text x="262" y="845.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">stats.norm.cdf(x)</text>
+<path d="M469.6 832.0 H352.2 Q348.2 832.0 348.2 836.0 V846.0 Q348.2 850.0 352.2 850.0 H469.6 Z" fill="#eb6263"><title>stats.norm.cdf(x): 0.42×</title></path>
+<text x="342.2" y="845.0" font-size="12" text-anchor="end" fill="#e6edf3">0.42×</text>
+<text x="262" y="871.0" font-size="13" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end" fill="#e6edf3">linalg.cholesky(S)</text>
+<path d="M469.6 858.0 H351.6 Q347.6 858.0 347.6 862.0 V872.0 Q347.6 876.0 351.6 876.0 H469.6 Z" fill="#eb6263"><title>linalg.cholesky(S): 0.42×</title></path>
+<text x="341.6" y="871.0" font-size="12" text-anchor="end" fill="#e6edf3">0.42×</text>
+<line x1="469.6" x2="469.6" y1="96" y2="880" stroke="#656c76" stroke-width="1.5"/>
+<text x="24" y="924" font-size="11" fill="#9198a1">Intel(R) Xeon(R) Processor @ 2.10GHz, 4 threads (both on all of them, virtual machine) · Python 3.13.18 · SciPy 1.18.1 · sciers 0.5.2 · 2026-12-28</text>
+</svg>

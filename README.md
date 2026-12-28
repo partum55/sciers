@@ -105,6 +105,51 @@ Large factorizations, distances, tree queries, interpolations and filters use a 
 `NUMERS_NUM_THREADS`, else one per logical processor. The variables are read once, at the first such call. `numers` has
 a pool of its own.
 
+## Benchmarks
+
+Each bar is SciPy's median time divided by sciers' on the same data, so above 1x sciers is faster. Each result is
+checked against SciPy before it is timed. The bar chart shows 30 of the most used functions, chosen before timing, not by
+the result.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/bench-ops-dark.svg">
+  <img src="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/bench-ops-light.svg" alt="Speedup of sciers over SciPy for 30 common functions on 1,000,000 float64 elements and 1000 by 1000 matrices: from 7 times faster for optimize.brentq to 0.42 times for a Cholesky factorization; 17 faster, 13 slower">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/bench-sizes-dark.svg">
+  <img src="https://raw.githubusercontent.com/partum55/sciers/main/docs/assets/bench-sizes-light.svg" alt="Speedup of sciers over SciPy from 100 to 1 million elements for solve, fft, gaussian_filter and erf">
+</picture>
+
+Measured on sciers 0.5.2 with numers 2.3.0, the wheels from PyPI, against SciPy 1.18.1 with its OpenBLAS. The machine is
+a cloud virtual machine, not a quiet desktop: 4 logical cores of an Intel Xeon at 2.1 GHz with AVX-512, 16 GiB RAM,
+Python 3.13. Both libraries run with their defaults: sciers uses all cores in many functions where SciPy uses one. The
+benchmark has 1,618 calls of 1,230 public functions and 6,619 timings, from 100 to 1 million elements; 155 names are not
+timed yet. Three full runs gave geometric-mean speedups of 1.386, 1.426 and 1.416; the median run is kept.
+
+sciers is faster on 4,040 of the 6,619 timings, and runs at less than half of SciPy's speed on 777. By size, the geometric mean
+is 1.74x at 100 elements, 1.35x at 1,000, 1.10x at 10,000, 1.32x at 100,000 and 1.47x at 1,000,000. By module it goes from
+3.2x for `integrate` and 2.3x for `signal` to 0.75x for `fftpack` and 0.34x for `linalg.blas`.
+[bench/results.md](https://github.com/partum55/sciers/blob/main/bench/results.md) has every number. Where sciers is slower:
+
+- **Large matrices:** of 1000 by 1000, `schur`, `eigvalsh` and `det` run at 0.24x, `cholesky`, `inv` and `lu_factor` at
+  0.4x to 0.5x, `svd` and `solve` at 0.65x to 0.75x (faer against OpenBLAS). `pascal(exact=False)` of 316 rows takes 1.2 s
+  against 4 ms.
+- **`linalg.blas` and `linalg.lapack`:** calls on 100 elements run at 0.1x to 0.45x, the fixed cost of a call from Python.
+  `daxpy`, `dscal` and others that SciPy does in place make a copy.
+- **Distributions of 100,000 elements and more:** `norm.cdf` runs at 0.4x, `lognorm`, `weibull_min` and `pareto` at 0.2x to
+  0.3x; at 100 elements they are 3x to 5x faster. `boxcox` and `yeojohnson` run at 0.1x to 0.2x, `gmean` at 0.1x.
+  `vonmises.cdf` and `nct.cdf` run at 0.03x to 0.07x from 1,000 elements.
+- **`special` up to 10,000 elements:** `erf` and `expit` run at 0.5x to 0.6x. At 10,000 elements threads start, and times
+  there change most from run to run. `sph_legendre_p_all` and `assoc_legendre_p_all` of many points run at 0.1x,
+  `roots_hermite` of order 1000 at 0.05x, `mathieu_a` and `mathieu_b` at 0.05x to 0.15x.
+- **Cosine and sine transforms:** `dct` runs at 0.5x to 0.7x from 100,000 elements, `dctn` at 0.35x to 0.5x from 10,000.
+- **Sparse arrays:** products with a vector run at 0.35x to 0.7x, `C + C` and `C * C` of a million rows at 0.4x.
+
+17 more calls are not timed at the sizes where the results differ from SciPy's. In 15 of them sciers has the better value,
+checked with mpmath or by putting the result back: `itairy`, `obl_rad2`, `pro_rad2`, `levy_stable.pdf` and others.
+`fftpack.shift` differs on purpose, and `det` of a complex matrix that overflows is NaN in place of infinity. `sparse.random_array` of 100,000 by 100,000 runs out of memory.
+
 ## Roadmap
 
 - `fft`, `ndimage`, `signal`, `sparse`, `cluster`: done
