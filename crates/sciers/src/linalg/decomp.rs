@@ -2,7 +2,7 @@
 
 use faer::diag::DiagMut;
 use faer::dyn_stack::{MemBuffer, MemStack};
-use faer::linalg::evd::{self, ComputeEigenvectors};
+use faer::linalg::evd::{self, ComputeEigenvectors, tridiag};
 use faer::linalg::householder;
 use faer::linalg::matmul::matmul;
 use faer::linalg::qr::col_pivoting::factor as pivoted;
@@ -12,6 +12,7 @@ use faer::{Accum, Conj, Mat, MatRef, Par};
 use numers::{Array, Error, Result, broadcast_shapes};
 
 use super::factor::{Trans, cholesky, mirrored, solve_triangular};
+use super::structured::tridiagonal_values;
 use super::{index, index_array, matrices, shape_text, square};
 use crate::field::{Field, lend, owned, push, store, view, with_field, work_dtype};
 use crate::par;
@@ -401,8 +402,31 @@ type EighParts<T> = (Vec<<T as Field>::RealPart>, Option<Mat<T>>);
 pub(super) fn eigh_one<T: Field>(a: Mat<T>, vectors: bool, par: Par) -> Result<EighParts<T>> {
     let n = a.nrows();
     let fail = || no_convergence("Eigenvalues");
-    let (a, e) = scaled(a).ok_or_else(fail)?;
+    let (mut a, e) = scaled(a).ok_or_else(fail)?;
     let mut w = vec![T::zero(); n];
+    if !vectors && n > 1 {
+        let size = plain::recommended_block_size::<T>(n, n);
+        let mut factors = Mat::<T>::zeros(size, n - 1);
+        let mut mem = MemBuffer::new(tridiag::tridiag_in_place_scratch::<T>(
+            n,
+            par,
+            Default::default(),
+        ));
+        tridiag::tridiag_in_place(
+            a.as_mut(),
+            factors.as_mut(),
+            par,
+            MemStack::new(&mut mem),
+            Default::default(),
+        );
+        let mut d: Vec<f64> = (0..n).map(|i| a[(i, i)].re()).collect();
+        let mut beside: Vec<f64> = (1..n).map(|i| a[(i, i - 1)].modulus()).collect();
+        if !tridiagonal_values(&mut d, &mut beside) {
+            return Err(fail());
+        }
+        let w: Vec<T> = d.into_iter().map(|d| T::parts(d, 0.0)).collect();
+        return Ok((unscale(&w, e), None));
+    }
     let mut v = vectors.then(|| Mat::zeros(n, n));
     let job = if vectors {
         ComputeEigenvectors::Yes

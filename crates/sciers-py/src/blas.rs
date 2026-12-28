@@ -1,8 +1,9 @@
 //! `sciers._sciers._blas`: what `sciers/linalg/_f2py.py` calls for BLAS.
 
 use numers::{Array, Complex, DType};
+use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyComplex, PyTuple};
+use pyo3::types::{PyBool, PyComplex, PyDict, PyInt, PyString, PyTuple};
 use sciers::linalg::blas::{self, Routine, Value};
 use sciers::linalg::lapack;
 
@@ -61,39 +62,97 @@ fn give(py: Python<'_>, x: Value) -> PyResult<Bound<'_, PyAny>> {
     }
 }
 
-/// A function of BLAS or LAPACK for the arguments that need no care.
-#[pyclass(frozen)]
-struct Quick(Library);
+/// A function of BLAS or LAPACK: the class that `Routine` of `sciers/linalg/_f2py.py` extends.
+///
+/// Arguments that need no care go straight to the core; all others to `_family` in Python.
+#[pyclass(frozen, subclass)]
+struct Quick {
+    library: Library,
+    /// The names of the arguments.
+    names: Py<PyTuple>,
+}
 
 enum Library {
     Blas(Routine),
     /// With whether arrays of integers have 32 bits.
     Lapack(lapack::Routine, bool),
+    /// No arguments are plain enough.
+    None,
 }
 
 #[pymethods]
 impl Quick {
-    #[staticmethod]
-    fn blas(name: &str) -> Option<Self> {
-        Routine::named(name).map(|f| Quick(Library::Blas(f)))
+    #[new]
+    fn new(name: &str, blas: bool, narrow: bool, names: Py<PyTuple>) -> Self {
+        let library = match blas {
+            true => Routine::named(name).map(Library::Blas),
+            false => lapack::Routine::named(name)
+                .filter(lapack::Routine::is_plain)
+                .map(|f| Library::Lapack(f, narrow)),
+        };
+        Quick {
+            library: library.unwrap_or(Library::None),
+            names,
+        }
     }
 
-    /// `None` for the functions that no arguments are plain enough for.
-    #[staticmethod]
-    fn lapack(name: &str, narrow: bool) -> Option<Self> {
-        let routine = lapack::Routine::named(name).filter(lapack::Routine::is_plain)?;
-        Some(Quick(Library::Lapack(routine, narrow)))
+    #[pyo3(signature = (*args, **kwargs))]
+    fn __call__<'py>(
+        slf: &Bound<'py, Self>,
+        args: &Bound<'py, PyTuple>,
+        kwargs: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if let Some(out) = slf.get().plain(args, kwargs)? {
+            return Ok(out);
+        }
+        let all: Vec<_> = [slf.as_any().clone()].into_iter().chain(args).collect();
+        let family = slf.getattr(intern!(slf.py(), "_family"))?;
+        family.call(PyTuple::new(slf.py(), all)?, kwargs)
     }
+}
 
-    /// The results for numbers and then plain arrays of the type of the function, with the defaults
-    /// for all else, or `None`: see `Routine::plain`.
-    fn call<'py>(&self, args: &Bound<'py, PyTuple>) -> PyResult<Option<Bound<'py, PyAny>>> {
+impl Quick {
+    /// The results for numbers and plain arrays of the type of the function in the usual order, with
+    /// `lower` or the defaults for all else, or `None`: see `Routine::plain`.
+    fn plain<'py>(
+        &self,
+        args: &Bound<'py, PyTuple>,
+        kwargs: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = args.py();
+        if let Library::None = self.library {
+            return Ok(None);
+        }
+        let mut lower = None;
+        for (key, value) in kwargs.into_iter().flatten() {
+            let key = key.cast::<PyString>()?;
+            let flag =
+                value.is_exact_instance_of::<PyBool>() || value.is_exact_instance_of::<PyInt>();
+            match key.to_str()? {
+                // Any integer is a flag for these, and none of them matters.
+                name if flag
+                    && name.starts_with("overwrite_")
+                    && self.names.bind(py).contains(key)? => {}
+                "lower" if flag => match value.extract::<i64>() {
+                    Ok(x @ (0 | 1)) => lower = Some(x),
+                    _ => return Ok(None),
+                },
+                _ => return Ok(None),
+            }
+        }
         let (mut scalars, mut arrays) = (Vec::new(), Vec::new());
+        // How many arrays there are before the numbers.
+        let mut before = 0;
         for a in args.iter_borrowed() {
             if is_array(&a)? {
                 arrays.push(a.extract::<Arg>()?.0);
-            } else if let (true, Some((x, _))) = (arrays.is_empty(), number(&a)?) {
+            } else if let Some((x, _)) = number(&a)? {
+                if scalars.is_empty() {
+                    before = arrays.len();
+                }
+                if before != arrays.len() {
+                    return Ok(None);
+                }
                 scalars.push(Complex::new(x, 0.0));
             } else {
                 return Ok(None);
@@ -101,10 +160,12 @@ impl Quick {
         }
         let arrays: Vec<&Array> = arrays.iter().collect();
         // Letting other threads run costs as much as a few elements do.
-        let plain = || match self.0 {
-            Library::Blas(f) => f.plain(&scalars, &arrays),
-            Library::Lapack(f, _) if scalars.is_empty() => f.plain(&arrays),
-            Library::Lapack(..) => Ok(None),
+        let plain = || match self.library {
+            Library::Blas(f) if before == if f.family == "rot" { 2 } else { 0 } => {
+                f.plain(&scalars, &arrays, lower)
+            }
+            Library::Lapack(f, _) if before == 0 => f.plain(&scalars, &arrays, lower),
+            _ => Ok(None),
         };
         let r = match arrays.iter().all(|a| a.len() < 100) {
             true => plain(),
@@ -113,7 +174,7 @@ impl Quick {
         let Some(mut out) = r.map_err(|e| to_py(py, e))? else {
             return Ok(None);
         };
-        if let Library::Lapack(_, true) = self.0 {
+        if let Library::Lapack(_, true) = self.library {
             for x in &mut out {
                 if let Value::Array(a) = x
                     && a.dtype() == DType::I64

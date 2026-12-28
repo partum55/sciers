@@ -11,6 +11,7 @@ import warnings as _warnings
 
 import numers as _nm
 
+from .._sciers import _blas
 from ._structured import ComplexWarning
 
 DTYPES = {"s": _nm.dtype("float32"), "d": _nm.dtype("float64"), "c": _nm.dtype("complex64"), "z": _nm.dtype("complex128")}
@@ -24,14 +25,19 @@ def _ordinal(i):
     return f"{i}{'th' if i % 100 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get(i % 10, 'th')}"
 
 
-class Routine:
+class Routine(_blas.Quick):
     """A function of BLAS or LAPACK for one element type.
 
     ``typecode`` (and ``prefix``) is its letter, ``s``, ``d``, ``c`` or ``z``, ``dtype`` the type of its arrays, and
     ``int_dtype`` that of its integer arrays. Input arrays are never written to, whatever ``overwrite_*`` is.
+    Calls go through the class in Rust, which gives plain arrays straight to the core and all else to ``_family``.
     """
 
-    def __init__(self, name, family, typecode, core, module_name, int_dtype, quick=None):
+    def __new__(cls, name, family, typecode, core, module_name, int_dtype):
+        return super().__new__(cls, name, module_name.startswith("fblas"), int_dtype == _nm.int32,
+                               family.__code__.co_varnames[1:family.__code__.co_argcount])
+
+    def __init__(self, name, family, typecode, core, module_name, int_dtype):
         self.__name__ = self.__qualname__ = name
         self.__doc__ = f"``{name}``: {family.__doc__}"
         self.typecode = self.prefix = typecode
@@ -40,15 +46,6 @@ class Routine:
         self.module_name = module_name
         self._family = family
         self._core = core
-        self._quick = quick
-
-    def __call__(self, *args, **kwargs):
-        # Plain arrays go straight to the core, which gives None for all else.
-        if self._quick is not None and not kwargs:
-            result = self._quick(args)
-            if result is not None:
-                return result
-        return self._family(self, *args, **kwargs)
 
     def __repr__(self):
         return f"<function {self.__name__} of sciers.linalg>"
@@ -101,7 +98,7 @@ class Routine:
 
     def _size(self, size):
         """A size of a work array in the precision of the function, rounded up."""
-        if self.typecode in "sc":
+        if self.typecode in "sc" and size > 1 << 24:
             rounded = _nm.float32(size)
             size = rounded if rounded >= size else _nm.nextafter(rounded, _nm.float32("inf"))
         return float(size)
@@ -169,6 +166,8 @@ class Routine:
         """A scalar, or the first element of an array."""
         if value is None:
             value = default
+        if type(value) is float:
+            return complex(value)
         try:
             try:
                 return complex(value)
@@ -195,9 +194,11 @@ class Routine:
 
     def array(self, name, value):
         """An array, whose number of axes does not matter: a vector is its elements in Fortran order."""
+        if type(value) is _nm.Array and value.dtype is self.dtype:
+            return value
         a = _nm.asarray(value)
         if a.dtype.kind == "c" and self.typecode in "sd":
-            _warnings.warn("Casting complex values to real discards the imaginary part", ComplexWarning, stacklevel=5)
+            _warnings.warn("Casting complex values to real discards the imaginary part", ComplexWarning, stacklevel=4)
         return a
 
     def matrix(self, name, value, rows=None, cols=None):
@@ -250,10 +251,14 @@ class Routine:
         return a
 
 
+# The place in "sdcz" of the letter for elements of each type.
+_SCORES = {char: i for i, chars in enumerate(("?bBhHef", "iIlLqQdg", "F", "DG")) for char in chars}
+
+
 def best_type(arrays=(), dtype=None):
     """``find_best_blas_type``."""
     def score(dtype):
-        return next((i for i, chars in enumerate(("?bBhHef", "iIlLqQdg", "F", "DG")) if dtype.char in chars), 1)
+        return _SCORES.get(dtype.char, 1)
 
     fortran = False
     if arrays:
@@ -268,12 +273,11 @@ def best_type(arrays=(), dtype=None):
     return prefix, DTYPES[prefix], fortran
 
 
-def routines(names, families, core, module_name, quick):
+def routines(names, families, core, module_name):
     """All routines by name: first those with 32-bit integer arrays, then those with 64-bit ones.
 
     ``names`` are triples of name, family and letter, and ``families`` a module. The function of a family may be another one
-    for complex numbers, whose name ends in ``_complex``. ``quick(name, narrow)``, for 32-bit integers if ``narrow``, may
-    give what has a ``call`` for the tuple of arguments that is tried first.
+    for complex numbers, whose name ends in ``_complex``.
     """
     names = list(names)
 
@@ -281,8 +285,7 @@ def routines(names, families, core, module_name, quick):
         found = getattr(families, family)
         return found if letter in "sd" else getattr(families, f"{family}_complex", found)
 
-    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints),
-                                getattr(quick(name, ints == "int32"), "call", None))
+    return tuple({name: Routine(name, function(family, letter), letter, core, module, _nm.dtype(ints))
                   for name, family, letter in names}
                  for module, ints in ((module_name, "int32"), (f"{module_name}_64", "int64")))
 

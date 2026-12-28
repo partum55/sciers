@@ -293,14 +293,26 @@ fn panel<T: Element>(
     let (mut l, mut w) = (Mat::<T>::new(n, width + 1), Mat::<T>::new(n, width + 1));
     let alpha = (1.0 + 17f64.sqrt()) / 8.0;
     // Column `i` of what is left, from row `k` on, with the updates.
-    let column = |a: &Mat<T>, l: &Mat<T>, w: &Mat<T>, i: usize, k: usize| {
+    let column = |a: &Mat<T>, l: &Mat<T>, w: &Mat<T>, piv: &[i64], i: usize, k: usize| {
         let mut x = vec![T::ZERO; n];
         for (j, x) in x.iter_mut().enumerate().take(i).skip(k) {
             *x = c(a[(i, j)]);
         }
         x[i..].copy_from_slice(&a.col(i)[i..]);
-        for p in 0..k - j0 {
-            blas::axpy(-c(w[(i, p)]), &l.col(p)[k..], &mut x[k..]);
+        let mut p = 0;
+        while p < k - j0 {
+            let (s, u) = (c(w[(i, p)]), &l.col(p)[k..]);
+            if piv[j0 + p] < 0 {
+                // The two products of a block of order 2 may cancel: they are added up first.
+                let (t, v) = (c(w[(i, p + 1)]), &l.col(p + 1)[k..]);
+                for ((x, &u), &v) in x[k..].iter_mut().zip(u).zip(v) {
+                    *x = *x - (u * s + v * t);
+                }
+                p += 2;
+            } else {
+                blas::axpy(-s, u, &mut x[k..]);
+                p += 1;
+            }
         }
         if hermitian {
             x[i] = T::of(x[i].r());
@@ -309,7 +321,7 @@ fn panel<T: Element>(
     };
     let mut k = j0;
     while k < n && (whole || k - j0 < width) {
-        let mut x = column(a, &l, &w, k, k);
+        let mut x = column(a, &l, &w, piv, k, k);
         let akk = x[k].size1();
         let (at, colmax) = match k + 1 < n {
             true => peak(&x[k + 1..], last),
@@ -329,7 +341,7 @@ fn panel<T: Element>(
         let (mut kp, mut two) = (k, false);
         let mut y = Vec::new();
         if akk < alpha * colmax {
-            y = column(a, &l, &w, imax, k);
+            y = column(a, &l, &w, piv, imax, k);
             let rowmax = largest((k..n).filter(|&i| i != imax).map(|i| y[i].size1()));
             if akk < alpha * colmax * (colmax / rowmax) {
                 kp = imax;
@@ -356,25 +368,15 @@ fn panel<T: Element>(
         if two {
             let kp = kp as i64 + 1;
             (piv[k], piv[k + 1]) = (-kp, -kp);
-            // The inverse of the block of order 2, scaled by its element off the diagonal.
+            // The inverse of the block of order 2, through ratios that cannot overflow.
             let d = x[k + 1];
+            let (f, g) = (y[k + 1].over(d), x[k].over(c(d)));
+            let t = T::ONE.over(f * g - T::ONE);
+            let (low, high) = (t.over(c(d)), t.over(d));
             let (mut first, mut second) = (vec![T::ZERO; n], vec![T::ZERO; n]);
-            if hermitian {
-                let size = d.size();
-                let (p, q) = (y[k + 1].r() / size, x[k].r() / size);
-                let t = 1.0 / (p * q - 1.0) / size;
-                let d = d.times(1.0 / size);
-                for i in k + 2..n {
-                    first[i] = (x[i].times(p) - d * y[i]).times(t);
-                    second[i] = (y[i].times(q) - d.conj() * x[i]).times(t);
-                }
-            } else {
-                let (p, q) = (y[k + 1].over(d), x[k].over(d));
-                let t = T::ONE.over(p * q - T::ONE).over(d);
-                for i in k + 2..n {
-                    first[i] = t * (p * x[i] - y[i]);
-                    second[i] = t * (q * y[i] - x[i]);
-                }
+            for i in k + 2..n {
+                first[i] = (x[i] * f - y[i]) * low;
+                second[i] = (y[i] * g - x[i]) * high;
             }
             a.col_mut(k)[k + 2..].copy_from_slice(&first[k + 2..]);
             a.col_mut(k + 1)[k + 2..].copy_from_slice(&second[k + 2..]);
@@ -390,14 +392,9 @@ fn panel<T: Element>(
             let x = if kp == k { x } else { y };
             let d = x[k];
             w.col_mut(p).copy_from_slice(&x);
-            let t = if hermitian {
-                T::of(1.0 / d.r())
-            } else {
-                T::ONE.over(d)
-            };
             let to = l.col_mut(p);
             to[k] = T::ONE;
-            (to[k + 1..].iter_mut().zip(&x[k + 1..])).for_each(|(l, &x)| *l = t * x);
+            (to[k + 1..].iter_mut().zip(&x[k + 1..])).for_each(|(l, &x)| *l = x.over(d));
             a[(k, k)] = d;
             a.col_mut(k)[k + 1..].copy_from_slice(&l.col(p)[k + 1..]);
             k += 1;
@@ -791,4 +788,49 @@ pub(super) fn run<T: Element>(family: &str, args: &Args<'_>) -> Result<Option<Ou
         _ => return Ok(None),
     }
     .done()
+}
+
+/// `lu`, `d` and `perm` of [`linalg::ldl`](crate::linalg::ldl).
+pub(in crate::linalg) fn ldl<T: Element>(
+    a: &Array,
+    lower: bool,
+    hermitian: bool,
+) -> Result<[Array; 3]> {
+    let n = a.shape()[0];
+    let data = a.t().to_vec::<T>().expect("of this type");
+    let (f, _) = Factors::new(Mat { data, m: n, n }, lower, hermitian);
+    // The rows and columns of an upper triangle are in reverse.
+    let at = |i: usize| if lower { i } else { n - 1 - i };
+    let mut d = vec![T::ZERO; n * n];
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut l = f.whole();
+    for k in f.blocks() {
+        if f.piv[k] < 0 {
+            let x = f.a[(k + 1, k)];
+            d[at(k + 1) * n + at(k)] = x;
+            d[at(k) * n + at(k + 1)] = f.c(x);
+        }
+        let (i, p) = f.swapped(k);
+        order.swap(i, p);
+    }
+    for k in 0..n {
+        d[at(k) * n + at(k)] = f.a[(k, k)];
+        l.col_mut(k)[..k].fill(T::ZERO);
+        l[(k, k)] = T::ONE;
+    }
+    // Row by row in memory, as the result is.
+    let mut l = l.t();
+    if !lower {
+        (0..n).for_each(|i| l.col_mut(i).reverse());
+    }
+    let mut lu = Vec::with_capacity(n * n);
+    let mut row = vec![0; n];
+    order.iter().enumerate().for_each(|(i, &o)| row[o] = i);
+    (0..n).for_each(|i| lu.extend_from_slice(l.col(row[at(i)])));
+    let perm: Vec<i64> = (0..n).map(|i| at(order[at(i)]) as i64).collect();
+    Ok([
+        Array::from_vec(lu, &[n, n])?,
+        Array::from_vec(d, &[n, n])?,
+        Array::from_vec(perm, &[n])?,
+    ])
 }

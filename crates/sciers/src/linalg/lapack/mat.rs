@@ -365,8 +365,8 @@ pub(super) fn mul_triangles<T: Element>(
         false => BlockStructure::TriangularUpper,
     };
     let (fa, fb) = (T::faer(&a.data), T::faer(&b.data));
-    let (fa, conj_a) = with_op(op_a, MatRef::from_column_major_slice(&fa, n, n));
-    let (fb, conj_b) = with_op(op_b, MatRef::from_column_major_slice(&fb, n, n));
+    let (fa, conj_a) = with_op(op_a, MatRef::from_column_major_slice(fa, n, n));
+    let (fb, conj_b) = with_op(op_b, MatRef::from_column_major_slice(fb, n, n));
     T::with_faer(&mut c.data, |c| {
         par::with(n, |par| {
             matmul_with_conj(
