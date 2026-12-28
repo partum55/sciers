@@ -382,7 +382,8 @@ def kron(A, B, format=None):
     before = [co.repeat(B.nnz) for co in coords[:-B.ndim]]
     coords = before + [((co * n)[:, None] + Bco).ravel()
                        for co, n, Bco in zip(coords[-B.ndim:], B.shape, B.coords)]
-    data = (A.data[:, None] * B.data).ravel()
+    # In one type first, for a product of mixed types is slower.
+    data = (A.data.astype(np.result_type(A.data, B.data), copy=False)[:, None] * B.data).ravel()
 
     return coo_sparse((data, tuple(coords)), shape=output_shape).asformat(format)
 
