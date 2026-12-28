@@ -273,7 +273,7 @@ pub(super) fn real(h: &mut Mat<f64>, z: &mut Mat<f64>) -> bool {
         // Little depends on these, which were the best of a few for orders of 200 to 1000.
         let pairs = match m {
             ..150 => 5,
-            ..1500 => 16,
+            150..1500 => 16,
             _ => 32,
         };
         let size = (3 * pairs).min((m - 1) / 3);

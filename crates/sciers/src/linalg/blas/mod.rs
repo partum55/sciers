@@ -427,7 +427,10 @@ impl Args<'_> {
         f: impl Fn(&[T], &mut [T]),
     ) -> Result<Value> {
         let Some(a) = self.whole::<T>(i, at) else {
-            return self.change(i, at, |y| f(&y.to_vec(), y));
+            return self.change(i, at, |y| {
+                let old = y.to_vec();
+                f(&old, y)
+            });
         };
         let mut out = Array::empty(T::DTYPE, a.shape(), Order::C)?;
         let new = out.as_mut_slice().expect("new and in C order");
