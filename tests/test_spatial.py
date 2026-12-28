@@ -268,3 +268,13 @@ def test_geometric_slerp():
     assert "antipodes" in str(caught[0].message)
     with pytest.raises(ValueError):
         ss.geometric_slerp([2, 0], [1, 0], t)
+
+
+@pytest.mark.parametrize("n", [1, 2, 15, 16, 17, 70])
+def test_square_form(n):
+    y = RNG.random(n * (n - 1) // 2)
+    for v in (y, y.astype("f4"), np.concatenate((y, y))[::2][:len(y)] if n > 1 else y):
+        square = sd.squareform(nm.asarray(v))
+        assert square.dtype == v.dtype
+        np.testing.assert_array_equal(np.asarray(square), spd.squareform(v))
+        np.testing.assert_array_equal(np.asarray(sd.squareform(square)), v)

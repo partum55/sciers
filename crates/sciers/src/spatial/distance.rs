@@ -603,6 +603,27 @@ pub fn squareform(x: &Array) -> Result<Array> {
     match *x.shape() {
         [len] => {
             let d = num_obs_y(len)?.max(1);
+            if let Some(x) = x.as_slice::<f64>() {
+                let mut out = vec![0.0; d * d];
+                let mut rest = x;
+                for (i, row) in out.chunks_exact_mut(d).enumerate() {
+                    let (above, more) = rest.split_at(d - 1 - i);
+                    row[i + 1..].copy_from_slice(above);
+                    rest = more;
+                }
+                // The other triangle in tiles, for the cache.
+                const TILE: usize = 16;
+                for top in (0..d).step_by(TILE) {
+                    for left in (0..=top).step_by(TILE) {
+                        for i in top..(top + TILE).min(d) {
+                            for j in left..(left + TILE).min(i) {
+                                out[i * d + j] = out[j * d + i];
+                            }
+                        }
+                    }
+                }
+                return Array::from_vec(out, &[d, d]);
+            }
             // The diagonal takes the zero that is put after the elements.
             let zero = Array::zeros(x.dtype(), &[1], numers::Order::C)?;
             let all = numers::shape::concatenate(&[x, &zero], None)?;
