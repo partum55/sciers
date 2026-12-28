@@ -1,6 +1,10 @@
 //! The statistics that [`reduce`](super::reduce) computes: those of `scipy.stats`.
 
+use std::borrow::Cow;
 use std::f64::consts::PI;
+use std::ops::Add;
+
+use faer::c64;
 
 use super::order;
 use super::reduce::{INSIDE, OUTSIDE, PRECISION, SMALL, Statistic, TOO_BIG};
@@ -8,18 +12,25 @@ use crate::special;
 
 /// The pairwise sum of `n` terms, as NumPy adds. On a thread of the pool the others help, which
 /// changes nothing in the sum.
-pub(crate) fn sum_by(n: usize, f: &(impl Fn(usize) -> f64 + Sync)) -> f64 {
+pub(crate) fn sum_by<T: Copy + Send + Add<Output = T> + Default>(
+    n: usize,
+    f: &(impl Fn(usize) -> T + Sync),
+) -> T {
     /// From this many terms on they are shared.
     const SHARED: usize = 1 << 14;
-    fn part(a: usize, n: usize, f: &(impl Fn(usize) -> f64 + Sync)) -> f64 {
+    fn part<T: Copy + Send + Add<Output = T> + Default>(
+        a: usize,
+        n: usize,
+        f: &(impl Fn(usize) -> T + Sync),
+    ) -> T {
         if n < 8 {
-            return (a..a + n).fold(0.0, |s, i| s + f(i));
+            return (a..a + n).fold(T::default(), |s, i| s + f(i));
         }
         if n <= 128 {
-            let mut r: [f64; 8] = std::array::from_fn(|k| f(a + k));
+            let mut r: [T; 8] = std::array::from_fn(|k| f(a + k));
             for i in (8..n - n % 8).step_by(8) {
                 for (k, r) in r.iter_mut().enumerate() {
-                    *r += f(a + i + k);
+                    *r = *r + f(a + i + k);
                 }
             }
             let s = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
@@ -416,7 +427,10 @@ impl Statistic for Summary {
                     let above = if include.1 { v > high } else { v >= high };
                     !(below || above)
                 };
-                let kept: Vec<f64> = x.iter().copied().filter(|&v| inside(v)).collect();
+                let kept: Cow<[f64]> = match low.is_nan() && high.is_nan() {
+                    true => x.into(),
+                    false => x.iter().copied().filter(|&v| inside(v)).collect(),
+                };
                 flags |= if kept.is_empty() { OUTSIDE } else { INSIDE };
                 let m = kept.len() as f64;
                 out[0] = match what {
@@ -479,8 +493,10 @@ impl Statistic for Summary {
             } => {
                 let period = high - low;
                 let scale = 2.0 * PI / period;
-                let s = sum_by(x.len(), &|i| (x[i] * scale).sin());
-                let c = sum_by(x.len(), &|i| (x[i] * scale).cos());
+                let c64 { re: c, im: s } = sum_by(x.len(), &|i| {
+                    let (s, c) = (x[i] * scale).sin_cos();
+                    c64::new(c, s)
+                });
                 let r = ((s / n).powi(2) + (c / n).powi(2)).sqrt();
                 // Equal angles have a resultant of length 1, which rounding may miss.
                 let equal = (x.first())
@@ -606,12 +622,12 @@ impl Statistic for Summary {
 
 fn kstat(x: &[f64], order: u8) -> f64 {
     let n = x.len() as f64;
-    let s: [f64; 4] = std::array::from_fn(|k| {
-        if k < usize::from(order) {
-            sum_by(x.len(), &|i| x[i].powi(k as i32 + 1))
-        } else {
-            0.0
-        }
+    let s: [f64; 4] = std::array::from_fn(|k| match k {
+        _ if k >= usize::from(order) => 0.0,
+        0 => sum(x),
+        1 => sum_by(x.len(), &|i| x[i] * x[i]),
+        2 => sum_by(x.len(), &|i| x[i] * (x[i] * x[i])),
+        _ => sum_by(x.len(), &|i| (x[i] * x[i]) * (x[i] * x[i])),
     });
     let [s1, s2, s3, s4] = s;
     match order {
@@ -667,6 +683,21 @@ fn expectile(x: &[f64], weights: Option<&[f64]>, alpha: f64) -> f64 {
         return f64::NAN;
     }
     let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
+    // Newton's method: the mean with weights by the side on which each value is of the last one. The
+    // function is of straight pieces and bends one way, so that it ends on the piece of the root.
+    let mut t = mean(x);
+    for _ in 0..30 {
+        let c64 { re, im } = sum_by(x.len(), &|i| {
+            let w = weight(i) * if x[i] > t { alpha } else { 1.0 - alpha };
+            c64::new(w, w * x[i])
+        });
+        let last = t;
+        t = im / re;
+        if t == last {
+            return t;
+        }
+    }
+    // Where it does not end soon, as next to the levels 0 and 1, by the values in order.
     let mut at: Vec<usize> = (0..x.len()).collect();
     at.sort_by(|&i, &j| x[i].total_cmp(&x[j]));
     // The sums of weights and of weighted values from each position on.

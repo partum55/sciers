@@ -24,7 +24,13 @@ fn coordinates(places: &[usize], shape: &[usize]) -> Result<Array> {
     let apart = strides(shape);
     let mut out = Vec::with_capacity(shape.len() * places.len());
     for (&a, &n) in apart.iter().zip(shape) {
-        out.extend(places.iter().map(|&i| (i / a % n) as i32));
+        match u32::try_from(places.len()) {
+            Ok(_) => {
+                let (a, n) = (a as u32, n as u32);
+                out.extend(places.iter().map(|&i| (i as u32 / a % n) as i32));
+            }
+            Err(_) => out.extend(places.iter().map(|&i| (i / a % n) as i32)),
+        }
     }
     let mut full = vec![shape.len()];
     full.extend_from_slice(shape);
@@ -59,10 +65,7 @@ pub fn distance_transform_bf(
         &vec![true; 3usize.pow(ndim as u32)],
         &vec![0; ndim],
     )?;
-    let mut set = vec![false; near.len];
-    for (&p, &x) in near.at.iter().zip(&on) {
-        set[p] = x;
-    }
+    let set = near.pad(&on, false);
     let apart = strides(shape);
     let at = |i: usize| {
         apart
@@ -73,8 +76,9 @@ pub fn distance_transform_bf(
     // The zeros next to a nonzero element, last first as SciPy lists them.
     let border: Vec<(usize, Vec<isize>)> = (0..on.len())
         .rev()
-        .filter(|&i| !on[i] && near.offsets.iter().any(|&o| set[near.of(near.at[i], o)]))
-        .map(|i| (i, at(i).collect()))
+        .zip(near.places().rev())
+        .filter(|&(i, p)| !on[i] && near.offsets.iter().any(|&o| set[near.of(p, o)]))
+        .map(|(i, _)| (i, at(i).collect()))
         .collect();
 
     let mut nearest = 0;
@@ -141,47 +145,38 @@ pub fn distance_transform_cdt(input: &Array, structure: &Array) -> Result<(Array
     if structure.ndim() != shape.len() || structure.shape().iter().any(|&n| n != 3) {
         return Err(invalid("metric sizes must be equal to 3"));
     }
-    let mut chosen = load_bool(structure)?;
-    let half = chosen.len() / 2;
-    chosen[half..].fill(false);
-    let near = Neighbors::new(shape, structure.shape(), &chosen, &vec![0; shape.len()])?;
-    let mut distances: Vec<i32> = load_bool(input)?
-        .into_iter()
-        .map(|x| -i32::from(x))
-        .collect();
-    let mut places: Vec<usize> = (0..distances.len()).collect();
-    for _ in 0..2 {
-        let mut far = vec![-1; near.len];
-        let mut found = vec![0; near.len];
-        for (i, &p) in near.at.iter().enumerate() {
-            far[p] = distances[i];
-            found[p] = places[i];
-        }
-        for (i, &p) in near.at.iter().enumerate() {
-            if far[p] == 0 {
-                continue;
+    let chosen = load_bool(structure)?;
+    let ndim = shape.len();
+    let all = vec![true; chosen.len()];
+    let near = Neighbors::new(shape, structure.shape(), &all, &vec![0; ndim])?;
+    let before = near.offsets.iter().zip(&chosen).take(chosen.len() / 2);
+    let before: Vec<isize> = before.filter(|(_, on)| **on).map(|(&o, _)| o).collect();
+    // Farther than any element; one more still fits.
+    const FAR: i32 = i32::MAX - 1;
+    let on = load_bool(input)?;
+    let start: Vec<i32> = on.iter().map(|&x| if x { FAR } else { 0 }).collect();
+    let mut far = near.pad(&start, FAR);
+    let mut found = near.pad(&(0..on.len()).collect::<Vec<_>>(), 0);
+    let mut visit = |p: usize, sign: isize| {
+        let (mut best, mut from) = (far[p], p);
+        for &o in &before {
+            let q = near.of(p, sign * o);
+            let t = far[q] + 1;
+            if t < best {
+                (best, from) = (t, q);
             }
-            let mut best = far[p];
-            let mut from = p;
-            for &o in &near.offsets {
-                let q = near.of(p, o);
-                let t = far[q];
-                if t >= 0 && (best < 0 || t + 1 < best) {
-                    best = t + 1;
-                    from = q;
-                }
-            }
-            far[p] = best;
-            found[p] = found[from];
-            distances[i] = best;
-            places[i] = found[p];
         }
-        // The second pass is the first over the array turned around.
-        distances.reverse();
-        places.reverse();
-    }
-    let distances = Array::from_vec(distances, shape)?;
-    Ok((distances, coordinates(&places, shape)?))
+        far[p] = best;
+        found[p] = found[from];
+    };
+    near.places().for_each(|p| visit(p, 1));
+    near.places().rev().for_each(|p| visit(p, -1));
+    let distances = near.crop(&far, |x| if x == FAR { -1 } else { x });
+    let places = near.crop(&found, |i| i);
+    Ok((
+        Array::from_vec(distances, shape)?,
+        coordinates(&places, shape)?,
+    ))
 }
 
 /// One dimension of the feature transform: replaces the nearest zero of each element of a line

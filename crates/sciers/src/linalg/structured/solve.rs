@@ -102,6 +102,55 @@ impl<T: Field> Band<T> {
     }
 }
 
+/// Solves with a tridiagonal matrix in the storage of [`Band::new`] by `l @ d @ l.conj().T`, which
+/// takes no roots. The error is that of [`Band::factor`].
+fn tridiagonal<T: Field>(
+    ab: &[T],
+    n: usize,
+    lower: bool,
+    x: &mut [T],
+    nrhs: usize,
+) -> std::result::Result<(), usize> {
+    let (first, second) = ab.split_at(n);
+    let (main, beside) = if lower {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let real = |x: f64| T::parts(x, 0.0);
+    let mut factors: Vec<(T, T)> = Vec::with_capacity(n);
+    let mut d = T::zero();
+    for i in 0..n {
+        d = real(main[i].re()) - d;
+        if d.re().is_nan() || d.re() <= 0.0 {
+            return Err(i + 1);
+        }
+        let e = match (i + 1 < n, lower) {
+            (false, _) => T::zero(),
+            (_, true) => beside[i],
+            (_, false) => beside[i + 1].conj(),
+        };
+        let l = e.over(d);
+        factors.push((d, l));
+        // What the next element of the diagonal loses.
+        d = real((l * e.conj()).re());
+    }
+    for c in 0..nrhs {
+        let mut before = T::zero();
+        let mut l = T::zero();
+        for (x, f) in x[c..].iter_mut().step_by(nrhs).zip(&factors) {
+            before = *x - l * before;
+            (*x, l) = (before, f.1);
+        }
+        let mut after = T::zero();
+        for (x, &(d, l)) in x[c..].iter_mut().step_by(nrhs).zip(&factors).rev() {
+            after = x.over(d) - l.conj() * after;
+            *x = after;
+        }
+    }
+    Ok(())
+}
+
 /// The length and the number of right-hand sides of `b`, a vector or a matrix.
 fn right_hand_side(b: &Array) -> Result<(usize, usize)> {
     match b.shape() {
@@ -161,10 +210,13 @@ pub fn solveh_banded(ab: &Array, b: &Array, lower: bool) -> Result<Array> {
     with_field!(work_dtype(&[ab, b])?, T => {
         let data = load::<T>(ab, ab.shape())?;
         let mut x = load::<T>(b, b.shape())?;
+        let failed = |k| Error::LinAlg(format!("{k}th leading minor not positive definite"));
+        if rows == 2 {
+            tridiagonal(&data, n, lower, &mut x, nrhs).map_err(failed)?;
+            return store(x, b.shape());
+        }
         let mut band = Band::new(&data, rows, n, lower);
-        band.factor().map_err(|k| {
-            Error::LinAlg(format!("{k}th leading minor not positive definite"))
-        })?;
+        band.factor().map_err(failed)?;
         band.solve(&mut x, nrhs);
         store(x, b.shape())
     })

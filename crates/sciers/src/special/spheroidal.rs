@@ -68,7 +68,8 @@ impl Recurrence {
     }
 
     fn value(&self, index: usize) -> f64 {
-        eigenvalue(&self.diagonal, &self.upper, &self.lower, index)
+        let guess = self.diagonal[index];
+        eigenvalue(&self.diagonal, &self.upper, &self.lower, index, guess)
     }
 
     /// The coefficients `d_r`, `r = parity, parity + 2, ...`.

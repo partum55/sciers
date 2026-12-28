@@ -1,8 +1,10 @@
 //! Spectra, peaks and waveforms: the analysis part of `scipy.signal`.
 
+use std::borrow::Cow;
+
 use numers::{Array, DType, Error, Result};
 
-use crate::field::{load, store};
+use crate::field::{lend, load, store};
 
 mod czt;
 mod lombscargle;
@@ -22,8 +24,8 @@ pub use stft::{
     dual_window, window_equals_dual,
 };
 pub use waveforms::{
-    Chirp, chirp, gausspulse, gausspulse_cutoff, max_len_seq, sawtooth, square, sweep_poly,
-    unit_impulse,
+    Chirp, chirp, gausspulse, gausspulse_cutoff, gausspulse_in_phase, max_len_seq, sawtooth,
+    square, sweep_poly, unit_impulse,
 };
 pub use welch::{
     Average, Inverse, Segments, SpectralScaling, SpectrogramMode, check_cola, check_nola,
@@ -42,11 +44,14 @@ fn reals(a: &Array) -> Result<Vec<f64>> {
 }
 
 /// The elements of a 1-dimensional real array.
-fn vector(a: &Array) -> Result<Vec<f64>> {
+fn vector(a: &Array) -> Result<Cow<'_, [f64]>> {
     if a.ndim() != 1 {
         return Err(Error::Value("a 1-dimensional array is needed".into()));
     }
-    reals(a)
+    match a.dtype() {
+        DType::F64 => lend::<f64>(a, a.shape()),
+        _ => reals(a).map(Cow::Owned),
+    }
 }
 
 /// The array of `shape` with these numbers, in single precision if `dtype` is one.

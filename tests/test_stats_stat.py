@@ -210,3 +210,14 @@ def test_directions_of_no_length():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         assert np.isnan(float(O.directional_stats(nm.zeros((3, 2))).mean_resultant_length))
+
+
+@pytest.mark.parametrize("alpha", [0.0, 1e-9, 0.01, 0.3, 0.5, 0.97, 1.0])
+def test_expectiles(alpha):
+    for x in ([3.0], [1.0, 1.0, 1.0], np.arange(100.0) ** 2, np.r_[1e-9, 1e9, -5.0], RNG.standard_normal(1000)):
+        ours, theirs = float(O.expectile(nm.asarray(x), alpha)), float(S.expectile(x, alpha))
+        assert ours == pytest.approx(theirs, rel=1e-8)
+        # The two sides of the equation that it solves.
+        if 0.01 <= alpha <= 0.99:
+            x = np.asarray(x) - ours
+            assert alpha * x[x > 0].sum() == pytest.approx((alpha - 1) * x[x < 0].sum(), rel=1e-10)

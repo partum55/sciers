@@ -539,3 +539,14 @@ def test_argus_variance_of_large_shapes():
     # The first two by mpmath, the last is the leading term.
     chi = [20.5, 99.0, 1e9]
     np.testing.assert_allclose(np.asarray(st.argus.var(chi)), [8.595994653240714e-06, 1.5623277006064666e-08, 1.5e-36], rtol=2e-14)
+
+
+def test_distribution_functions_next_to_mpmath():
+    for name, args, x, value in [
+        ("vonmises", (0.01,), -3.0, 0.02231112902359461), ("vonmises", (2.0,), -1.0, 0.11042226304496347),
+        ("vonmises", (2.0,), -3.1, 0.0003932261765160266), ("vonmises", (30.0,), -0.2, 0.13808334207034237),
+        ("vonmises", (30.0,), -1.5, 5.6734083068591233e-14), ("vonmises", (400.0,), -0.1, 0.022829043464344292),
+        ("nct", (5, 1), 0.3, 0.23837455910414587), ("nct", (5, 1), 2.5, 0.8634436555970015),
+        ("nct", (30, 0.1), 1.0, 0.8117639058623531), ("nct", (3, 4), 6.0, 0.7088361923334823),
+    ]:
+        assert float(getattr(st, name).cdf(x, *args)) == pytest.approx(value, rel=2e-14, abs=0), (name, args, x)

@@ -162,7 +162,7 @@ SWAPPED = ("integrate", "linalg", "optimize", "special", "fft", "ndimage", "sign
 for module in SWAPPED:
     ours, theirs = (importlib.import_module(f"{root}.{module}") for root in ("sciers", "scipy"))
     for name in ours.__all__:
-        if inspect.isfunction(getattr(ours, name)):
+        if inspect.isfunction(getattr(ours, name)) or type(getattr(ours, name)) is type(sciers.special.erf):
             old = getattr(theirs, name)
             new = swapped(getattr(ours, name), old)
             setattr(theirs, name, new)

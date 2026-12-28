@@ -82,7 +82,7 @@ pub(super) fn apply<T: Element>(v: &Mat<T>, tau: &[T], adjoint: bool, right: boo
     }
     let (m, n) = (c.m, c.n);
     let fv = T::faer(&v.data);
-    let fv = MatRef::from_column_major_slice(&fv, v.m, v.n);
+    let fv = MatRef::from_column_major_slice(fv, v.m, v.n);
     T::with_faer(&mut c.data, |c| {
         let mut c = MatMut::from_column_major_slice_mut(c, m, n);
         for j in starts {
@@ -182,7 +182,7 @@ pub(super) fn geqrf<T: Element>(a: &mut Mat<T>, positive: bool) -> Vec<T> {
 fn columns<T: Element>(v: &Mat<T>, tau: &[T], n: usize) -> Mat<T> {
     let mut q = Mat::eye(v.m, n);
     let fv = T::faer(&v.data);
-    let fv = MatRef::from_column_major_slice(&fv, v.m, v.n);
+    let fv = MatRef::from_column_major_slice(fv, v.m, v.n);
     let rows = v.m;
     T::with_faer(&mut q.data, |q| {
         let mut q = MatMut::from_column_major_slice_mut(q, rows, n);

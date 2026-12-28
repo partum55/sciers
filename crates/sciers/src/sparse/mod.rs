@@ -21,6 +21,8 @@ mod compressed;
 mod coo;
 mod value;
 
+pub(crate) use value::elements;
+
 pub use compressed::{BinOp, Compressed, expand_pointers};
 pub use coo::{Coo, Diagonals};
 

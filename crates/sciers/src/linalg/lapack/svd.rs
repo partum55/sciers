@@ -10,7 +10,7 @@ use crate::linalg::decomp::{Vectors, svd_one};
 use crate::par;
 
 pub(super) fn to_faer<T: Element>(a: &Mat<T>) -> Faer<T::Faer> {
-    MatRef::from_column_major_slice(&T::faer(&a.data), a.m, a.n).to_owned()
+    MatRef::from_column_major_slice(T::faer(&a.data), a.m, a.n).to_owned()
 }
 
 pub(super) fn from_faer<T: Element>(a: MatRef<'_, T::Faer>) -> Mat<T> {

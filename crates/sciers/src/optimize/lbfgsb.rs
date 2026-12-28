@@ -9,7 +9,7 @@ use numers::{Array, Result};
 use super::diff::{Derivative, Objective};
 use super::linesearch::{Search, Task};
 use super::minimize::{Minimum, Status};
-use super::vector::{array, dot, elements, norm, step, value};
+use super::vector::{array, dot, elements, fast_dot, norm, step, value};
 use super::{Bounds, Callback, ScalarFn};
 use crate::linalg::factor::{Lu, Trans};
 
@@ -58,19 +58,6 @@ struct Memory {
     theta: f64,
     /// Factors of the inverse of `M`.
     inverse: Option<Lu<f64>>,
-}
-
-/// The sum of products in eight sums, which a processor adds at once.
-fn fast_dot(x: &[f64], y: &[f64]) -> f64 {
-    let ((a, x), (b, y)) = (x.as_chunks::<8>(), y.as_chunks::<8>());
-    let rest = dot(x, y);
-    let mut sums = [0.0; 8];
-    for (a, b) in a.iter().zip(b) {
-        for i in 0..8 {
-            sums[i] += a[i] * b[i];
-        }
-    }
-    sums.iter().sum::<f64>() + rest
 }
 
 /// `x += a * y`

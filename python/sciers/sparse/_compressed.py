@@ -7,18 +7,15 @@ from warnings import warn
 
 import numers as np
 
-from . import _sparsetools
 from ._base import SparseEfficiencyWarning, _spbase, as_operand, issparse, sparray
 from ._data import _data_matrix, _minmax_mixin
 from ._index import IndexMixin
 from ._sparsetools import (
+    binop,
     csr_dense,
-    csr_diagonal,
     csr_eliminate_zeros,
     csr_has_canonical_format,
     csr_has_sorted_indices,
-    csr_matmat,
-    csr_matmat_maxnnz,
     csr_row_index,
     csr_row_slice,
     csr_sample_offsets,
@@ -27,8 +24,12 @@ from ._sparsetools import (
     csr_sort_indices,
     csr_sum_duplicates,
     csr_todense,
+    diagonal,
     expandptr,
     get_csr_submatrix,
+    matmat,
+    matmat_size,
+    matvec,
 )
 from ._sputils import (
     _prune_array,
@@ -396,26 +397,18 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
     def _matmul_vector(self, other):
         M, N = self._shape_as_2d
 
-        # output array
-        result = np.zeros(M, dtype=upcast_char(self.dtype.char, other.dtype.char))
-
-        # csr_matvec or csc_matvec
-        fn = getattr(_sparsetools, self.format + '_matvec')
-        fn(M, N, self.indptr, self.indices, self.data, other, result)
+        transpose = self.format == 'csc'
+        M, N = (N, M) if transpose else (M, N)
+        result = matvec(M, N, self.indptr, self.indices, self.data, other, transpose)
 
         return result[0] if self.ndim == 1 else result
 
     def _matmul_multivector(self, other):
         M, N = self._shape_as_2d
         n_vecs = other.shape[-1]  # number of column vectors
-
-        result = np.zeros((M, n_vecs),
-                          dtype=upcast_char(self.dtype.char, other.dtype.char))
-
-        # csr_matvecs or csc_matvecs
-        fn = getattr(_sparsetools, self.format + '_matvecs')
-        fn(M, N, n_vecs, self.indptr, self.indices, self.data,
-           other.ravel(), result.ravel())
+        transpose = self.format == 'csc'
+        M, N = (N, M) if transpose else (M, N)
+        result = matvec(M, N, self.indptr, self.indices, self.data, other, transpose)
 
         if self.ndim == 1:
             return result.reshape((n_vecs,))
@@ -450,7 +443,7 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
         o_indptr = np.asarray(o.indptr, dtype=idx_dtype)
         o_indices = np.asarray(o.indices, dtype=idx_dtype)
 
-        nnz = csr_matmat_maxnnz(M, N, s_indptr, s_indices, o_indptr, o_indices)
+        nnz = matmat_size(M, len(o_indptr) - 1, N, (s_indptr, s_indices), (o_indptr, o_indices))
         if nnz == 0:
             if new_shape == ():
                 return np.array(0, dtype=upcast(self.dtype, other.dtype))
@@ -464,14 +457,8 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
             o_indptr = np.asarray(o.indptr, dtype=idx_dtype)
             o_indices = np.asarray(o.indices, dtype=idx_dtype)
 
-        indptr = np.empty(M + 1, dtype=idx_dtype)
-        indices = np.empty(nnz, dtype=idx_dtype)
-        data = np.empty(nnz, dtype=upcast(self.dtype, other.dtype))
-
-        csr_matmat(M, N,
-                   s_indptr, s_indices, s.data,
-                   o_indptr, o_indices, o.data,
-                   indptr, indices, data)
+        indptr, indices, data = matmat(M, len(o_indptr) - 1, N, (s_indptr, s_indices, s.data),
+                                       (o_indptr, o_indices, o.data), nnz)
 
         if new_shape == ():
             return np.array(data[0])
@@ -488,9 +475,7 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
 
         if k <= -M or k >= N:
             return np.empty(0, dtype=self.data.dtype)
-        y = np.empty(min(M + min(k, 0), N - max(k, 0)), dtype=upcast(self.dtype))
-        csr_diagonal(k, M, N, self.indptr, self.indices, self.data, y)
-        return y
+        return diagonal(k, M, N, self.indptr, self.indices, self.data)
 
     diagonal.__doc__ = _spbase.diagonal.__doc__
 
@@ -1135,36 +1120,13 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
         """apply the binary operation fn to two sparse matrices."""
         other = self.__class__(other)
 
-        # e.g. csr_plus_csr, csr_minus_csr, etc.
-        fn = getattr(_sparsetools, "csr" + op + "csr")
-
-        maxnnz = self.nnz + other.nnz
-        idx_dtype = self._get_index_dtype((self.indptr, self.indices,
-                                     other.indptr, other.indices),
-                                    maxval=maxnnz)
-        indptr = np.empty(self.indptr.shape, dtype=idx_dtype)
-        indices = np.empty(maxnnz, dtype=idx_dtype)
-
-        bool_ops = ['_ne_', '_lt_', '_gt_', '_le_', '_ge_']
-        if op in bool_ops:
-            data = np.empty(maxnnz, dtype=np.bool_)
-        else:
-            data = np.empty(maxnnz, dtype=upcast(self.dtype, other.dtype))
+        arrays = (self.indptr, self.indices), (other.indptr, other.indices)
+        idx_dtype = self._get_index_dtype(arrays[0] + arrays[1], maxval=self.nnz + other.nnz)
+        (ap, aj), (bp, bj) = (tuple(np.asarray(i, dtype=idx_dtype) for i in pair) for pair in arrays)
 
         M, N = self._swap(self._shape_as_2d)
-        fn(M, N,
-           np.asarray(self.indptr, dtype=idx_dtype),
-           np.asarray(self.indices, dtype=idx_dtype),
-           self.data,
-           np.asarray(other.indptr, dtype=idx_dtype),
-           np.asarray(other.indices, dtype=idx_dtype),
-           other.data,
-           indptr, indices, data)
-
-        A = self.__class__((data, indices, indptr), shape=self.shape)
-        A.prune()
-
-        return A
+        indptr, indices, data = binop(M, N, (ap, aj, self.data), (bp, bj, other.data), op.strip('_'))
+        return self.__class__((data, indices, indptr), shape=self.shape)
 
     def _divide_sparse(self, other):
         """Divide this matrix by a second sparse matrix."""

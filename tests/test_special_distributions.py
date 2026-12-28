@@ -1,6 +1,8 @@
 """The distributions, elementary and elliptic functions, combinatorics and ``errstate`` of ``sciers.special``."""
 
+import copy
 import math
+import pickle
 import warnings
 
 import numers as nm
@@ -304,3 +306,60 @@ def test_noncentral_tiny_and_far():
     np.testing.assert_allclose(so.chndtr(100.0, 1e-300, 100.0), sp.chndtr(100.0, 1e-300, 100.0), rtol=1e-12)
     assert so.chndtr(1e300, 1.0, 1e-250) == 1.0
     so.ncfdtrinc(1.0, np.inf, 0.5, 1e300)
+
+
+def test_functions_are_objects():
+    f = so.log1p
+    assert f.__name__ == "log1p" and f.__module__ == "sciers.special" and f.__doc__
+    assert pickle.loads(pickle.dumps(f)) is f is copy.deepcopy(f)
+    out = nm.zeros(2)
+    assert f(nm.asarray([0.0, 1.0]), out=out) is out and out[1] == math.log(2)
+    with pytest.raises(TypeError):
+        f()
+    with pytest.raises(TypeError):
+        f(1.0, wrong=2)
+
+
+def test_values_next_to_mpmath():
+    # Of new ways to compute them.
+    for f, args, value in [
+        (so.mathieu_a, (0, 5), -5.800046020851508), (so.mathieu_a, (3, -20), 1.1607056791652275),
+        (so.mathieu_a, (8, 300), -50.03504215334528), (so.mathieu_b, (1, 5), -5.790080598637771),
+        (so.mathieu_b, (4, -20), 15.493977576989293), (so.mathieu_b, (9, 300), -50.03504215334482),
+        (so.ellipk, (0.5,), 1.8540746773013719), (so.ellipk, (0.999,), 4.841132560550297),
+        (so.ellipk, (-3.0,), 1.0782578237498217), (so.ellipe, (0.5,), 1.3506438810476755),
+        (so.ellipe, (0.999,), 1.0021707908344453), (so.ellipe, (-3.0,), 2.422112055136919),
+        (so.ndtr, (-19.2560450184074,), 6.2807243194509885e-83), (so.ndtr, (-1.63217130700789,), 0.05132170173316003),
+        (so.ndtr, (-1.3,), 0.09680048458561033),
+    ]:
+        assert float(f(*args)) == pytest.approx(value, rel=1e-13 if "mathieu" in f.__name__ else 2e-15, abs=0), f
+
+
+@pytest.mark.parametrize("name", ["ellipk", "ellipkm1", "ellipe"])
+def test_elliptic_integrals_at_the_ends(name):
+    x = np.array([math.nan, math.inf, -math.inf, 0.0, -0.0, 1.0, 2.0, -1.0, 1e300, -1e300, 5e-324, 1 - 2**-53])
+    np.testing.assert_allclose(np.asarray(getattr(so, name)(nm.asarray(x))), getattr(sp, name)(x), rtol=1e-14)
+
+
+def test_comb_and_perm_of_all_kinds():
+    n = np.array([5.0, 5.0, 5.0, -2.0, 3.0, 0.0, 6.5, math.nan, 7.0])
+    k = np.array([2.0, 6.0, -1.0, 1.0, 3.0, 0.0, 2.5, 1.0, math.nan])
+    for name in ("comb", "perm"):
+        ours, theirs = getattr(so, name)(nm.asarray(n), nm.asarray(k)), getattr(sp, name)(n, k)
+        np.testing.assert_allclose(np.asarray(ours), theirs, rtol=1e-14)
+        assert getattr(so, name)(nm.asarray(n, dtype="f4"), 2).dtype == nm.float32
+        assert isinstance(getattr(so, name)(5, 2), nm.float64)
+
+
+def test_signs_of_gamma():
+    x = np.array([-0.5, -1.5, -2.5, -3.0, -1e6 - 0.5, -1e17, 0.0, -0.0, 2.0, math.inf, -math.inf, math.nan])
+    np.testing.assert_array_equal(np.asarray(so.gammasgn(nm.asarray(x))), sp.gammasgn(x))
+
+
+def test_nctdtr_where_sums_cancel():
+    # mpmath's.
+    for df, nc, t, value in [(5.0, 1.0, -0.5, 0.07230224347690406),
+                             (5.0, 1.0, -3.0, 0.0014335969988769964),
+                             (30.0, 2.0, -2.0, 5.608072265085029e-05),
+                             (4.0, 0.01, -8.0, 0.0006482694727055081)]:
+        assert float(so.nctdtr(df, nc, t)) == pytest.approx(value, rel=1e-13, abs=0)

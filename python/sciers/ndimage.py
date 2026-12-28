@@ -1172,7 +1172,7 @@ def _stats(input, labels=None, index=None, centered=False):
     if mask is not None:
         return single(input[mask])
     index = _nm.asarray(index)
-    found = _ndimage.grouped_sums(input, labels, index.ravel())
+    found = _ndimage.label_sums(input, labels, index.ravel(), centered)
     return tuple(x.reshape(index.shape) for x in found[:3 if centered else 2])
 
 
@@ -1295,10 +1295,10 @@ def center_of_mass(input, labels=None, index=None):
 
 
 def histogram(input, min, max, bins, labels=None, index=None):
-    edges = _nm.linspace(min, max, bins + 1)
+    how = (bins, (min, max)) if min < max else (_nm.linspace(min, max, bins + 1),)
 
     def count(values):
-        return _nm.histogram(values.astype(_nm.uint8) if values.dtype.kind == "b" else values, edges)[0]
+        return _nm.histogram(values.astype(_nm.uint8) if values.dtype.kind == "b" else values, *how)[0]
 
     return labeled_comprehension(input, labels, index, count, object, None, pass_positions=False)
 

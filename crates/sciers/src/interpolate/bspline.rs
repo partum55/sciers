@@ -3,6 +3,7 @@
 use faer::MatMut;
 use numers::{Array, Error, Result};
 
+use super::ppoly::roots;
 use super::ring::length;
 use super::{
     Extrapolate, Rows, is_complex, modulo, reals, scale, value, vector, with_number, zeros,
@@ -257,20 +258,111 @@ impl BSpline {
                 }
             }
         }
-        let at = ends.iter().flat_map(|e| [e.0, e.1]).collect();
-        let at = Array::from_vec(at, &[2 * ends.len()])?;
-        let v = self.antiderivative(1)?.evaluate(&at, 0, Extrapolate::Yes)?;
-        with_number!(is_complex(&v)?, T => {
-            let v = Rows::<T>::load(&v)?;
-            let sum = |j: usize| {
-                let mut sum = <T as Field>::zero();
-                for (i, e) in ends.iter().enumerate() {
-                    sum += scale(v.row(2 * i + 1)[j] - v.row(2 * i)[j], sign * e.2);
-                }
-                sum
-            };
-            store((0..v.width).map(sum).collect(), &self.c.shape()[1..])
+        with_number!(is_complex(&self.c)?, T => {
+            let c = Rows::<T>::load(&self.c)?;
+            let mut out = vec![<T as Field>::zero(); c.width];
+            for (a, b, times) in ends {
+                self.add_integral(&c, a, b, sign * times, &mut out);
+            }
+            store(out, &self.c.shape()[1..])
         })
+    }
+
+    /// Adds `times` the integral from `a` to `b >= a`: the difference of the antiderivative that is 0 where the first
+    /// B-spline at `a` starts, so that only the coefficients between the two points count.
+    fn add_integral<T: Field>(&self, c: &Rows<T>, a: f64, b: f64, times: f64, out: &mut [T]) {
+        let k = self.k;
+        // The knots of the antiderivative, which has the degree k + 1.
+        let t = [&self.t[..1], &self.t, &self.t[self.t.len() - 1..]].concat();
+        let ends = (find(&t, k + 1, a, true), find(&t, k + 1, b, true));
+        let (Some(first), Some(last)) = ends else {
+            return out.fill(T::parts(f64::NAN, 0.0));
+        };
+        let (mut from, mut to) = (Vec::new(), Vec::new());
+        basis(&t, k + 1, a, first, 0, &mut from);
+        basis(&t, k + 1, b, last, 0, &mut to);
+        let start = first - k - 1;
+        for (j, out) in out.iter_mut().enumerate() {
+            // The coefficients of the antiderivative, from number `start` on.
+            let mut d = T::zero();
+            let (mut low, mut high) = (T::zero(), T::zero());
+            for i in start..=last {
+                if i > start {
+                    // The B-spline i - 1 of degree k.
+                    let by = (t[i + k + 1] - t[i]) / (k + 1) as f64;
+                    d += scale(c.row(i - 1)[j], by);
+                }
+                if let Some(&h) = from.get(i - start) {
+                    low += scale(d, h);
+                }
+                if let Some(&h) = (i + k + 1).checked_sub(last).and_then(|at| to.get(at)) {
+                    high += scale(d, h);
+                }
+            }
+            *out += scale(high - low, times);
+        }
+    }
+
+    /// The derivatives of all orders from 0 to `k` at points on one axis, a row for each point. The coefficients are on
+    /// one axis.
+    pub fn all_derivatives(&self, at: &Array) -> Result<Array> {
+        self.check()?;
+        let (points, k) = (reals(at)?, self.k);
+        with_number!(is_complex(&self.c)?, T => {
+            let c = Rows::<T>::load(&self.c)?.data;
+            let mut out = Vec::with_capacity(points.len() * (k + 1));
+            for &x in &points {
+                match find(&self.t, k, x, true) {
+                    Some(i) => out.extend((0..=k).map(|nu| self.value(&c, x, i, nu))),
+                    None => out.resize(out.len() + k + 1, <T as Field>::parts(f64::NAN, 0.0)),
+                }
+            }
+            store(out, &[points.len(), k + 1])
+        })
+    }
+
+    fn value<T: Field>(&self, c: &[T], x: f64, interval: usize, nu: usize) -> T {
+        let mut h = Vec::new();
+        basis(&self.t, self.k, x, interval, nu, &mut h);
+        let mut sum = T::zero();
+        for (&h, &c) in h.iter().zip(&c[interval - self.k..=interval]) {
+            sum += scale(c, h);
+        }
+        sum
+    }
+
+    /// The first `most` places of the domain where the spline is 0. The coefficients are real and on one axis, and the
+    /// knots of the domain differ.
+    pub fn roots(&self, most: usize) -> Result<Vec<f64>> {
+        self.check()?;
+        if is_complex(&self.c)? {
+            return Err(value("Root finding is only for real-valued polynomials"));
+        }
+        let (k, c) = (self.k, vector(&self.c, "c")?);
+        let x = &self.t[k..self.t.len() - k];
+        if !x.is_sorted_by(|a, b| a < b) {
+            return Err(value("the knots of the domain must increase"));
+        }
+        // The values lie between the coefficients that count for a piece.
+        let without = |i: usize| {
+            let c = &c[i..=i + k];
+            c.iter().all(|&c| c > 0.0) || c.iter().all(|&c| c < 0.0)
+        };
+        let piece = |i: usize, to: &mut Vec<f64>| {
+            to.clear();
+            to.extend((0..=k).rev().map(|nu| {
+                let factorial: f64 = (1..=nu).map(|v| v as f64).product();
+                self.value(&c, x[i], i + k, nu) / factorial
+            }));
+        };
+        // A root at an end may come out beyond it, and as many as the degree lie farther out.
+        let mut found = roots(x, piece, without, 0.0, true, true, most.saturating_add(k))?;
+        let (low, high) = (x[0], x[x.len() - 1]);
+        let slack = 1e-14 * (high - low);
+        found.retain(|r| (low - slack..=high + slack).contains(r));
+        found.truncate(most);
+        found.iter_mut().for_each(|r| *r = r.clamp(low, high));
+        Ok(found)
     }
 
     /// The same spline with one more knot at `x`. A periodic spline stays one.
@@ -352,8 +444,7 @@ pub fn design_matrix(
     let (mut columns, mut values) = (Vec::with_capacity(nnz), Vec::with_capacity(nnz));
     let mut h = Vec::new();
     for &x in &x {
-        let i = find(&t, k, x, extrapolate == Extrapolate::Yes)
-            .ok_or_else(|| value(format!("Out of bounds w/ x = {x}.")))?;
+        let i = find(&t, k, x, extrapolate == Extrapolate::Yes).ok_or_else(|| outside(x))?;
         basis(&t, k, x, i, 0, &mut h);
         columns.extend(i - k..=i);
         values.extend_from_slice(&h);
@@ -379,10 +470,14 @@ pub fn design_matrix(
 type Row = (usize, Vec<f64>);
 
 fn row(t: &[f64], k: usize, x: f64, nu: usize) -> Result<Row> {
-    let i = find(t, k, x, false).ok_or_else(|| value(format!("Out of bounds w/ x = {x}.")))?;
+    let i = find(t, k, x, false).ok_or_else(|| outside(x))?;
     let mut h = Vec::new();
     basis(t, k, x, i, nu, &mut h);
     Ok((i - k, h))
+}
+
+fn outside(x: f64) -> Error {
+    value(format!("Out of bounds w/ x = {x}."))
 }
 
 fn singular() -> Error {
@@ -423,22 +518,24 @@ pub fn interp_spline(
         )));
     }
     let n = conditions;
-    let mut rows = Vec::with_capacity(n);
-    for &nu in &start.orders {
-        rows.push(row(&t, k, x[0], nu)?);
-    }
-    for &x in &x {
-        rows.push(row(&t, k, x, 0)?);
-    }
-    for &nu in &end.orders {
-        rows.push(row(&t, k, x[x.len() - 1], nu)?);
+    // Each row by its first column, and the `k + 1` values from there on.
+    let (mut first, mut values) = (Vec::with_capacity(n), zeros::<f64>(n, k + 1)?);
+    let ends = [(&start.orders, x[0]), (&end.orders, x[x.len() - 1])];
+    let at_end =
+        |(orders, x): (&Vec<usize>, f64)| orders.iter().map(move |&nu| (x, nu)).collect::<Vec<_>>();
+    let [start_rows, end_rows] = ends.map(at_end);
+    let conditions = (start_rows.into_iter())
+        .chain(x.iter().map(|&x| (x, 0)))
+        .chain(end_rows);
+    let mut h = Vec::new();
+    for ((x, nu), to) in conditions.zip(values.chunks_exact_mut(k + 1)) {
+        let i = find(&t, k, x, false).ok_or_else(|| outside(x))?;
+        basis(&t, k, x, i, nu, &mut h);
+        first.push(i - k);
+        to.copy_from_slice(&h);
     }
     // No matrix with something else outside the band has a solution.
-    if rows
-        .iter()
-        .enumerate()
-        .any(|(i, r)| r.0 > i + k || r.0 + k < i.saturating_sub(k))
-    {
+    if (first.iter().enumerate()).any(|(i, &from)| from > i + k || from + k < i.saturating_sub(k)) {
         return Err(singular());
     }
     let complex = |d: &Derivatives| Ok::<_, Error>(!d.orders.is_empty() && is_complex(&d.values)?);
@@ -458,15 +555,36 @@ pub fn interp_spline(
         if width > 0 {
             let band = k.min(n - 1);
             let get = |i: usize, j: usize| {
-                let (from, h): &Row = &rows[i];
-                let v = j.checked_sub(*from).and_then(|a| h.get(a)).copied();
-                <T as Field>::parts(v.unwrap_or(0.0), 0.0)
+                let v = j.checked_sub(first[i]).filter(|&a| a <= k);
+                <T as Field>::parts(v.map_or(0.0, |a| values[i * (k + 1) + a]), 0.0)
             };
             let lu = BandLu::<T>::new(n, band, band, get).map_err(|_| singular())?;
             lu.solve(Trans::No, MatMut::from_row_major_slice_mut(&mut b, n, width));
         }
         let c = store(b, &[&[n], rest].concat())?;
         Ok(BSpline { t, c, k })
+    })
+}
+
+/// The spline of degree `k` through the points that needs no further conditions, with the ends of its domain moved to
+/// `ends`. It has as many coefficients as knots, as FITPACK's splines do; the last `k + 1` are 0.
+pub fn spline_through(x: &Array, y: &Array, k: usize, ends: (f64, f64)) -> Result<BSpline> {
+    let points = vector(x, "x")?;
+    let n = points.len();
+    if n <= k
+        || !(ends.0 <= points[0] && points[n - 1] <= ends.1)
+        || points.windows(2).any(|p| p[1] <= p[0])
+    {
+        return Err(value("Error on input data"));
+    }
+    let mut t = not_a_knot(&points, k);
+    t[..=k].fill(ends.0);
+    t[n..].fill(ends.1);
+    let none = Derivatives::none();
+    let s = interp_spline(x, y, &store(t, &[n + k + 1])?, k, &none, &none)?;
+    with_number!(is_complex(&s.c)?, T => {
+        let c = s.padded::<T>()?;
+        s.with(s.t.clone(), c, k)
     })
 }
 

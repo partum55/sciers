@@ -38,6 +38,27 @@ struct Pieces<T> {
     x: Vec<f64>,
 }
 
+/// The polynomial with the `k` coefficients `c`, the highest first, or its derivative of order `nu`. A negative one asks for
+/// the antiderivative that is 0 at 0.
+fn polynomial<T: Field>(c: impl Fn(usize) -> T, k: usize, s: f64, nu: i32) -> T {
+    let mut sum = T::zero();
+    let mut z = if nu < 0 { s.powi(-nu) } else { 1.0 };
+    for p in 0..k {
+        let q = p as i32;
+        if q < nu {
+            continue;
+        }
+        let factor = if nu >= 0 {
+            (q - nu + 1..=q).map(f64::from).product::<f64>()
+        } else {
+            1.0 / (q + 1..=q - nu).map(f64::from).product::<f64>()
+        };
+        sum += scale(c(k - 1 - p), z * factor);
+        z *= s;
+    }
+    sum
+}
+
 impl<T: Field> Pieces<T> {
     fn at(&self, order: usize, piece: usize, j: usize) -> T {
         self.c[(order * self.m + piece) * self.width + j]
@@ -72,22 +93,7 @@ impl<T: Field> Pieces<T> {
     /// The polynomial of a piece, its derivative of order `nu` or, for a negative one, its
     /// antiderivative that is 0 at the left end, at a distance of `s` from there.
     fn polynomial(&self, s: f64, piece: usize, j: usize, nu: i32) -> T {
-        let mut sum = T::zero();
-        let mut z = if nu < 0 { s.powi(-nu) } else { 1.0 };
-        for p in 0..self.k {
-            let q = p as i32;
-            if q < nu {
-                continue;
-            }
-            let factor = if nu >= 0 {
-                (q - nu + 1..=q).map(f64::from).product::<f64>()
-            } else {
-                1.0 / (q + 1..=q - nu).map(f64::from).product::<f64>()
-            };
-            sum += scale(self.at(self.k - 1 - p, piece, j), z * factor);
-            z *= s;
-        }
-        sum
+        polynomial(|a| self.at(a, piece, j), self.k, s, nu)
     }
 
     /// The same in the Bernstein basis, for `nu >= 0`.
@@ -329,50 +335,85 @@ impl PPoly {
         }
         let p = self.pieces::<f64>()?;
         (0..p.width)
-            .map(|j| roots(&p, y, j, discontinuity, extrapolate, enough))
+            .map(|j| {
+                let piece = |i: usize, to: &mut Vec<f64>| {
+                    to.clear();
+                    to.extend((0..p.k).map(|a| p.at(a, i, j)));
+                };
+                roots(
+                    &p.x,
+                    piece,
+                    |_| false,
+                    y,
+                    discontinuity,
+                    extrapolate,
+                    enough,
+                )
+            })
             .collect()
     }
 }
 
-fn roots(
-    p: &Pieces<f64>,
+/// Where the polynomials between the breakpoints `x` are `y`, until there are `enough` places. `piece` gives the coefficients
+/// of a polynomial, the highest first, and `without` tells that a polynomial is nowhere `y`.
+pub(super) fn roots(
+    x: &[f64],
+    piece: impl Fn(usize, &mut Vec<f64>),
+    without: impl Fn(usize) -> bool,
     y: f64,
-    j: usize,
     discontinuity: bool,
     extrapolate: bool,
     enough: usize,
 ) -> Result<Vec<f64>> {
     let mut out: Vec<f64> = Vec::new();
     let mut last = f64::NAN;
-    let up = p.ascending();
+    let m = x.len() - 1;
+    let up = x[m] >= x[0];
     let not_before = |r: f64, x: f64| if up { r >= x } else { r <= x };
-    for i in 0..p.m {
+    let (mut c, mut previous) = (Vec::new(), Vec::new());
+    let mut skipped = false;
+    let at = |c: &[f64], s: f64, nu: i32| polynomial(|a| c[a], c.len(), s, nu);
+    for i in 0..m {
         if out.len() >= enough {
             break;
         }
+        let skip = without(i);
+        if skip && (skipped || i == 0) {
+            skipped = true;
+            continue;
+        }
+        if skipped {
+            piece(i - 1, &mut previous);
+        } else {
+            std::mem::swap(&mut c, &mut previous);
+        }
+        piece(i, &mut c);
+        skipped = skip;
         if discontinuity && i > 0 {
-            let before = p.polynomial(p.x[i] - p.x[i - 1], i - 1, j, 0) - y;
-            let after = p.polynomial(0.0, i, j, 0) - y;
-            if before * after < 0.0 && p.x[i] != last {
-                last = p.x[i];
+            let before = at(&previous, x[i] - x[i - 1], 0) - y;
+            let after = at(&c, 0.0, 0) - y;
+            if before * after < 0.0 && x[i] != last {
+                last = x[i];
                 out.push(last);
             }
         }
-        let c: Vec<f64> = (0..p.k).map(|a| p.at(a, i, j)).collect();
+        if skip {
+            continue;
+        }
         let Some(found) = real_roots(&c, y)? else {
-            last = p.x[i];
+            last = x[i];
             out.extend([last, f64::NAN]);
             continue;
         };
         for mut r in found {
             // One step of Newton's method.
-            let (f, d) = (p.polynomial(r, i, j, 0) - y, p.polynomial(r, i, j, 1));
+            let (f, d) = (at(&c, r, 0) - y, at(&c, r, 1));
             if d != 0.0 && (f / d).abs() < r.abs() {
                 r -= f / d;
             }
-            r += p.x[i];
-            let after = not_before(r, p.x[i]) || (i == 0 && extrapolate);
-            let before = not_before(p.x[i + 1], r) || (i == p.m - 1 && extrapolate);
+            r += x[i];
+            let after = not_before(r, x[i]) || (i == 0 && extrapolate);
+            let before = not_before(x[i + 1], r) || (i == m - 1 && extrapolate);
             if after && before && r != last {
                 last = r;
                 out.push(r);

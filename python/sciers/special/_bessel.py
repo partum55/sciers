@@ -37,6 +37,8 @@ airye = _elementwise("airye", "z", "``airy(z)``, each scaled by an exponential t
 
 def _whole_order(name, n, x):
     """``n`` cut to a whole number, with SciPy's warning if that changed it."""
+    if type(n) is int and type(x) is _nm.Array and x.dtype == _nm.float64:
+        return n
     n = _nm.asarray(n)
     if n.dtype.kind == "c" or _nm.result_type(x).kind == "c":
         raise TypeError(f"{name} is not defined for complex numbers")
